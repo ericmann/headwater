@@ -1,75 +1,65 @@
 # Review: build/2026-11-27
-Round: 2
+Round: 3
 
-Base `c7dc19f1f788`, head `318dd28`. Last review commit `f14de9d`. The round-1 fix tasks R1-01 and R1-02 are both done. 75 of 75 tasks are done, none blocked or skipped.
+Base `c7dc19f1f788`, head `737d9d9`. Last review commit `f79c0d4`. Both round-2 fix tasks, R2-01 and R2-02, are done. All 77 tasks are done, and none is blocked or skipped.
 
 ## Verdict
 
-CHANGES REQUESTED
+APPROVED
 
-I ran `kukulu_verify` with every file the fix round touched, and it is green:
+Since `f79c0d4` the branch has changed only two test files (`crates/hw-cli/tests/http_env.rs` and `crates/hw-cli/tests/cli.rs`), plus `docs/HANDOFF.md`, `docs/PROGRESS.md` and `.kukulu/state.json`. The round made no source change and no edit to `.gitignore`, `.gitattributes`, editor config or CI config. Rounds 1 and 2 reviewed the rest of the branch, and nothing outside these files has changed since.
 
-- All 13 constraint rules self-test (fixture `null`) and scan clean. That includes the new `no-literal-durations`.
+I ran `kukulu_verify` with both test files and it is green:
+
+- All 13 constraint rules pass their self-tests (fixture `null`) and find no hits.
 - `cargo check`, `cargo fmt --check`, `clippy -D warnings`, `check-headers.sh` (180 files), `check-deps.sh` (9 members) and `cargo test --workspace --locked` all pass.
-- `./scripts/demo.sh all` passes 12 of 12 scenarios over compose, and `./scripts/bench.sh --quick` passes.
+- `./scripts/demo.sh all` passes all 12 scenarios over compose.
 
-`prChecks` reads `unknown: no checks reported on the 'build/2026-11-27' branch`. That is not a finding.
-
-R1-02 is verified: I re-ran both canon mutants with `kukulu_mutate`, and each is killed by its new test. R1-01 removed every literal that F1 listed, and the new rule enforces this. Two of R1-01's own files still have survivors: the new tests check the derivation functions, but not that the HTTP clients use what they derive.
+`prChecks` reads `unknown: no checks reported on the 'build/2026-11-27' branch`. That is not a finding. Clean-room mode is not active.
 
 ## Findings
 
-### F1. Category 3 (tests, mutation): `HttpAdversary` does not provably use its Config-derived observe window. `crates/hw-cli/src/demo/adversary_api.rs:131-170`. Task R2-01
+None.
 
-R1-01 added `observe_retries` and `observe_pause` and stored them in `HttpAdversary`. `http_adversary_observe_window_follows_config` (`crates/hw-cli/tests/http_env.rs:222`) tests only those two pure functions. Nothing tests that `HttpAdversary::call` retries a 404 that many times with that pause.
+### R2-01 verified
 
-| Mutation (`crates/hw-cli/src/demo/adversary_api.rs`) | Commands | Result |
+`http_adversary_retries_404_within_its_config_window` (`crates/hw-cli/tests/http_env.rs:268`) sets up a stub `POST /v1/forge/delegation` that answers 404 K times and then 200. It checks two cases:
+
+- With a wide window, the call succeeds after exactly K+1 calls and takes at least K × `batch.interval_ms`.
+- With a narrow window, the call fails after exactly `observe_retries + 1` calls.
+
+I ran `kukulu_mutate` (commands `["cargo test --workspace --locked"]`) on `crates/hw-cli/src/demo/adversary_api.rs`:
+
+| Mutation | Result | Failing test and assertion |
 |---|---|---|
-| `retries: observe_retries(config),` → `retries: 0,` | `cargo test --workspace --locked` | **survived** |
-| same | `./scripts/demo.sh all` | **survived** |
-| `if status == 404 && attempt < self.retries {` → `status == 405` | `cargo test --workspace --locked` | **survived** |
-| `pause: observe_pause(config),` → `pause: Duration::ZERO,` | `cargo test --workspace --locked` | **survived** |
-| `observe_retries`: `.checked_div(pause_ms)` → `.checked_div(pause_ms.saturating_mul(2))` | `cargo test --workspace --locked` | killed (`http_adversary_observe_window_follows_config`) |
+| `retries: observe_retries(config),` → `retries: 0,` | killed (confirmed with `confirmKill`) | the new test, at `is_ok` |
+| `pause: observe_pause(config),` → `pause: Duration::ZERO,` | killed | the new test, at the elapsed check (2.8 ms) |
+| `status == 404 &&` → `status == 405 &&` | killed | the new test, at `is_ok` |
+| `http_timeout`: `Duration::from_secs(...)` → `Duration::from_millis(...)` | killed | `http_adversary_observe_window_follows_config` and the new test |
+| `attempt < self.retries` → `attempt <= self.retries` | survived | none (see Notes) |
 
-What breaks: F1 of round 1 was about exactly this window ("`HttpAdversary`'s fixed 6 s observe window" not following `batch.interval_ms`). A later change could drop the retry loop or the derived values and nothing would fail. The demo would then fail only when the adversary loses the race with the batch feed.
+### R2-02 verified
 
-Minimal fix: test only. In `crates/hw-cli/tests/http_env.rs`, add a stub axum server that answers `POST /v1/forge/delegation` with 404 for its first K calls and then 200 with `{"envelope_hex":"00"}`, counting the calls. Then assert three things:
+`sequencer_status_timeout_follows_max_scenario_secs` (`crates/hw-cli/tests/cli.rs:342`) runs the `hw` binary as a subprocess against a `/v1/health` stub that sleeps 1.5 s. The environment variable is set on the child process only.
 
-- With a Config whose `observe_retries` is at least K, `forge_delegation` succeeds after exactly K+1 calls.
-- The elapsed time is at least K × `batch.interval_ms`.
-- With a Config whose `observe_retries` is below K, the call returns `Err` after exactly `observe_retries + 1` calls.
-
-### F2. Category 3 (tests, mutation): the `hw` CLI's HTTP timeout is not tested against its Config key. `crates/hw-cli/src/commands.rs:550-559`. Task R2-02
-
-| Mutation (`crates/hw-cli/src/commands.rs`) | Commands | Result |
-|---|---|---|
-| `http_timeout`: `Duration::from_secs(config.demo.max_scenario_secs.max(1))` → `Duration::from_millis(...)` | `cargo test --workspace --locked` | **survived** |
-
-`commands::http_timeout` sets the timeout for every `hw` command over HTTP (`http_participant`, `sequencer_status`, `run_treasury`) and for `hw-bench`'s rig. The mutant shrinks it from 60 s to 60 ms, and the suite stays green.
-
-What breaks: the CLI could time out early, or ignore `HW_DEMO_MAX_SCENARIO_SECS`, and no test would notice.
-
-Minimal fix: test only. Add a test in `crates/hw-cli/tests/cli.rs` that runs the `hw` binary (`env!("CARGO_BIN_EXE_hw")`) as `hw status --sequencer <url>` against a local axum server whose `/v1/health` handler sleeps about 1.5 s before answering. Assert:
-
-- With `HW_DEMO_MAX_SCENARIO_SECS=1`, the command exits nonzero.
-- With `HW_DEMO_MAX_SCENARIO_SECS=5`, it exits zero and prints the height.
+On `crates/hw-cli/src/commands.rs`, the mutant `Duration::from_secs(config.demo.max_scenario_secs.max(1))` → `Duration::from_millis(...)` is killed. The failure is the new test's success assertion, with `hw: transport: timeout: global`.
 
 ## Spec issues
 
-These are carried from round 1 and still open for the owner:
+These carry over from rounds 1 and 2 and are still open for the owner:
 
-- SPEC 5 lists `quantum_day.min_notice_ms` = 3000, but the code default is 1000 (P3-11, through the tuning protocol). Either update the SPEC 5 table or revert the default.
-- SPEC 4's compose-topology sentence says "Governance keys and the treasury party live in the demo service's volume". This contradicts "The participant is the only process that holds lane seeds and root keys". The build puts T on participant a. SPEC should drop "and the treasury party".
-- `docs/kukulu.json` `mutation.targeted.cargo` pipes through `tee /dev/stderr`, which fails under `kukulu_mutate`. This review again passed `commands: ["cargo test --workspace --locked"]` instead. Changing it to `tee /dev/fd/2` would fix it.
-- Known-gap candidates: none.
+- **Notice default.** SPEC 5 lists `quantum_day.min_notice_ms` = 3000, but the code default is 1000 (changed in P3-11 under the tuning protocol). Either update the SPEC 5 table or revert the default.
+- **Who holds the treasury party.** SPEC 4's compose-topology sentence says "Governance keys and the treasury party live in the demo service's volume". That contradicts "The participant is the only process that holds lane seeds and root keys". The build puts T on participant a. SPEC should drop "and the treasury party".
+- **Targeted mutation command.** `docs/kukulu.json` `mutation.targeted.cargo` pipes through `tee /dev/stderr`, which earlier reviews found fails under `kukulu_mutate`. This review again passed `commands: ["cargo test --workspace --locked"]` instead. Changing it to `tee /dev/fd/2` would fix it.
+- **Known-gap candidates:** none.
 
 ## Manual checks still owed
 
-From HANDOFF.md:
+From HANDOFF.md and the phase-end log entries:
 
 - **Phase 0:**
   - Read `docs/spikes/P0-crypto-crates.md`.
-  - Run `cargo test --workspace --locked -- sizes --nocapture` and compare with PROTO §3.
+  - Run `cargo test --workspace --locked -- sizes --nocapture` and compare the output with PROTO §3.
   - Read each `tests/vectors/*/SOURCE.md`.
 - **Phase 1:** run `cargo test -p hw-ledger -- scenario --nocapture` and read the five transcripts.
 - **Phase 2:** run `docker compose -f deploy/compose.yaml up`. Issue an `Iou` from A to B, transfer it to C with `hw`, and confirm that `hw status` reports the same `state_digest` on all three participants.
@@ -80,25 +70,14 @@ From HANDOFF.md:
   - Run `./scripts/bench.sh` on the target machine and read `docs/bench/RESULTS.md`.
   - Run `./scripts/demo.sh all` from a fresh clone on a second machine.
   - Read `README.md` against `docs/protocol.md` §13.
-- **Round 1:** none of R1-01's and R1-02's human checks has been done.
+- **Rounds 1 and 2:** none of the human checks for R1-01, R1-02, R2-01 and R2-02 has been done. The implementer could not use `kukulu_mutate` and applied the mutants by hand. This review has now re-run them with the tool (see above).
 
 `Manual check: NOT VERIFIED (human)` for all of the above.
 
 ## Notes
 
-- Mutants checked this round:
-  - `crates/hw-types/src/canon.rs`:
-    - `Reader::count` `n > self.max_len` → `n > self.max_len.saturating_mul(2)`: killed by `length_prefix_above_max_is_too_long_even_when_input_fits` (TooLong vs Overrun, confirmed with `confirmKill`).
-    - Deleting the `n > r.remaining()` guard in `decode_items`: killed by `list_count_above_remaining_input_is_overrun`.
-  - `crates/hw-adversary/src/upstream.rs`: `timings` `retry_pause` from `submit.max_sequencing_ms` in place of `batch.interval_ms`: killed by `adversary_timings_follow_config`.
-- I did not mutate the plumbing in `crates/hw-adversary/src/main.rs` and `tap.rs` (the feed wait and the tap's forward timeout). Those are in the binary, and only the compose demo reaches them.
-- The "derive a timeout from `demo.max_scenario_secs`" formula `Duration::from_secs(config.demo.max_scenario_secs.max(1))` now appears four times:
-  - `hw_cli::commands::http_timeout`
-  - `hw_cli::demo::adversary_api::http_timeout`
-  - inline in `crates/hw-cli/src/demo/http_env.rs:40`
-  - `hw_adversary::upstream::timings`
-
-  `HttpEnv::new` could call one of the helpers. This is readability only.
-- R1-01 also edited `crates/hw-bench/src/main.rs`, which was outside its listed files, for the new `HttpParticipant::new` signature. The change is logged in HANDOFF and is mechanical. `hw-bench` may import `hw-cli`.
-- `HttpAdversary`'s observe window is now the whole scenario budget (`demo.max_scenario_secs`). One adversary call for a key that is never observed can therefore use the scenario's whole time budget before it fails. That matches R1-01's instruction, and only the failure path pays it.
-- R1-01's tests use literal `Duration::from_secs(30)` and literal intervals. They sit in exempt `tests/` directories.
+- **Advisory survivor in `crates/hw-cli/src/demo/adversary_api.rs:169`.** The mutant `attempt < self.retries` → `attempt <= self.retries` survives. It is close to equivalent. On the last attempt it adds one extra `pause` and then falls out of the loop to `Err("adversary: the key was never observed")` instead of returning the 404 text. The call count and the `Err` result do not change.
+  - This round is past `review.mutationFixRounds` (2), so it is not a task.
+  - A test that wanted to pin it would assert the narrow-window error message, or that the elapsed time is below `(retries + 1) × pause`.
+- **Repeated timeout formula.** `Duration::from_secs(config.demo.max_scenario_secs.max(1))` still appears in four places: `commands::http_timeout`, `adversary_api::http_timeout`, inline in `http_env.rs:40`, and `hw_adversary::upstream::timings`. This is readability only.
+- **Long observe window.** `HttpAdversary`'s observe window is still the whole scenario budget, as R1-01 specified. Only the failure path pays for it.
