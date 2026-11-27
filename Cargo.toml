@@ -9,6 +9,7 @@ members = [
     "crates/hw-participant",
     "crates/hw-cli",
     "crates/hw-adversary",
+    "crates/hw-bench",
 ]
 
 [workspace.package]

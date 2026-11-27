@@ -723,6 +723,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-bench"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "hw-contracts",
+ "hw-crypto",
+ "hw-ledger",
+ "hw-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hw-cli"
 version = "0.1.0"
 dependencies = [
