@@ -3,12 +3,13 @@
 //! Submission validation (PROTO 6.1): structural checks, then the link step.
 
 use crate::hashes::{command_hash, tx_hash};
-use crate::state::State;
+use crate::interpret::interpret;
+use crate::state::{Lane, State};
 use hw_crypto::lane_key::commit;
 use hw_crypto::registry::lane_scheme;
 use hw_types::alg::AlgId;
 use hw_types::ids::PartyId;
-use hw_types::records::{Authorization, DelegationKind, LaneStatus, Submission};
+use hw_types::records::{Authorization, Command, DelegationKind, LaneStatus, Submission};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
 
@@ -118,7 +119,53 @@ fn link_step(
     Ok(())
 }
 
-/// Rules 8 to 12 and interpretation arrive in later tasks.
-fn window_and_interpret(_state: &mut State, _record_time: u64, _s: &Submission) -> Outcome {
-    Outcome::Accepted
+/// Rules 8 to 12, then interpretation. Links consumed earlier stay consumed.
+fn window_and_interpret(state: &mut State, record_time: u64, s: &Submission) -> Outcome {
+    for auth in &s.authorizations {
+        if let Err(r) = window_checks(state, record_time, s, auth) {
+            return Outcome::Rejected(r);
+        }
+    }
+    let authority: BTreeSet<PartyId> = s.authorizations.iter().map(|a| a.party).collect();
+    match interpret(state, record_time, s, &authority) {
+        Ok(()) => Outcome::Accepted,
+        Err(r) => Outcome::Rejected(r),
+    }
+}
+
+fn window_checks(
+    state: &State,
+    t: u64,
+    s: &Submission,
+    auth: &Authorization,
+) -> Result<(), Reject> {
+    let Some(lane) = state.lanes.get(&auth.delegation_id) else {
+        return Err(Reject::UnknownDelegation);
+    };
+    let d = &lane.delegation;
+    if t > s.max_sequencing_time {
+        return Err(Reject::MaxSequencingTime);
+    }
+    if d.not_before > t {
+        return Err(Reject::NotYetValid);
+    }
+    if t > d.not_after {
+        return Err(Reject::Expired);
+    }
+    if lane.state.uses > d.max_uses {
+        return Err(Reject::MaxUses);
+    }
+    quantum_day_check(state, t, lane)?;
+    if let Command::Create { template, .. } = &s.command
+        && !d.scope.templates.is_empty()
+        && !d.scope.templates.contains(template)
+    {
+        return Err(Reject::OutOfScope);
+    }
+    Ok(())
+}
+
+/// Rule 11, built in P3-02.
+fn quantum_day_check(_state: &State, _t: u64, _lane: &Lane) -> Result<(), Reject> {
+    Ok(())
 }
