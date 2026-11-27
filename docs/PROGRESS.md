@@ -14,11 +14,11 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-07 Genesis, sealed, batch, evidence and contract records
 - [x] P0-08 Config with every section 5 key
 - [x] P0-09 hw-crypto hash, traits and module skeleton
-- [ ] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
+- [x] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
 - [ ] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
-- [ ] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
+- [~] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
 - [ ] P0-13 Single-use lane key derivation and commitments {stream: classical}
-- [ ] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
+- [~] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
 - [ ] P0-15 Falcon-512 baseline wrapper {stream: seal}
 - [ ] P0-16 Scheme registry and the sizes report
 - [ ] P0-17 Phase 0 end: push and manual checks
@@ -118,3 +118,7 @@ Config in hw-types/src/config.rs. Nested structs: cfg.algs.{root,lane,static_lan
 ### P0-09 — f620dc1
 
 hw-crypto: hash.rs (sha3_256, h, Sha3Hasher), traits.rs (KeyPair, RootScheme, LaneScheme, Attestor, SealKeyPair, Seal), random.rs (os_random via getrandom::fill), empty modules mldsa, slhdsa, ecdsa_lane, eddsa_lane, lane_key, hybrid_seal, falcon, registry declared in lib.rs (later tasks must not edit lib.rs). tests/common/mod.rs parse_vectors. sha3 0.12 API: Sha3_256::digest / Digest::new+update+finalize. Tests: 5 in hash.rs. Interpretation: none.
+
+### P0-10 — c41769d
+
+mldsa.rs: MlDsa65Root, MlDsa44Lane, MlDsa65Attestor, verify_attestation (macro-generated per-parameter ops; sk = 32-byte seed; deterministic, empty ctx). 9 tests in tests/mldsa_kat.rs pass. Vectors from ACVP-Server master 975de31 (keyGen tgId 1,2; sigVer tgId 1,3 pure external), SOURCE.md lists tcIds. Interpretation: KATs use vector ctx via ml_dsa directly; scheme verify checked on the empty-ctx cases. Lengths validated via EncodedVerifyingKey/EncodedSignature try_from, no panics.
