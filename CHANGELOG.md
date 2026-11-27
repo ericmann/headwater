@@ -5,6 +5,10 @@
 Breaking: no
 
 - Hardening flight: every manual check of 0.1 replaced by an automated one; no protocol rule changed
+- `scripts/preflight.sh`: the single verification entry point, with an exit contract tested against stub programs.
+- The GitHub workflow is reduced to one `./scripts/preflight.sh` step and stays on-demand only.
+- One HTTP timeout function (`hw_sequencer::boot::http_timeout`) replaces four copies of the formula; the adversary retry loop is pinned by a test.
+- Three automated checks replace manual ones: spike versions against `Cargo.lock`, PROTO section 3 sizes against `hw-crypto`, PROTO section 13 limitations against the README.
 
 ## [0.1.0]
 
