@@ -64,6 +64,10 @@
     "identity": {
       "branch": "build/2026-11-27--identity",
       "preexistingUntracked": []
+    },
+    "merkle": {
+      "branch": "build/2026-11-27--merkle",
+      "preexistingUntracked": []
     }
   }
 }
