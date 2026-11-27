@@ -121,3 +121,32 @@ fn check_deps_allows_fn_dsa_in_hw_bench() {
     let bad = fixture(&[("hw-bench", "sha3 = \"0.10\"\n")]);
     assert!(!run("check-deps.sh", bad.path()));
 }
+
+#[test]
+fn every_script_starts_with_strict_mode_and_is_executable() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = repo_root().join("scripts");
+    let mut found = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "sh") {
+            continue;
+        }
+        found += 1;
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text.lines().next(),
+            Some("#!/usr/bin/env bash"),
+            "{name}: first line"
+        );
+        let first = text
+            .lines()
+            .skip(1)
+            .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
+        assert_eq!(first, Some("set -euo pipefail"), "{name}: first command");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert!(mode & 0o111 != 0, "{name} is not executable");
+    }
+    assert!(found > 0, "no script found under {}", dir.display());
+}

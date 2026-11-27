@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `scripts/preflight.sh` against a fake `cargo` and stub sibling scripts: nothing
+//! real is built, started or downloaded.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+/// A throwaway checkout holding the script under test, stub sibling scripts that log
+/// their arguments, and a fake `cargo` first on `PATH`.
+struct Checkout {
+    dir: tempfile::TempDir,
+    bin: tempfile::TempDir,
+    log: PathBuf,
+}
+
+fn executable(path: &Path, body: &str) {
+    std::fs::write(path, body).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn checkout() -> Checkout {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("scripts")).unwrap();
+    std::fs::copy(
+        repo_root().join("scripts/preflight.sh"),
+        root.join("scripts/preflight.sh"),
+    )
+    .unwrap();
+    // Stubs: log "<name> <args>" and fail when FAKE_FAIL names them.
+    for name in ["check-headers", "check-deps", "demo", "bench"] {
+        executable(
+            &root.join(format!("scripts/{name}.sh")),
+            &format!(
+                "#!/usr/bin/env bash\necho \"{name} $*\" >> \"$FAKE_STEP_LOG\"\n\
+                 [ \"${{FAKE_FAIL:-}}\" = \"{name}\" ] && exit 1\nexit 0\n"
+            ),
+        );
+    }
+    let bin = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-cargo.sh"),
+        bin.path().join("cargo"),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        bin.path().join("cargo"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let log = root.join("steps.log");
+    Checkout { dir, bin, log }
+}
+
+impl Checkout {
+    fn root(&self) -> PathBuf {
+        self.dir.path().canonicalize().unwrap()
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let path = format!(
+            "{}:{}",
+            self.bin.path().display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut cmd = Command::new("bash");
+        cmd.arg(self.root().join("scripts/preflight.sh"))
+            .args(args)
+            .env("PATH", path)
+            .env("FAKE_STEP_LOG", &self.log);
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        cmd.output().unwrap()
+    }
+
+    fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).to_string()
+}
+
+/// The summary lines: `preflight: <step> <verdict...>` for the eight steps.
+fn summary(out: &str) -> Vec<String> {
+    const NAMES: [&str; 8] = [
+        "typecheck",
+        "fmt",
+        "clippy",
+        "headers",
+        "deps",
+        "test",
+        "demo",
+        "bench",
+    ];
+    NAMES
+        .iter()
+        .map(|n| {
+            out.lines()
+                .rev()
+                .find(|l| {
+                    l.strip_prefix(&format!("preflight: {n} "))
+                        .is_some_and(|rest| {
+                            rest.starts_with("PASS")
+                                || rest.starts_with("FAIL")
+                                || rest.starts_with("SKIPPED")
+                        })
+                })
+                .unwrap_or_else(|| panic!("no summary line for {n} in:\n{out}"))
+                .to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn last_line_is_pass_when_every_step_passes() {
+    let c = checkout();
+    let o = c.run(&["--bench"], &[]);
+    let out = stdout(&o);
+    assert!(o.status.success(), "{out}");
+    assert_eq!(out.lines().last(), Some("preflight: PASS"));
+    assert!(summary(&out).iter().all(|l| l.contains(" PASS ")));
+}
+
+#[test]
+fn stops_at_the_first_failure_and_names_the_step() {
+    let c = checkout();
+    let o = c.run(&[], &[("FAKE_CARGO_FAIL", "clippy")]);
+    let out = stdout(&o);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert_eq!(out.lines().last(), Some("preflight: FAIL clippy"));
+    // Nothing after clippy ran.
+    assert!(!c.calls().iter().any(|l| l.starts_with("check-headers")));
+    assert!(
+        !c.calls()
+            .iter()
+            .any(|l| l == "cargo test --workspace --locked")
+    );
+}
+
+#[test]
+fn steps_after_a_failure_are_printed_as_skipped() {
+    let c = checkout();
+    let o = c.run(&[], &[("FAKE_CARGO_FAIL", "fmt")]);
+    let s = summary(&stdout(&o));
+    assert!(s[0].contains(" PASS "));
+    assert!(s[1].contains(" FAIL "));
+    for line in &s[2..7] {
+        assert!(line.ends_with("SKIPPED (after failure)"), "{line}");
+    }
+}
+
+#[test]
+fn quick_runs_nothing_after_test() {
+    let c = checkout();
+    let o = c.run(&["--quick", "--bench"], &[]);
+    let out = stdout(&o);
+    assert!(o.status.success(), "{out}");
+    let s = summary(&out);
+    assert!(s[5].contains(" PASS "));
+    assert!(s[6].ends_with("SKIPPED (--quick)"), "{}", s[6]);
+    assert!(s[7].ends_with("SKIPPED (--quick)"), "{}", s[7]);
+    assert!(!c.calls().iter().any(|l| l.starts_with("demo")));
+    assert!(!c.calls().iter().any(|l| l.starts_with("bench")));
+    assert_eq!(out.lines().last(), Some("preflight: PASS"));
+}
+
+#[test]
+fn no_docker_skips_compose_steps_and_says_so() {
+    let c = checkout();
+    let o = c.run(&["--no-docker", "--bench"], &[]);
+    let out = stdout(&o);
+    assert!(o.status.success(), "{out}");
+    let s = summary(&out);
+    assert!(s[6].ends_with("SKIPPED (--no-docker)"), "{}", s[6]);
+    assert!(s[7].ends_with("SKIPPED (--no-docker)"), "{}", s[7]);
+    assert!(!c.calls().iter().any(|l| l.starts_with("demo")));
+}
+
+#[test]
+fn bench_step_runs_only_with_the_bench_flag() {
+    let c = checkout();
+    let o = c.run(&[], &[]);
+    let s = summary(&stdout(&o));
+    assert!(s[6].contains(" PASS "), "{}", s[6]);
+    assert!(s[7].ends_with("SKIPPED (no --bench)"), "{}", s[7]);
+    assert!(!c.calls().iter().any(|l| l.starts_with("bench")));
+
+    let c = checkout();
+    let o = c.run(&["--bench"], &[]);
+    assert!(o.status.success());
+    assert!(c.calls().iter().any(|l| l == "bench --quick"));
+}
+
+#[test]
+fn scenarios_flag_reaches_demo_sh() {
+    let c = checkout();
+    let o = c.run(&["--scenarios", "S1 S4"], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    assert!(
+        c.calls().iter().any(|l| l == "demo S1 S4"),
+        "{:?}",
+        c.calls()
+    );
+
+    let c = checkout();
+    c.run(&[], &[]);
+    assert!(c.calls().iter().any(|l| l == "demo all"), "{:?}", c.calls());
+}
+
+#[test]
+fn a_skipped_step_is_never_printed_as_passed() {
+    let c = checkout();
+    let o = c.run(&["--quick", "--no-docker"], &[]);
+    let out = stdout(&o);
+    for line in out.lines() {
+        if line.contains("SKIPPED") {
+            assert!(!line.contains("PASS"), "{line}");
+        }
+    }
+    let s = summary(&out);
+    assert!(s[6].contains("SKIPPED") && !s[6].contains("PASS"));
+    assert!(s[7].contains("SKIPPED") && !s[7].contains("PASS"));
+}
+
+#[test]
+fn unknown_flag_is_a_usage_error() {
+    let c = checkout();
+    let o = c.run(&["--frobnicate"], &[]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("usage:"));
+    assert!(c.calls().is_empty());
+}
+
+#[test]
+fn prints_one_line_per_step_with_a_duration() {
+    let c = checkout();
+    let o = c.run(&["--bench"], &[]);
+    let out = stdout(&o);
+    let s = summary(&out);
+    assert_eq!(s.len(), 8);
+    for line in &s {
+        let last = line.split_whitespace().last().unwrap();
+        assert!(
+            last.ends_with('s') && last[..last.len() - 1].parse::<u64>().is_ok(),
+            "{line}"
+        );
+    }
+}
