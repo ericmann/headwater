@@ -23,13 +23,29 @@ use std::time::Duration;
 
 /// Microseconds per millisecond.
 const MICROS_PER_MS: u64 = 1_000;
-/// How long one call to the adversary service may take.
-const HTTP_TIMEOUT: Duration = Duration::from_secs(60);
-/// How many times a request is repeated while the service has not yet seen the
-/// public key in the batch feed.
-const OBSERVE_RETRIES: u32 = 60;
-/// Pause between those retries.
-const OBSERVE_PAUSE: Duration = Duration::from_millis(100);
+
+/// How long one call to the adversary service may take: the scenario budget.
+pub fn http_timeout(config: &Config) -> Duration {
+    Duration::from_secs(config.demo.max_scenario_secs.max(1))
+}
+
+/// Pause between retries while the service has not yet seen the public key in the
+/// batch feed: one batch interval.
+pub fn observe_pause(config: &Config) -> Duration {
+    Duration::from_millis(config.batch.interval_ms.max(1))
+}
+
+/// How many times a request is repeated in that window: the scenario budget over
+/// the pause.
+pub fn observe_retries(config: &Config) -> u64 {
+    let pause_ms = config.batch.interval_ms.max(1);
+    config
+        .demo
+        .max_scenario_secs
+        .saturating_mul(1000)
+        .checked_div(pause_ms)
+        .unwrap_or(0)
+}
 
 /// Keys the adversary has seen, by where it first saw them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,24 +124,28 @@ pub trait AdversaryApi {
 pub struct HttpAdversary {
     base: String,
     agent: ureq::Agent,
+    retries: u64,
+    pause: Duration,
 }
 
 impl HttpAdversary {
-    pub fn new(base: &str) -> HttpAdversary {
+    pub fn new(base: &str, config: &Config) -> HttpAdversary {
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(HTTP_TIMEOUT))
+            .timeout_global(Some(http_timeout(config)))
             .http_status_as_error(false)
             .build()
             .into();
         HttpAdversary {
             base: base.trim_end_matches('/').to_string(),
             agent,
+            retries: observe_retries(config),
+            pause: observe_pause(config),
         }
     }
 
     fn call(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
         let url = format!("{}{}", self.base, path);
-        for attempt in 0..=OBSERVE_RETRIES {
+        for attempt in 0..=self.retries {
             let result = match (&body, method) {
                 (Some(b), _) => self
                     .agent
@@ -146,8 +166,8 @@ impl HttpAdversary {
             }
             // The service follows the batch feed in the background; give it a moment
             // to see a key that was only just published.
-            if status == 404 && attempt < OBSERVE_RETRIES {
-                std::thread::sleep(OBSERVE_PAUSE);
+            if status == 404 && attempt < self.retries {
+                std::thread::sleep(self.pause);
                 continue;
             }
             let why = v.get("error").and_then(Value::as_str).unwrap_or(&text);

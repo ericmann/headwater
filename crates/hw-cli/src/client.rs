@@ -154,9 +154,9 @@ pub struct HttpParticipant {
 }
 
 impl HttpParticipant {
-    pub fn new(base: &str) -> HttpParticipant {
+    pub fn new(base: &str, timeout: Duration) -> HttpParticipant {
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(60)))
+            .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()
             .into();

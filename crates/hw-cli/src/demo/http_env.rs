@@ -37,29 +37,29 @@ impl HttpEnv {
         sequencer: String,
         escrow_path: Option<PathBuf>,
     ) -> HttpEnv {
+        let timeout = Duration::from_secs(config.demo.max_scenario_secs.max(1));
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(
-                config.demo.max_scenario_secs.max(1),
-            )))
+            .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()
             .into();
+        let adversary = HttpAdversary::new(
+            &envnames::var_or(envnames::ADVERSARY_URL, envnames::DEFAULT_ADVERSARY_URL),
+            &config,
+        );
         let [a, b, c] = participant_urls;
         HttpEnv {
             config,
             participants: [
-                HttpParticipant::new(&a),
-                HttpParticipant::new(&b),
-                HttpParticipant::new(&c),
+                HttpParticipant::new(&a, timeout),
+                HttpParticipant::new(&b, timeout),
+                HttpParticipant::new(&c, timeout),
             ],
             sequencer: sequencer.trim_end_matches('/').to_string(),
             agent,
             escrow_path,
             governance_dir: None,
-            adversary: HttpAdversary::new(&envnames::var_or(
-                envnames::ADVERSARY_URL,
-                envnames::DEFAULT_ADVERSARY_URL,
-            )),
+            adversary,
         }
     }
 

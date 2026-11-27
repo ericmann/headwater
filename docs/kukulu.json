@@ -237,6 +237,37 @@
       ]
     },
     {
+      "id": "no-literal-durations",
+      "description": "SPEC 3.6 (mechanical half): no Duration is built from a numeric literal outside config.rs, test directories, tuning examples and benchmark sweep definitions; timeouts, waits and pauses come from Config.",
+      "paths": ["crates/"],
+      "exclude": [
+        "crates/hw-types/src/config.rs",
+        "crates/hw-types/tests/",
+        "crates/hw-crypto/tests/",
+        "crates/hw-contracts/tests/",
+        "crates/hw-ledger/tests/",
+        "crates/hw-sequencer/tests/",
+        "crates/hw-participant/tests/",
+        "crates/hw-participant/examples/",
+        "crates/hw-cli/tests/",
+        "crates/hw-adversary/tests/",
+        "crates/hw-bench/tests/",
+        "crates/hw-bench/src/sweeps.rs"
+      ],
+      "pattern": "Duration::from_(secs|millis|micros)\\(\\s*[0-9]",
+      "shouldMatch": [
+        "const FEED_TIMEOUT: Duration = Duration::from_secs(10);",
+        "            None => std::thread::sleep(Duration::from_millis(500)),",
+        "            .timeout_global(Some(Duration::from_secs(60)))",
+        "const OBSERVE_PAUSE: Duration = Duration::from_millis(100);"
+      ],
+      "shouldNotMatch": [
+        "let timeout = Duration::from_millis(poll_ms.saturating_mul(4));",
+        "            .timeout_global(Some(Duration::from_secs(",
+        "std::thread::sleep(Duration::from_millis(ms));"
+      ]
+    },
+    {
       "id": "sequencer-clock-only-in-clock-rs",
       "description": "SPEC 4: the sequencer reads a clock for record time only through the Clock trait in crates/hw-sequencer/src/clock.rs.",
       "paths": ["crates/hw-sequencer/"],

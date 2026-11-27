@@ -5,14 +5,38 @@
 
 use hw_sequencer::Sequencer;
 use hw_types::canon::{Reader, from_bytes, to_bytes};
+use hw_types::config::Config;
 use hw_types::records::Envelope;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Largest record the adversary will decode from the sequencer.
 const MAX_RECORD: u32 = u32::MAX;
-/// How long one HTTP call to the sequencer may take.
-const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Every wait the adversary service makes, derived from configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timings {
+    /// How long one poll of the batch feed asks the sequencer to wait.
+    pub feed_wait_ms: u64,
+    /// How long that poll may take before it is abandoned (above the wait).
+    pub feed_timeout: Duration,
+    /// Pause before retrying a failed call.
+    pub retry_pause: Duration,
+    /// How long one HTTP call to the sequencer may take.
+    pub http_timeout: Duration,
+}
+
+/// The adversary's timings: the feed waits one sequencing window, the retry pause is
+/// one batch interval, and a call may take as long as a scenario may.
+pub fn timings(config: &Config) -> Timings {
+    let wait = config.submit.max_sequencing_ms.max(1);
+    Timings {
+        feed_wait_ms: wait,
+        feed_timeout: Duration::from_millis(wait.saturating_mul(4)),
+        retry_pause: Duration::from_millis(config.batch.interval_ms.max(1)),
+        http_timeout: Duration::from_secs(config.demo.max_scenario_secs.max(1)),
+    }
+}
 
 /// Access to the sequencer's pre-ordering queue.
 pub trait QueueAccess: Send + Sync {
@@ -35,9 +59,9 @@ pub struct HttpUpstream {
 }
 
 impl HttpUpstream {
-    pub fn new(base: &str) -> HttpUpstream {
+    pub fn new(base: &str, timeout: Duration) -> HttpUpstream {
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(HTTP_TIMEOUT))
+            .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()
             .into();

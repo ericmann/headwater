@@ -15,6 +15,7 @@ use hw_participant::{LaneKind, LaneRequest};
 use hw_sequencer::boot::load_config;
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
+use hw_types::config::Config;
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, PartyId, SubmissionId};
 use hw_types::records::Command;
@@ -471,9 +472,10 @@ pub fn status(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), C
 
 /// The sequencer's height, from its health endpoint.
 pub fn sequencer_status(url: &str, out: &mut dyn Write) -> Result<(), CliError> {
+    let config = load_config().map_err(CliError::Usage)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(10)))
+        .timeout_global(Some(http_timeout(&config)))
         .build()
         .into();
     let mut resp = agent
@@ -543,6 +545,17 @@ pub fn evidence_verify(
             ev.entry.record_time, ev.header.height, ev.index
         ),
     )
+}
+
+/// How long one HTTP call may take: the scenario budget.
+pub fn http_timeout(config: &Config) -> Duration {
+    Duration::from_secs(config.demo.max_scenario_secs.max(1))
+}
+
+/// A participant client whose timeout comes from configuration.
+fn http_participant(url: &str) -> Result<HttpParticipant, CliError> {
+    let config = load_config().map_err(CliError::Usage)?;
+    Ok(HttpParticipant::new(url, http_timeout(&config)))
 }
 
 /// Poll budget and pause for the HTTP commands, from configuration.
@@ -629,10 +642,11 @@ fn run_treasury(cmd: &TreasuryCmd, out: &mut dyn Write) -> Result<(), CliError> 
                 .iter()
                 .map(|m| multiparty::parse_member(m))
                 .collect::<Result<Vec<_>, _>>()?;
-            let mut lead = HttpParticipant::new(participant);
+            let wait = http_timeout(&config);
+            let mut lead = HttpParticipant::new(participant, wait);
             let mut nodes: Vec<HttpParticipant> = parsed
                 .iter()
-                .map(|(_, url)| HttpParticipant::new(url))
+                .map(|(_, url)| HttpParticipant::new(url, wait))
                 .collect();
             let mut co: Vec<(&mut dyn ParticipantApi, PartyId)> = nodes
                 .iter_mut()
@@ -660,7 +674,7 @@ fn run_treasury(cmd: &TreasuryCmd, out: &mut dyn Write) -> Result<(), CliError> 
             issue_iou,
             expires_at,
         } => multiparty::treasury_propose(
-            &mut HttpParticipant::new(participant),
+            &mut http_participant(participant)?,
             party(member, "member")?,
             ContractId(hex_id::<32>(treasury, "treasury")?),
             multiparty::parse_issue_iou(issue_iou)?,
@@ -682,7 +696,7 @@ fn proposal_cmd(
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
     multiparty::proposal_choice(
-        &mut HttpParticipant::new(&t.participant),
+        &mut http_participant(&t.participant)?,
         party(&t.member, "member")?,
         ContractId(hex_id::<32>(&t.proposal, "proposal")?),
         choice,
@@ -697,7 +711,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
     match &cli.command {
         Cmd::Party {
             cmd: PartyCmd::Create { participant, label },
-        } => party_create(&mut HttpParticipant::new(participant), label, out).map(|_| ()),
+        } => party_create(&mut http_participant(participant)?, label, out).map(|_| ()),
         Cmd::Lane {
             cmd:
                 LaneCmd::Create {
@@ -716,7 +730,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 KindArg::Static => LaneKind::Static,
             };
             lane_create(
-                &mut HttpParticipant::new(participant),
+                &mut http_participant(participant)?,
                 party(p, "party")?,
                 kind,
                 count,
@@ -737,7 +751,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     owner,
                     amount,
                 } => iou_issue(
-                    &mut HttpParticipant::new(&target.participant),
+                    &mut http_participant(&target.participant)?,
                     party(issuer, "issuer")?,
                     party(owner, "owner")?,
                     *amount,
@@ -751,7 +765,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     contract,
                     to,
                 } => iou_transfer(
-                    &mut HttpParticipant::new(&target.participant),
+                    &mut http_participant(&target.participant)?,
                     party(owner, "owner")?,
                     ContractId(hex_id::<32>(contract, "contract")?),
                     party(to, "to")?,
@@ -764,7 +778,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     owner,
                     contract,
                 } => iou_redeem(
-                    &mut HttpParticipant::new(&target.participant),
+                    &mut http_participant(&target.participant)?,
                     party(owner, "owner")?,
                     ContractId(hex_id::<32>(contract, "contract")?),
                     &mut waiting,
@@ -779,7 +793,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 participant,
                 output,
             } => evidence_fetch(
-                &mut HttpParticipant::new(participant),
+                &mut http_participant(participant)?,
                 SubmissionId(hex_id::<16>(submission_id, "submission id")?),
                 output,
                 out,
@@ -835,7 +849,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             participant,
             sequencer,
         } => match (participant, sequencer) {
-            (Some(p), _) => status(&mut HttpParticipant::new(p), out),
+            (Some(p), _) => status(&mut http_participant(p)?, out),
             (None, Some(s)) => sequencer_status(s, out),
             (None, None) => Err(CliError::Usage("name --participant or --sequencer".into())),
         },

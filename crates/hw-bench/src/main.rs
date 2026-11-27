@@ -63,7 +63,8 @@ enum Cmd {
 }
 
 /// Three participants and the sequencer's feed, from the environment compose provides.
-fn http_rig() -> Rig {
+fn http_rig(config: &hw_types::config::Config) -> Rig {
+    let timeout = hw_cli::commands::http_timeout(config);
     let urls = [
         envnames::var_or(
             envnames::PARTICIPANT_A_URL,
@@ -81,7 +82,7 @@ fn http_rig() -> Rig {
     Rig {
         participants: urls
             .iter()
-            .map(|u| Box::new(HttpParticipant::new(u)) as hw_bench::e2e::Participant)
+            .map(|u| Box::new(HttpParticipant::new(u, timeout)) as hw_bench::e2e::Participant)
             .collect(),
         feed: Box::new(HttpFeed::new(&envnames::var_or(
             envnames::SEQUENCER_URL,
@@ -108,7 +109,7 @@ fn run(cli: &Cli) -> Result<(), String> {
         }
         Cmd::E2e { quick, out } => {
             let config = config_from_env()?;
-            let mut rig = http_rig();
+            let mut rig = http_rig(&config);
             let results = run_e2e_measurements(load_results(out)?, &config, *quick, &mut rig)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());

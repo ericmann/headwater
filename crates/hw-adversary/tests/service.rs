@@ -32,6 +32,7 @@ use hw_types::reject::{Outcome, Reject};
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tower::ServiceExt;
 
 const START: u64 = 1_000_000_000;
@@ -243,7 +244,7 @@ async fn tap_forwards_requests_and_records_bodies() {
     let lab = lab();
     let s = served(false).await;
     let observed = Arc::new(Mutex::new(Observed::new()));
-    let tap = Tap::new(&s.url, observed.clone());
+    let tap = Tap::new(&s.url, observed.clone(), Duration::from_secs(30));
     let tap_url = serve(tap.router()).await;
     let body = revealing_body(&lab);
     let (u, b) = (tap_url.clone(), body.clone());
@@ -272,7 +273,7 @@ async fn tap_sees_no_key_early_when_sealed() {
     let lab = lab();
     let s = served(false).await;
     let observed = Arc::new(Mutex::new(Observed::new()));
-    let tap = Tap::new(&s.url, observed.clone());
+    let tap = Tap::new(&s.url, observed.clone(), Duration::from_secs(30));
     let tap_url = serve(tap.router()).await;
     let sealed = seal()
         .seal(
@@ -312,7 +313,7 @@ async fn tap_sees_keys_early_when_unsealed() {
     let lab = lab();
     let s = served(false).await;
     let observed = Arc::new(Mutex::new(Observed::new()));
-    let tap = Tap::new(&s.url, observed.clone());
+    let tap = Tap::new(&s.url, observed.clone(), Duration::from_secs(30));
     let tap_url = serve(tap.router()).await;
     let body = revealing_body(&lab);
     let u = tap_url.clone();
@@ -408,7 +409,7 @@ async fn front_run_needs_the_debug_queue() {
     let escrow = lab.escrow.clone();
     let plan = forged_plan(&lab, 9);
     let result = blocking(move || {
-        let upstream = HttpUpstream::new(&url);
+        let upstream = HttpUpstream::new(&url, Duration::from_secs(30));
         let mut observed = Observed::new();
         front_run(
             &upstream,
@@ -434,7 +435,7 @@ async fn front_run_needs_the_debug_queue() {
         .submit_bytes(&revealing_body(&lab), false)
         .unwrap();
     let url = s.url.clone();
-    let queued = blocking(move || HttpUpstream::new(&url).snapshot())
+    let queued = blocking(move || HttpUpstream::new(&url, Duration::from_secs(30)).snapshot())
         .await
         .unwrap();
     assert_eq!(queued.len(), 1);
@@ -646,4 +647,26 @@ async fn tau_override_is_honoured() {
         *slept.lock().unwrap(),
         vec![77, Config::default().adversary.tau_ms]
     );
+}
+
+#[test]
+fn adversary_timings_follow_config() {
+    use hw_adversary::upstream::timings;
+    let base = Config::default();
+    let mut c = base.clone();
+    c.batch.interval_ms = base.batch.interval_ms + 70;
+    c.submit.max_sequencing_ms = base.submit.max_sequencing_ms + 500;
+    c.demo.max_scenario_secs = base.demo.max_scenario_secs + 5;
+    let (a, b) = (timings(&base), timings(&c));
+    assert_eq!(a.feed_wait_ms, base.submit.max_sequencing_ms);
+    assert_eq!(b.feed_wait_ms, c.submit.max_sequencing_ms);
+    assert_eq!(b.retry_pause, Duration::from_millis(c.batch.interval_ms));
+    assert_ne!(a.retry_pause, b.retry_pause);
+    assert_eq!(
+        b.http_timeout,
+        Duration::from_secs(c.demo.max_scenario_secs)
+    );
+    assert_ne!(a.http_timeout, b.http_timeout);
+    assert!(b.feed_timeout > Duration::from_millis(b.feed_wait_ms));
+    assert_ne!(a.feed_timeout, b.feed_timeout);
 }

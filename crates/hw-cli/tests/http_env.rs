@@ -217,3 +217,20 @@ fn compose_file_contains_no_literal_tunable() {
         }
     }
 }
+
+#[test]
+fn http_adversary_observe_window_follows_config() {
+    use hw_cli::demo::adversary_api::{http_timeout, observe_pause, observe_retries};
+    let mut a = Config::default();
+    a.batch.interval_ms = 50;
+    a.demo.max_scenario_secs = 60;
+    let mut b = a.clone();
+    b.batch.interval_ms = 200;
+    b.demo.max_scenario_secs = 30;
+    assert_eq!(observe_pause(&a), Duration::from_millis(50));
+    assert_eq!(observe_pause(&b), Duration::from_millis(200));
+    assert_eq!(http_timeout(&a), Duration::from_secs(60));
+    assert_eq!(http_timeout(&b), Duration::from_secs(30));
+    assert_eq!(observe_retries(&a), 1200);
+    assert_eq!(observe_retries(&b), 150);
+}

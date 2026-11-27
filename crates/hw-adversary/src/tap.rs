@@ -13,8 +13,6 @@ use std::time::Duration;
 
 const SEALED_CONTENT_TYPE: &str = "application/x-hw-sealed";
 const SUBMIT_PATH: &str = "/v1/submit";
-/// A long poll through the tap may last as long as the sequencer lets it.
-const FORWARD_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// One submit body the tap carried.
 #[derive(Clone, Debug)]
@@ -42,9 +40,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Tap {
     /// A tap in front of the sequencer at `upstream`, feeding `observed`.
-    pub fn new(upstream: &str, observed: Arc<Mutex<Observed>>) -> Tap {
+    ///
+    /// A forwarded call, long polls included, may take `timeout`.
+    pub fn new(upstream: &str, observed: Arc<Mutex<Observed>>, timeout: Duration) -> Tap {
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(FORWARD_TIMEOUT))
+            .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()
             .into();
