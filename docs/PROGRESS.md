@@ -74,7 +74,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-07 hw-bench: in-process throughput and the arithmetic rows
 - [x] P4-08 hw-bench: report generator
 - [x] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
-- [ ] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
+- [x] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
 - [ ] P4-11 Full benchmark run and the committed report
 - [ ] P4-12 README and the pipelining note
 - [ ] P4-13 Phase 4 end: push and manual checks
@@ -375,3 +375,7 @@ report.rs: render(&Results)->String (pure, deterministic): header, Machine and r
 ### P4-09 — c6ef81c
 
 e2e.rs: BatchFeed trait {height, batches}, HttpFeed, Rig{participants: Vec<Box<dyn ParticipantApi+Send>>, feed}, Timing (from bench.warmup_secs/duration_secs), run_mode/run_e2e (4 modes via mode_lane: p256 chain, ed25519 chain, direct-ecdsa static p256, direct-mldsa44 static), run_lane_sweep (headwater-p256, bench.lane_sweep, tps per party + reanchors from lanes() listing). Closed loop: one worker thread per participant; follower thread stamps batch arrival; join by submission id after the run; window = warmup..warmup+duration; p50/p99 ms from submit call to batch publication. sweeps.rs gained FEED_WAIT_MS etc. lib.rs run_e2e_measurements; main.rs hw-bench e2e [--quick] --out (HttpParticipant x3 from HW_PARTICIPANT_{A,B,C}_URL, HttpFeed from HW_SEQUENCER_URL). deploy/compose.bench.yaml (bench service, profile bench, HW_GIT_COMMIT, HW_BENCH_ALLOW_CLASSICAL_STATIC=true on sequencer, participants and bench; Config key list repeated since anchors do not cross files), Dockerfile copies hw-bench, scripts/bench.sh (strict mode, project hw-<12hex>-bench, steps static/inprocess/e2e/report in the bench service, --quick -> out/bench/quick with short HW_BENCH_* and sweep 1,2 and no docs write, full -> copies RESULTS.md to docs/bench/, EXIT trap down -v keeps status). VERIFIED: bench.sh --quick live (1m41s): all nine sections present; e2e quick p256 451 tps p50 35.9 ms. extraVerify ./scripts/bench.sh --quick now active and green. Tests: tests/e2e.rs (3), tests/bench_script.rs (4) + fixtures/fake-docker.sh. hw-bench deps: hw-cli, hw-participant, ureq (dev: hw-sequencer).
+
+### P4-10 — c13364c
+
+Measurement (bench.sh --quick, HW_BENCH_DURATION_SECS=10, 3 participants, 8-core host; headwater-p256 e2e tps / p99 ms / sweep re-anchors): before 418.3 / 80.9 / 0. batch.interval_ms 10: 190.1 / 47.6; 50 (default rerun): 414.9 / 94.6; 200: 477.1 / 201.8 (+14% tps, worse p99). batch.max_entries 500: 403.7 / 96.1; 2000: 418.0 / 96.0; 8000: 415.7 / 92.4. lane.pipeline_depth 1: 239.2 / 56.1; 8: 419.8 / 96.4; 32: 423.9 / 97.2. Re-anchors 0 in all ten runs. Default-value runs vary 414.9-419.8 tps (~1% noise). Decision: no default changes (rule: >10% tps without worse p99 and without more re-anchors; interval 200 fails on p99). bench.target_tps kept at 10000 (measured ~418 tps, ~24x below the target; SPEC wording not contradicted). SPEC table still agrees; S12.env (interval 1000) unchanged. Doc docs/tuning/batching.md holds all ten runs. Runs executed in one background script (tune.sh in scratch), each an independent bench.sh --quick call. verify green incl. demo.sh all and bench.sh --quick.
