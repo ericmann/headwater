@@ -14,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       scenarios:
-        description: "Scenario ids for ./scripts/demo.sh (space separated), or all"
+        description: "Scenario ids (space separated), or all"
         required: false
         default: "all"
       bench:
-        description: "Also run ./scripts/bench.sh --quick"
+        description: "Also run the quick benchmark step"
         type: boolean
         required: false
         default: false
@@ -53,33 +53,19 @@ jobs:
           restore-keys: |
             cargo-${{ runner.os }}-
 
-      - name: Typecheck
-        run: cargo check --workspace --all-targets --locked
-
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: License headers and dependency direction
-        run: |
-          ./scripts/check-headers.sh
-          ./scripts/check-deps.sh
-
-      - name: Tests
-        run: cargo test --workspace --locked
-
-      - name: Scenarios over compose
+      - name: Preflight
         env:
           SCENARIOS: ${{ inputs.scenarios }}
+          BENCH: ${{ inputs.bench }}
         run: |
-          read -r -a ids <<< "$SCENARIOS"
-          ./scripts/demo.sh "${ids[@]}"
-
-      - name: Quick benchmark
-        if: ${{ inputs.bench }}
-        run: ./scripts/bench.sh --quick
+          args=()
+          if [ "$SCENARIOS" != "all" ]; then
+            args+=(--scenarios "$SCENARIOS")
+          fi
+          if [ "$BENCH" = "true" ]; then
+            args+=(--bench)
+          fi
+          ./scripts/preflight.sh "${args[@]}"
 
       - name: Upload transcripts and benchmark output
         if: ${{ always() }}

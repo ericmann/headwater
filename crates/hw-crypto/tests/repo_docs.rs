@@ -128,3 +128,94 @@ fn spike_versions_match_cargo_lock() {
         );
     }
 }
+
+fn workflow() -> String {
+    read(".github/workflows/preflight.yml")
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The text of every `run:` value, single-line or block scalar.
+fn run_texts(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let t = lines[i].trim_start();
+        let t = t.strip_prefix("- ").unwrap_or(t);
+        if let Some(rest) = t.strip_prefix("run:") {
+            let rest = rest.trim();
+            if rest == "|" || rest == ">" {
+                let base = indent(lines[i]);
+                let mut body = String::new();
+                i += 1;
+                while i < lines.len() && (lines[i].trim().is_empty() || indent(lines[i]) > base) {
+                    body.push_str(lines[i]);
+                    body.push('\n');
+                    i += 1;
+                }
+                out.push(body);
+                continue;
+            }
+            out.push(rest.to_string());
+        }
+        i += 1;
+    }
+    out
+}
+
+#[test]
+fn workflow_on_has_exactly_workflow_dispatch() {
+    let text = workflow();
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| *l == "on:")
+        .expect("an `on:` key");
+    let keys: Vec<&str> = lines[at + 1..]
+        .iter()
+        .take_while(|l| l.trim().is_empty() || indent(l) > 0)
+        .filter(|l| !l.trim().is_empty() && indent(l) == 2)
+        .map(|l| l.trim())
+        .collect();
+    assert_eq!(keys, vec!["workflow_dispatch:"]);
+}
+
+#[test]
+fn workflow_runs_preflight_and_no_other_check() {
+    let text = workflow();
+    assert_eq!(text.matches("./scripts/preflight.sh").count(), 1);
+    let runs = run_texts(&text);
+    assert!(runs.len() >= 2, "{runs:?}");
+    for run in runs {
+        for banned in ["cargo ", "docker ", "demo.sh", "bench.sh", "check-"] {
+            assert!(!run.contains(banned), "run text contains {banned:?}: {run}");
+        }
+    }
+}
+
+#[test]
+fn workflow_keeps_its_inputs_and_artifact_upload() {
+    let text = workflow();
+    for needle in [
+        "scenarios:",
+        "default: \"all\"",
+        "bench:",
+        "type: boolean",
+        "timeout-minutes: 75",
+        "concurrency:",
+        "permissions:",
+        "runs-on:",
+        "rustup show",
+        "actions/cache@",
+        "actions/checkout@",
+        "actions/upload-artifact@",
+        "path: out/",
+        "if: ${{ always() }}",
+        "gh workflow run preflight.yml --ref <branch>",
+    ] {
+        assert!(text.contains(needle), "missing {needle:?}");
+    }
+}
