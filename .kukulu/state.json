@@ -31,6 +31,18 @@
       "stage": "plan",
       "round": 0,
       "at": "2026-11-27T20:35:56.469Z"
+    },
+    {
+      "event": "end",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-11-27T21:17:24.396Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-11-27T21:17:24.396Z"
     }
   ],
   "harness": [
