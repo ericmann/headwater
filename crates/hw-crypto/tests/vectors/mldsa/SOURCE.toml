@@ -1,0 +1,38 @@
+# Provenance of the ML-DSA vectors: NIST ACVP-Server, commit 975de31eb83d87039ec88934fdc47d8c312b892d.
+# Regenerate with: python3 -I extract.py --regenerate SOURCE.toml --upstream-dir <dir> --out-dir <dir>
+
+[[file]]
+name = "mldsa44_keygen.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-DSA-keyGen-FIPS204/internalProjection.json"
+upstream_sha256 = "e67ee6540d40e11506c3c4e3b1f79fc1cefcd49820db99fc61f87cc8ba463baf"
+format = "acvp-mldsa-keygen"
+group = "1"
+ids = [1, 2]
+sha256 = "b37249bca3552672a2bb34fc2aaae07a2dd22503be6b4d0ccdc6dcb2ceaf8ee9"
+
+[[file]]
+name = "mldsa65_keygen.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-DSA-keyGen-FIPS204/internalProjection.json"
+upstream_sha256 = "e67ee6540d40e11506c3c4e3b1f79fc1cefcd49820db99fc61f87cc8ba463baf"
+format = "acvp-mldsa-keygen"
+group = "2"
+ids = [26, 27]
+sha256 = "a310ec259999bf1f7c9882c0c341bd8f5aeaa29f604c1e893b97a3a2f73ebf99"
+
+[[file]]
+name = "mldsa44_sigver.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json"
+upstream_sha256 = "47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a029fdfc26fba55437"
+format = "acvp-mldsa-sigver"
+group = "1"
+ids = [3, 11, 9, 10]
+sha256 = "6f02e2555bd95bf1b5801f19d8be96fcae5f9244dc163e1e5d9cfe965ac75684"
+
+[[file]]
+name = "mldsa65_sigver.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json"
+upstream_sha256 = "47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a029fdfc26fba55437"
+format = "acvp-mldsa-sigver"
+group = "3"
+ids = [33, 43, 38, 39]
+sha256 = "0b99dd646e85cbf478a0281eae547756a4f37747047ae8621728407635eb3df2"

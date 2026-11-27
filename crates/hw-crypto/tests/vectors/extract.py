@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Extract the vector files under tests/vectors from the published upstream files.
+
+Standard library only; always run as `python3 -I`.
+
+  extract.py --format <name> --input <upstream file> --group <tgId> --ids <a,b,...>
+      print one extract to standard output
+
+  extract.py --regenerate <SOURCE.toml> --upstream-dir <dir> --out-dir <dir>
+      write every file of one SOURCE.toml from upstream files already downloaded
+      into <dir> under the names <upstream_sha256>; exit non-zero if one is missing
+      or its SHA-256 differs
+
+Output is deterministic: a `#` header line (format, upstream directory, group), then
+per test case in ascending id a `# tcId <n>` comment, `name = hex` lines in a fixed
+order, lowercase hex, a blank line between cases and one trailing newline.
+"""
+import argparse
+import hashlib
+import json
+import os
+import sys
+import tomllib
+
+
+def hexl(value):
+    return str(value).lower()
+
+
+def acvp_groups(doc):
+    return {str(g["tgId"]): g for g in doc["testGroups"]}
+
+
+def acvp_cases(doc, group, ids):
+    groups = acvp_groups(doc)
+    if str(group) not in groups:
+        raise SystemExit(f"no group {group} upstream")
+    by_id = {str(t["tcId"]): t for t in groups[str(group)]["tests"]}
+    out = []
+    for i in sorted({int(x) for x in ids}):
+        if str(i) not in by_id:
+            raise SystemExit(f"no test case {i} in group {group} upstream")
+        out.append(by_id[str(i)])
+    return groups[str(group)], out
+
+
+def mldsa_keygen(doc, group, ids):
+    g, cases = acvp_cases(doc, group, ids)
+    lines = [f"# ACVP ML-DSA-keyGen-FIPS204 tgId {group} ({g['parameterSet']})", ""]
+    for t in cases:
+        lines.append(f"# tcId {t['tcId']}")
+        lines.append(f"seed = {hexl(t['seed'])}")
+        lines.append(f"pk = {hexl(t['pk'])}")
+        lines.append("")
+    return lines
+
+
+def mldsa_sigver(doc, group, ids):
+    g, cases = acvp_cases(doc, group, ids)
+    lines = [
+        f"# ACVP ML-DSA-sigVer-FIPS204 tgId {group} ({g['signatureInterface']}, {g['preHash']})",
+        "# ok=01 must verify, ok=00 must not. ctx is the vector's context.",
+        "",
+    ]
+    for t in cases:
+        lines.append(f"# tcId {t['tcId']}: {t['reason']}")
+        lines.append(f"pk = {hexl(t['pk'])}")
+        lines.append(f"msg = {hexl(t['message'])}")
+        lines.append(f"ctx = {hexl(t['context'])}")
+        lines.append(f"sig = {hexl(t['signature'])}")
+        lines.append(f"ok = {'01' if t['testPassed'] else '00'}")
+        lines.append("")
+    return lines
+
+
+# format name -> function(document, group, ids) -> lines. Later vector sets add rows.
+FORMATS = {
+    "acvp-mldsa-keygen": mldsa_keygen,
+    "acvp-mldsa-sigver": mldsa_sigver,
+}
+
+
+def render(fmt, raw, group, ids):
+    if fmt not in FORMATS:
+        raise SystemExit(f"unknown format {fmt}")
+    doc = json.loads(raw)
+    lines = FORMATS[fmt](doc, group, ids)
+    while lines and lines[-1] == "":
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
+def sha256_hex(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def regenerate(source, upstream_dir, out_dir):
+    with open(source, "rb") as f:
+        entries = tomllib.load(f)["file"]
+    if not entries:
+        raise SystemExit("SOURCE.toml lists no file")
+    os.makedirs(out_dir, exist_ok=True)
+    for e in entries:
+        path = os.path.join(upstream_dir, e["upstream_sha256"])
+        if not os.path.exists(path):
+            raise SystemExit(f"upstream file {e['upstream_sha256']} is missing for {e['name']}")
+        with open(path, "rb") as f:
+            raw = f.read()
+        if sha256_hex(raw) != e["upstream_sha256"]:
+            raise SystemExit(f"upstream file for {e['name']} does not match its SHA-256")
+        text = render(e["format"], raw, e["group"], e["ids"])
+        with open(os.path.join(out_dir, e["name"]), "w", newline="\n") as f:
+            f.write(text)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--format")
+    p.add_argument("--input")
+    p.add_argument("--group")
+    p.add_argument("--ids")
+    p.add_argument("--regenerate")
+    p.add_argument("--upstream-dir")
+    p.add_argument("--out-dir")
+    a = p.parse_args()
+    if a.regenerate:
+        if not (a.upstream_dir and a.out_dir):
+            p.error("--regenerate needs --upstream-dir and --out-dir")
+        regenerate(a.regenerate, a.upstream_dir, a.out_dir)
+        return 0
+    if not (a.format and a.input and a.group and a.ids):
+        p.error("give --format, --input, --group and --ids, or --regenerate")
+    with open(a.input, "rb") as f:
+        raw = f.read()
+    sys.stdout.write(render(a.format, raw, a.group, a.ids.split(",")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
