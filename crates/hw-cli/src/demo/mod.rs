@@ -6,6 +6,7 @@ pub mod adversary_api;
 pub mod env;
 pub mod http_env;
 pub mod inproc;
+pub mod normalize;
 pub mod s01;
 pub mod s02;
 pub mod s03;
@@ -137,7 +138,7 @@ pub fn run_scenarios_in(
         }
         check_assertion_ids(sc, &mut t);
         let elapsed = started.elapsed().as_secs_f64();
-        t.measured("elapsed_secs", format!("{elapsed:.3}"));
+        t.measured_duration("elapsed_secs", format!("{elapsed:.3}"), "");
         t.expect(
             elapsed <= budget_secs as f64,
             "the scenario finished within its time budget",

@@ -54,6 +54,44 @@ pub struct Event {
     pub batch: Option<u64>,
     pub name: Option<String>,
     pub value: Option<String>,
+    /// For `event` lines: the text after the record time.
+    pub text: Option<String>,
+    /// For measured values: `count`, `text`, `stable`, `time`, `duration` or `id`.
+    pub value_kind: Option<String>,
+    /// For measured ids: the kind of id.
+    pub id_kind: Option<IdKind>,
+    /// For measured durations: the unit, possibly empty.
+    pub unit: Option<String>,
+    /// The line differs between runs of the same scenario in different environments;
+    /// the normaliser drops it.
+    pub env_dependent: bool,
+}
+
+/// The kinds of identifier a transcript may print; each is numbered separately when
+/// normalised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdKind {
+    Lane,
+    Party,
+    Contract,
+    Submission,
+    Digest,
+    Key,
+    Nonce,
+}
+
+impl IdKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            IdKind::Lane => "lane",
+            IdKind::Party => "party",
+            IdKind::Contract => "contract",
+            IdKind::Submission => "submission",
+            IdKind::Digest => "digest",
+            IdKind::Key => "key",
+            IdKind::Nonce => "nonce",
+        }
+    }
 }
 
 impl Event {
@@ -70,6 +108,11 @@ impl Event {
             batch: None,
             name: None,
             value: None,
+            text: None,
+            value_kind: None,
+            id_kind: None,
+            unit: None,
+            env_dependent: false,
         }
     }
 }
@@ -84,6 +127,8 @@ pub struct Transcript {
     finished: bool,
     /// The assertion ids the scenario registered.
     registered: Vec<String>,
+    /// Greater than zero while inside `env_dependent`.
+    env_depth: usize,
 }
 
 impl Transcript {
@@ -101,6 +146,7 @@ impl Transcript {
             expectations: 0,
             finished: false,
             registered: Vec::new(),
+            env_depth: 0,
         }
     }
 
@@ -116,6 +162,7 @@ impl Transcript {
     fn push(&mut self, mut event: Event) {
         println!("{}", event.line);
         event.seq = self.events.len();
+        event.env_dependent = self.env_depth > 0;
         self.events.push(event);
     }
 
@@ -124,6 +171,7 @@ impl Transcript {
         let line = format!("[{}] t={} {}", self.id, record_time, text);
         let mut e = Event::new(EventKind::Event, line);
         e.record_time = Some(record_time);
+        e.text = Some(text.to_string());
         self.push(e);
     }
 
@@ -140,13 +188,60 @@ impl Transcript {
         self.push(e);
     }
 
-    /// A measured value, printed as measured.
-    pub fn measured(&mut self, name: &str, value: impl Display) {
+    fn measured_event(&mut self, name: &str, value: String, kind: &str) -> Event {
         let line = format!("[{}] measured {}={}", self.id, name, value);
         let mut e = Event::new(EventKind::Measured, line);
         e.name = Some(name.to_string());
-        e.value = Some(value.to_string());
+        e.value = Some(value);
+        e.value_kind = Some(kind.to_string());
+        e
+    }
+
+    /// A measured value that is the same on every run, printed and normalised as
+    /// measured. Anything that varies uses one of the typed methods below.
+    pub fn measured(&mut self, name: &str, value: impl Display) {
+        let e = self.measured_event(name, value.to_string(), "stable");
         self.push(e);
+    }
+
+    /// A stable count.
+    pub fn measured_count(&mut self, name: &str, value: u64) {
+        let e = self.measured_event(name, value.to_string(), "count");
+        self.push(e);
+    }
+
+    /// A stable piece of text, printed and normalised verbatim.
+    pub fn measured_text(&mut self, name: &str, value: &str) {
+        let e = self.measured_event(name, value.to_string(), "text");
+        self.push(e);
+    }
+
+    /// A record time or clock reading in microseconds.
+    pub fn measured_time(&mut self, name: &str, micros: u64) {
+        let mut e = self.measured_event(name, micros.to_string(), "time");
+        e.record_time = Some(micros);
+        self.push(e);
+    }
+
+    /// Anything timed: `value` followed directly by `unit` (which may be empty).
+    pub fn measured_duration(&mut self, name: &str, value: impl Display, unit: &str) {
+        let mut e = self.measured_event(name, format!("{value}{unit}"), "duration");
+        e.unit = Some(unit.to_string());
+        self.push(e);
+    }
+
+    /// An identifier, printed as lowercase hex.
+    pub fn measured_id(&mut self, name: &str, kind: IdKind, bytes: &[u8]) {
+        let mut e = self.measured_event(name, hw_types::hexfmt::encode(bytes), "id");
+        e.id_kind = Some(kind);
+        self.push(e);
+    }
+
+    /// Run `f`; every event it pushes is marked environment-dependent.
+    pub fn env_dependent(&mut self, f: impl FnOnce(&mut Transcript)) {
+        self.env_depth += 1;
+        f(self);
+        self.env_depth -= 1;
     }
 
     /// A line of context that is not an expectation.
@@ -310,6 +405,21 @@ impl Transcript {
         if let Some(v) = &e.value {
             o.insert("value".into(), json!(v));
         }
+        if let Some(k) = &e.value_kind {
+            o.insert("value_kind".into(), json!(k));
+        }
+        if let Some(k) = e.id_kind {
+            o.insert("id_kind".into(), json!(k.as_str()));
+        }
+        if let Some(u) = &e.unit {
+            o.insert("unit".into(), json!(u));
+        }
+        if let Some(t) = &e.text {
+            o.insert("text".into(), json!(t));
+        }
+        if e.env_dependent {
+            o.insert("env_dependent".into(), json!(true));
+        }
         Value::Object(o)
     }
 
@@ -324,7 +434,13 @@ impl Transcript {
         })
     }
 
-    /// Write `<dir>/<id>.txt` and `<dir>/<id>.json`.
+    /// The stable text of this transcript: record times, batch heights, durations and
+    /// ids replaced by numbered tokens, environment-dependent lines dropped.
+    pub fn normalized(&self) -> Vec<String> {
+        super::normalize::normalize(&self.id, &self.events)
+    }
+
+    /// Write `<dir>/<id>.txt`, `<dir>/<id>.json` and `<dir>/<id>.norm.txt`.
     pub fn write_to(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let mut f = std::fs::File::create(dir.join(format!("{}.txt", self.id)))?;
@@ -334,7 +450,12 @@ impl Transcript {
         let mut j = std::fs::File::create(dir.join(format!("{}.json", self.id)))?;
         let text = serde_json::to_string_pretty(&self.to_json())
             .map_err(|e| std::io::Error::other(e.to_string()))?;
-        writeln!(j, "{text}")
+        writeln!(j, "{text}")?;
+        let mut n = std::fs::File::create(dir.join(format!("{}.norm.txt", self.id)))?;
+        for line in self.normalized() {
+            writeln!(n, "{line}")?;
+        }
+        Ok(())
     }
 }
 
