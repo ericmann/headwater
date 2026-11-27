@@ -1,0 +1,78 @@
+# Headwater
+
+Headwater is a proof-of-concept ledger built to check one design from a white paper. Every
+party's identity is a post-quantum root key. Day-to-day transactions are signed with
+single-use classical keys that sit behind hash commitments, so each key is revealed once and
+never used again. Every validity decision is made against record time attested by a
+post-quantum signature from the ordering service. "Headwater" is a working name.
+
+It is for engineers and reviewers who want to run the design, see each claimed property pass
+or fail on their own machine, and reproduce the size and throughput numbers. It is not a
+product: there is one ordering operator, no authentication on the HTTP APIs, and no
+persistence beyond an append-only batch log.
+
+## The five-minute run
+
+You need Docker with the compose plugin. You do not need a Rust toolchain: everything builds
+inside the image.
+
+```sh
+# one ordering service and three participants, running
+docker compose -f deploy/compose.yaml up
+
+# scenarios S1 to S12, each in a fresh environment, with a readable transcript
+./scripts/demo.sh all
+
+# the benchmarks (about ten minutes); writes docs/bench/RESULTS.md
+./scripts/bench.sh
+```
+
+`./scripts/demo.sh <id>...` runs only the scenarios you name and writes each transcript to
+`out/transcripts/<id>.txt`. It exits non-zero unless every scenario it ran passed. The
+benchmark report, `docs/bench/RESULTS.md`, states the machine and commit it was measured on.
+
+## The scenarios
+
+Each scenario is an automated test with a transcript (`docs/scenarios.md` has the exact
+steps). Its last line is a verdict; the expected one is below.
+
+- **S1: register, delegate, transact.** Registration, delegation and create are accepted; the revealed key, signature and next commitment total 129 bytes; the three participants report the same state digest; the root key signed exactly twice.
+- **S2: a key is good once.** Resubmitting the create, and a new command signed with the spent key, are both `E_COMMITMENT_MISMATCH`; the lane is untouched.
+- **S3: record time decides expiry.** A command after `not_after` is `E_EXPIRED` and still consumes its link; a lane that is not yet valid gives `E_NOT_YET_VALID`.
+- **S4: revocation and supersession.** A revoked lane is `E_REVOKED`; a lane that supersedes another is accepted and the superseded one is `E_REVOKED`.
+- **S5: evidence without trusting classical signatures.** An evidence bundle verifies offline with only the ordering public key; a flipped entry bit, a flipped attestation bit and a swapped header each fail with a distinct error.
+- **S6: authority follows the contract.** A non-owner's transfer and a direct create by the wrong party are `E_AUTHORIZATION`; the owner's transfer is accepted, the new contract is signed by the issuer who signed nothing, and no contract contains a key.
+- **S7: lanes, pipelining and an abandoned submission.** 400 creates are all accepted; a dropped submission makes the later ones on its lane `E_COMMITMENT_MISMATCH`; the holder rule supersedes the lane, a late delivery is `E_REVOKED`, the failed commands are re-signed and the final count is 400.
+- **S8: quantum day.** One governance member alone is `E_GOVERNANCE`; two schedule the day; after it a classical submission and a new classical delegation are `E_QUANTUM_DAY`; the state digest is identical either side of the cutover; a `Static` lane then transfers an `Iou` that existed before it.
+- **S9: moving the date.** A second record at an earlier time is accepted and classical submissions are rejected from it; a later record after that time is `E_DUPLICATE`.
+- **S10: two-of-three without threshold signatures.** A treasury contract with three members executes after two approvals; an early execute and a repeated approval are `E_CHOICE_FAILED`; an execute past its expiry fails; the same flow works on `Static` lanes after a quantum day, and the workspace links no threshold, MPC or aggregate signature crate.
+- **S11: an adversary who has the key.** Given a classical private key, the adversary's reused-key submission and backdated submission are `E_COMMITMENT_MISMATCH`, its forged delegation is `E_BAD_ROOT_SIGNATURE`, its forged evidence fails to verify, and a tap sees no key early when submissions are sealed.
+- **S12: the gap this proof of concept does not close.** A dishonest ordering operator with a fast machine wins the race: `PASS known gap demonstrated: a dishonest ordering operator with a fast machine wins`. Below the batch interval the forgery goes first; above it the honest submission does.
+
+## Limitations
+
+Stated so nobody reads this as more than it is (the protocol's section 13, in substance):
+
+- A single ordering operator with no fault tolerance. It is trusted for liveness and, as S12 shows, not defended against for key theft.
+- No root key rotation or recovery.
+- No payload confidentiality: every participant sees every contract. Sealed submissions are the only encryption.
+- No cross-domain reassignment: there is one domain.
+- No formal security proof.
+
+Two more limits come from what the scenarios show:
+
+- **The pipelining residual window.** A holder may keep several submissions in flight on one lane. If an earlier one is not sequenced and a later one is, the later key is public while its commitment could still become the open one, and the validator cannot see that. The participant's holder rule stops the lane and issues a superseding delegation, but the time between the leak and that delegation being sequenced is a window this build does not close. `docs/spikes/pipelining.md` records measurements and ideas, none built.
+- **The dishonest-operator gap.** The ordering operator reads submissions before they are ordered, so one with a fast machine and a derived key can put its own submission first (S12). Closing it needs a fault-tolerant ordering group and encrypt-then-order, which are later work.
+
+## How to cite
+
+The design is described in the white paper "Post-Quantum Financial Ledgers at Contemporary
+Speed" by Eric Mann. To cite this implementation, name the paper, the author and the
+repository, with the commit you ran:
+
+> Eric Mann. Headwater: a proof-of-concept post-quantum ledger. https://github.com/ericmann/headwater, commit `<hash>`. Reference implementation of "Post-Quantum Financial Ledgers at Contemporary Speed".
+
+## License
+
+Apache-2.0. See `LICENSE` for the license text and `NOTICE`, which redistributions must
+retain.
