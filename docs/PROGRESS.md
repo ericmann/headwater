@@ -40,7 +40,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-03 Replace the stub interpreter in the ledger
 - [x] P2-04 Sequencer core: clock, queue, record time, batching
 - [x] P2-05 Sequencer persistence and shared boot code
-- [ ] P2-06 Sequencer HTTP service
+- [x] P2-06 Sequencer HTTP service
 - [ ] P2-07 Participant core: keystore, sequencer link, replay
 - [ ] P2-08 Participant lanes, pipelining and command submission
 - [ ] P2-09 Holder rule, re-anchoring and the drop hook
@@ -233,3 +233,7 @@ hw-sequencer crate (lib+bin). Clock trait + SystemClock + TestClock{new,set,adva
 ### P2-05 — 1abb274
 
 boot.rs: load_config() / load_config_from(&[(String,String)]), data_dir(), governance_dir(), read_governance_dir(&Path), open_or_init(dir, &Config, Arc<dyn Clock>, &mut dyn FnMut(&mut [u8]), governance)->Result<Sequencer,String>. log.rs: BatchLog{open,append(fsync),read_all}, read_batches(path); truncated frame error names "offset N". open_or_init does NOT append to the log: the caller (P2-06) appends each tick's batch to dir/batches.log. Also edited core.rs (outside Files touched): Sequencer::restore(genesis,config,attestor,seal_keys,clock,batches) replays via verify_and_replay. Env var tests avoid set_var (unsafe): explicit var lists + one child-process test. tempfile dev-dependency added. Tests: tests/persistence.rs (9).
+
+### P2-06 — 26077b5
+
+http.rs: AppState{seq,log,notify,debug_queue}::new(seq,log,debug)/tick() (appends to log under seq lock, then notify_waiters), router(AppState). Routes per SPEC 6.3; health body {"height":N}; debug endpoints 404 unless debug_queue; insert-front returns 202, 400 on undecodable. Long-poll = timeout(wait_ms, loop{notified enabled; check; await}). main.rs: tokio, ticker via spawn_blocking at config.batch.interval_ms, prints "hw-sequencer listening on <addr>", exits via select on serve vs SIGTERM/SIGINT (verified exit 0.06s). boot.rs also gained DEFAULT_LISTEN + listen_addr() (HW_LISTEN). Deps: axum 0.8.9, tokio 1.54.1, dev tower 0.5 (cargo needed non-locked build once to update Cargo.lock). Tests avoid Instant::now (constraint covers tests/): use tokio::time::timeout. Tests: tests/http.rs (10).
