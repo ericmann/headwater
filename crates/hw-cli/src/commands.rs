@@ -7,7 +7,7 @@
 use crate::client::{ApiError, CommandRequest, HttpParticipant, ParticipantApi, SubmissionView};
 use crate::demo::env::DemoEnv;
 use crate::demo::http_env::HttpEnv;
-use crate::{envnames, governance};
+use crate::{envnames, governance, multiparty};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_ledger::evidence::{EvidenceError, verify_evidence};
@@ -65,6 +65,11 @@ pub enum Cmd {
         #[arg(long)]
         list: bool,
     },
+    /// Multi-party treasuries
+    Treasury {
+        #[command(subcommand)]
+        cmd: TreasuryCmd,
+    },
     /// Governance keys
     Governance {
         #[command(subcommand)]
@@ -87,6 +92,53 @@ pub enum Cmd {
         #[arg(long)]
         sequencer: Option<String>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TreasuryCmd {
+    /// One submission authorized by the treasury party and every member.
+    Create {
+        /// The treasury party's participant.
+        #[arg(long)]
+        participant: String,
+        #[arg(long)]
+        treasury_party: String,
+        /// `<id>@<participant url>`, one per member.
+        #[arg(long, required = true, num_args = 1..)]
+        member: Vec<String>,
+        #[arg(long)]
+        threshold: u32,
+        #[arg(long)]
+        label: String,
+    },
+    Propose {
+        /// The member's participant.
+        #[arg(long)]
+        participant: String,
+        #[arg(long)]
+        treasury: String,
+        #[arg(long)]
+        member: String,
+        /// `<owner>:<amount>`.
+        #[arg(long)]
+        issue_iou: String,
+        /// A record time in microseconds, or `+<ms>` from now.
+        #[arg(long)]
+        expires_at: String,
+    },
+    Approve(ProposalTarget),
+    Execute(ProposalTarget),
+    Expire(ProposalTarget),
+}
+
+#[derive(Args, Debug)]
+pub struct ProposalTarget {
+    #[arg(long)]
+    pub participant: String,
+    #[arg(long)]
+    pub proposal: String,
+    #[arg(long)]
+    pub member: String,
 }
 
 #[derive(Subcommand, Debug)]
@@ -556,6 +608,90 @@ pub fn quantum_day_schedule(
     Err(CliError::TimedOut)
 }
 
+fn run_treasury(cmd: &TreasuryCmd, out: &mut dyn Write) -> Result<(), CliError> {
+    let config = load_config().map_err(CliError::Usage)?;
+    let (polls, pause) = http_waiting()?;
+    let mut sleep = || std::thread::sleep(pause);
+    let mut waiting = Waiting {
+        pause: &mut sleep,
+        polls,
+    };
+    match cmd {
+        TreasuryCmd::Create {
+            participant,
+            treasury_party,
+            member,
+            threshold,
+            label,
+        } => {
+            let treasury_party = party(treasury_party, "treasury party")?;
+            let parsed = member
+                .iter()
+                .map(|m| multiparty::parse_member(m))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut lead = HttpParticipant::new(participant);
+            let mut nodes: Vec<HttpParticipant> = parsed
+                .iter()
+                .map(|(_, url)| HttpParticipant::new(url))
+                .collect();
+            let mut co: Vec<(&mut dyn ParticipantApi, PartyId)> = nodes
+                .iter_mut()
+                .zip(&parsed)
+                .map(|(n, (id, _))| (n as &mut dyn ParticipantApi, *id))
+                .collect();
+            multiparty::treasury_create(
+                (&mut lead, treasury_party),
+                &mut co,
+                &multiparty::TreasuryTerms {
+                    threshold: *threshold,
+                    label,
+                },
+                &config,
+                multiparty::wall_clock_micros(),
+                &mut waiting,
+                out,
+            )
+            .map(|_| ())
+        }
+        TreasuryCmd::Propose {
+            participant,
+            treasury,
+            member,
+            issue_iou,
+            expires_at,
+        } => multiparty::treasury_propose(
+            &mut HttpParticipant::new(participant),
+            party(member, "member")?,
+            ContractId(hex_id::<32>(treasury, "treasury")?),
+            multiparty::parse_issue_iou(issue_iou)?,
+            multiparty::parse_expires_at(expires_at)?,
+            &mut waiting,
+            out,
+        )
+        .map(|_| ()),
+        TreasuryCmd::Approve(t) => proposal_cmd(t, "Approve", &mut waiting, out),
+        TreasuryCmd::Execute(t) => proposal_cmd(t, "Execute", &mut waiting, out),
+        TreasuryCmd::Expire(t) => proposal_cmd(t, "Expire", &mut waiting, out),
+    }
+}
+
+fn proposal_cmd(
+    t: &ProposalTarget,
+    choice: &str,
+    waiting: &mut Waiting<'_>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    multiparty::proposal_choice(
+        &mut HttpParticipant::new(&t.participant),
+        party(&t.member, "member")?,
+        ContractId(hex_id::<32>(&t.proposal, "proposal")?),
+        choice,
+        waiting,
+        out,
+    )
+    .map(|_| ())
+}
+
 /// Run a parsed command line against real participants.
 pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
     match &cli.command {
@@ -650,6 +786,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             ),
             EvidenceCmd::Verify { file, ordering_pk } => evidence_verify(file, ordering_pk, out),
         },
+        Cmd::Treasury { cmd } => run_treasury(cmd, out),
         Cmd::Governance {
             cmd:
                 GovernanceCmd::Init {
