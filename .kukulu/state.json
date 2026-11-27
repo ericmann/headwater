@@ -37,6 +37,18 @@
       "stage": "implement",
       "round": 0,
       "at": "2026-11-27T03:31:43.194Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-11-27T07:34:45.711Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 0,
+      "at": "2026-11-27T07:34:45.711Z"
     }
   ],
   "harness": [
