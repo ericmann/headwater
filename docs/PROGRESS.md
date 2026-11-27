@@ -22,7 +22,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-09 S5 and S6 assertions and controls
 - [x] P1-10 S7 assertions and controls
 - [x] P1-11 S8 and S9 assertions and controls
-- [ ] P1-12 S10 assertions and controls
+- [x] P1-12 S10 assertions and controls
 - [ ] P1-13 S11 and S12 assertions and controls
 - [ ] P1-14 Expectation coverage, golden transcripts and bless-transcripts.sh
 - [ ] P1-15 demo.sh compares compose transcripts with the goldens
@@ -159,3 +159,7 @@ S7 ASSERTIONS S7-E1..E5; checks under one Expect line share the id; counts typed
 ### P1-11 — 299cfe1
 
 S8 (E1-E6) and S9 (E1,E2) numbered; times via measured_time, digests via measured_id(Digest), contract id via measured_id(b_iou). S8-E5 includes the same-contract-id check (find_iou == Ok(b_iou)); S8-E6 = both sizes >0 and static > chain. 8 controls added with is_exercise() and quantum_day_call(n, outcome) helpers. Lesson: batches rules run on every feed read, so a control aimed at "the last X" must not match an earlier read - use nth() on a stable ordering.
+
+### P1-12 — 59d834d
+
+S10 numbered E1-E7 (all seven Expect lines); DemoEnv::dependency_names default method + env::package_names; Tamper.rules.dependencies. 7 controls. Honest-transcript pattern is line-based and fires on `"id", &o, &Outcome::Accepted, "text"` when rustfmt joins to one line - use a const ACCEPTED (no quotes on its line) or keep Outcome::Accepted on its own line. Control tricks: E1 first lanes() from a; E4 third lanes() from a; E6 second read of a list containing a Treasury.
