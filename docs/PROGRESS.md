@@ -26,7 +26,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-13 S11 and S12 assertions and controls
 - [x] P1-14 Expectation coverage, golden transcripts and bless-transcripts.sh
 - [x] P1-15 demo.sh compares compose transcripts with the goldens
-- [ ] P1-16 scripts/mutants.sh
+- [x] P1-16 scripts/mutants.sh
 - [ ] P1-17 Mutation pass: run and record
 - [ ] P1-18 Mutation survivors in hw-types and hw-contracts
 - [ ] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
@@ -175,3 +175,7 @@ scripts/bless-transcripts.sh [<root>] (the only writer of docs/transcripts); 12 
 ### P1-15 — 5d2b287
 
 demo.sh: HW_GOLDEN_DIR (default docs/transcripts), removes a stale <id>.norm.txt, after a passing run cmp -s norm vs golden, prints `demo: <id>: transcript differs from the golden` + diff -u, counts failure. fake-docker.sh writes the norm file into the -v mount (FAKE_NORM_<ID>, FAKE_NORM_NONE). Real compose run: 12 scenarios, 12 passed with every transcript equal to its golden. env_dependent markers (all listed in golden.rs ENV_DEPENDENT_LINES): S5 batch_height (1), S7 later-submission lines (9: later_submissions count, 3 event/outcome pairs, failed_commands, resigned), S12 adversary clock readings (4). Re-blessed S7 and S12 goldens. Lesson: a measured_time can share a token with an event time in process but not over compose; clock readings from another process belong in env_dependent.
+
+### P1-16 — dca9524
+
+scripts/mutants.sh with --list, --check, full run; pinned cargo-mutants 27.1.0 (installed locally). Options used: -f globs, --test-package x4, --timeout, --jobs, -o out/mutants, -F regex, --list --line-col false. Output lands in <outdir>/mutants.out/{caught,missed,timeout,unviable}.txt. --list counts: hw-types 294, hw-ledger 233, hw-contracts 152, hw-crypto 3 (lane_key.rs). A single-mutant --check run takes ~2 min (build + the four packages' tests). Rows in docs/testing/mutants.md: `| file | mutation text | test |` under `## Killed by new tests`; mutation text may contain `|`. fake-cargo.sh extended (FAKE_MUTANTS_* env). Not a preflight step yet.
