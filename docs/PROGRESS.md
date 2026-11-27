@@ -25,7 +25,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-01 hw-ledger crate, State, hashes and state digest
 - [x] P1-02 Client-side record builders
 - [x] P1-03 Party registration and the apply dispatcher {stream: identity}
-- [~] P1-04 Delegations, supersession and revocation {stream: identity}
+- [x] P1-04 Delegations, supersession and revocation {stream: identity}
 - [x] P1-05 Batch Merkle tree {stream: merkle}
 - [x] P1-06 Evidence bundles {stream: merkle}
 - [ ] P1-07 Submission pipeline: structural checks and the link step
@@ -181,3 +181,7 @@ merkle.rs: merkle_root, merkle_path, root_from_path (iterative, odd node promote
 ### P1-06 — 1a038d7
 
 evidence.rs: try_evidence, evidence (panics out of range), verify_evidence with order attestation, index, time range, path; EvidenceError (Display distinct per variant, std Error). Tests: tests/evidence.rs (8). No interpretation choices.
+
+### P1-04 — 6862f1e
+
+apply_delegation/apply_revocation implemented in identity.rs per PROTO 4.2/4.3. Quantum-day Chain rejection left for P3-02 (add in apply_delegation after shape check). Static pk length via lane_scheme(alg).pk_len(). Tests: tests/delegation.rs (16, incl. an extra chain-alg test).
