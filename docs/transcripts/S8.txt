@@ -1,0 +1,40 @@
+[S8] t=<t0> Iou.Create issuer=A owner=A
+[S8] t=<t0> outcome=Accepted batch=<batch>
+[S8] expect held: an Iou is created (expected Accepted, got Accepted)
+[S8] t=<t1> Iou.Create issuer=A owner=B
+[S8] t=<t1> outcome=Accepted batch=<batch>
+[S8] expect held: an Iou is created (expected Accepted, got Accepted)
+[S8] t=<t2> Iou.Create issuer=A owner=C
+[S8] t=<t2> outcome=Accepted batch=<batch>
+[S8] expect held: an Iou is created (expected Accepted, got Accepted)
+[S8] measured approvals=1
+[S8] assert S8-E1 held: one member alone cannot schedule a quantum day (expected E_GOVERNANCE, got E_GOVERNANCE)
+[S8] measured approvals=2
+[S8] measured effective_record_time=<t3>
+[S8] assert S8-E2 held: two members schedule the quantum day (expected Accepted, got Accepted)
+[S8] t=<t4> Iou.Transfer new_owner=C on a chain lane
+[S8] t=<t4> outcome=Accepted batch=<batch>
+[S8] assert S8-E2 held: a chain transfer before the effective time (expected Accepted, got Accepted)
+[S8] expect held: that transfer was sequenced before the effective time
+[S8] t=<t5> Iou.Transfer by B on its chain lane
+[S8] t=<t5> outcome=E_QUANTUM_DAY batch=<batch>
+[S8] assert S8-E3 held: a chain submission after the effective time (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S8] t=<t6> Delegation party=A kind=Chain
+[S8] t=<t6> outcome=E_QUANTUM_DAY batch=<batch>
+[S8] assert S8-E3 held: a new chain delegation after the effective time (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S8] measured state_digest_D1=<digest-1>
+[S8] measured state_digest_D2=<digest-1>
+[S8] assert S8-E4 held: the state digest is unchanged across the cutover
+[S8] expect held: B has an open Static lane
+[S8] measured b_iou=<contract-1>
+[S8] assert S8-E5 held: the Iou B held before the cutover is still in the store under the same id
+[S8] t=<t7> Iou.Transfer new_owner=C on a Static lane
+[S8] t=<t7> outcome=Accepted batch=<batch>
+[S8] assert S8-E5 held: B transfers the pre-cutover Iou on a Static lane (expected Accepted, got Accepted)
+[S8] expect held: the exercised Iou is archived by the transfer
+[S8] measured authorization_bytes_chain_before=209
+[S8] measured authorization_bytes_static_after=2532
+[S8] assert S8-E6 held: both authorizations have bytes and the static one is larger
+[S8] measured elapsed_secs=<dur>
+[S8] expect held: the scenario finished within its time budget
+[S8] PASS quantum day

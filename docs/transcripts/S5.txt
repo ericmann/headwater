@@ -1,0 +1,22 @@
+[S5] t=<t0> PartyRegistration party=A
+[S5] t=<t0> outcome=Accepted batch=<batch>
+[S5] expect held: A's registration (expected Accepted, got Accepted)
+[S5] t=<t1> Delegation party=A kind=Chain
+[S5] t=<t1> outcome=Accepted batch=<batch>
+[S5] expect held: A's delegation (expected Accepted, got Accepted)
+[S5] t=<t2> Iou.Create party=A owner=B index=1
+[S5] t=<t2> outcome=Accepted batch=<batch>
+[S5] expect held: the create (expected Accepted, got Accepted)
+[S5] assert S5-E1 held: the evidence verifies with only the ordering public key
+[S5] measured record_time=<t2>
+[S5] measured outcome=Accepted
+[S5] measured flipped_entry=the entry is not a member of the attested batch entry root
+[S5] assert S5-E2 held: a flipped entry bit is caught by the entry root
+[S5] measured flipped_attestation=the batch attestation does not verify under the ordering key
+[S5] assert S5-E2 held: a flipped attestation bit is caught
+[S5] measured swapped_header=the entry record time lies outside the batch time range
+[S5] assert S5-E2 held: another batch's header is caught by the time range
+[S5] assert S5-E2 held: the three failures are pairwise distinct
+[S5] measured elapsed_secs=<dur>
+[S5] expect held: the scenario finished within its time budget
+[S5] PASS evidence without trusting classical signatures

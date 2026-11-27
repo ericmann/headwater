@@ -1,0 +1,19 @@
+[S3] t=<t0> Delegation party=A with not_after two seconds ahead
+[S3] t=<t0> outcome=Accepted batch=<batch>
+[S3] expect held: Delegation party=A with not_after two seconds ahead (expected Accepted, got Accepted)
+[S3] t=<t1> Iou.Create party=A on the short lane
+[S3] t=<t1> outcome=E_EXPIRED batch=<batch>
+[S3] assert S3-E1 held: the command after not_after (expected E_EXPIRED, got E_EXPIRED)
+[S3] expect held: record time is past not_after
+[S3] measured short_lane=<lane-1>
+[S3] measured short_lane_uses=1
+[S3] assert S3-E2 held: the link is consumed: uses was incremented
+[S3] t=<t2> Delegation party=A with not_before in the future
+[S3] t=<t2> outcome=Accepted batch=<batch>
+[S3] expect held: Delegation party=A with not_before in the future (expected Accepted, got Accepted)
+[S3] t=<t3> Iou.Create party=A on the future lane
+[S3] t=<t3> outcome=E_NOT_YET_VALID batch=<batch>
+[S3] assert S3-E3 held: the command before not_before (expected E_NOT_YET_VALID, got E_NOT_YET_VALID)
+[S3] measured elapsed_secs=<dur>
+[S3] expect held: the scenario finished within its time budget
+[S3] PASS record time decides expiry

@@ -1,0 +1,18 @@
+[S9] measured T=<t0>
+[S9] expect held: a quantum day is pending at T (expected Accepted, got Accepted)
+[S9] measured T_prime=<t1>
+[S9] expect held: T' is earlier than T
+[S9] assert S9-E1 held: the pending day moves earlier to T' (expected Accepted, got Accepted)
+[S9] t=<t2> Iou.Create on a chain lane before T'
+[S9] t=<t2> outcome=Accepted batch=<batch>
+[S9] expect held: a classical submission before T' (expected Accepted, got Accepted)
+[S9] expect held: that submission was sequenced before T'
+[S9] t=<t3> Iou.Create on a chain lane after T'
+[S9] t=<t3> outcome=E_QUANTUM_DAY batch=<batch>
+[S9] assert S9-E1 held: a classical submission between T' and T (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S9] expect held: its record time lies between T' and T
+[S9] measured later=<t4>
+[S9] assert S9-E2 held: a later record after T' (expected E_DUPLICATE, got E_DUPLICATE)
+[S9] measured elapsed_secs=<dur>
+[S9] expect held: the scenario finished within its time budget
+[S9] PASS moving the date
