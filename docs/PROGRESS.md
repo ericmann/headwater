@@ -80,7 +80,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-13 Phase 4 end: push and manual checks
 - [x] R1-01 Derive adversary and CLI HTTP timeouts, poll waits and retry counts from Config; add a literal-duration constraint
 - [x] R1-02 canon: tests that isolate the per-prefix max_len check and the list-count overrun guard
-- [ ] R2-01 hw-cli: test that HttpAdversary retries a 404 within its Config-derived observe window
+- [x] R2-01 hw-cli: test that HttpAdversary retries a 404 within its Config-derived observe window
 - [ ] R2-02 hw-cli: test that the hw CLI's HTTP timeout follows demo.max_scenario_secs
 
 ## Log
@@ -410,3 +410,7 @@ Verify all green incl. demo.sh all.
 Tests added in hw-types/tests/canon.rs: length_prefix_above_max_is_too_long_even_when_input_fits (Vec<u8> max_len 14 plus decode_batches frame), list_count_above_remaining_input_is_overrun (test-local ZeroWidth item). canon.rs unchanged, no defect found.
 Mutants: both checked by hand (saturating_mul(2) on max_len; deleted Overrun guard); each makes exactly its new test fail; source restored. kukulu_mutate not available to me.
 Verify all green.
+
+### R2-01 — d69891b
+
+Added http_adversary_retries_404_within_its_config_window in crates/hw-cli/tests/http_env.rs (stub axum router, two Config cases). No source defect found. kukulu_mutate was not available; applied the three mutations by hand with sed, each made the test fail; source restored.
