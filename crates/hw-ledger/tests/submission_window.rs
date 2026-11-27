@@ -166,20 +166,24 @@ fn rule_6_1_10_max_uses() {
 #[test]
 fn rule_6_1_12_template_out_of_scope() {
     let mut e = setup(Limits {
-        templates: vec!["Iou".into()],
+        templates: vec!["Other".into()],
         ..limits()
     });
     assert_eq!(
-        submit(&mut e, 150, 500, "Treasury"),
+        submit(&mut e, 150, 500, "Iou"),
         Outcome::Rejected(Reject::OutOfScope)
     );
-    assert_eq!(submit(&mut e, 150, 500, "Iou"), Outcome::Accepted);
 }
 
 #[test]
 fn rule_6_1_12_empty_scope_allows_every_template() {
     let mut e = setup(limits());
-    assert_eq!(submit(&mut e, 150, 500, "Treasury"), Outcome::Accepted);
+    assert_eq!(submit(&mut e, 150, 500, "Iou"), Outcome::Accepted);
+    // An unknown template is not a scope question: interpretation reports it.
+    assert_eq!(
+        submit(&mut e, 150, 500, "Treasury"),
+        Outcome::Rejected(Reject::UnknownTemplate)
+    );
 }
 
 #[test]
@@ -210,11 +214,11 @@ fn window_failure_keeps_link_consumed() {
     assert_link_consumed(&e, 2);
 
     let mut e = setup(Limits {
-        templates: vec!["Iou".into()],
+        templates: vec!["Other".into()],
         ..limits()
     });
     assert_eq!(
-        submit(&mut e, 150, 500, "Other"),
+        submit(&mut e, 150, 500, "Iou"),
         Outcome::Rejected(Reject::OutOfScope)
     );
     assert_link_consumed(&e, 1);

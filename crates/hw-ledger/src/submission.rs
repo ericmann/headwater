@@ -5,11 +5,12 @@
 use crate::hashes::{command_hash, tx_hash};
 use crate::interpret::interpret;
 use crate::state::{Lane, State};
+use hw_contracts::{Registry, command_scope};
 use hw_crypto::lane_key::commit;
 use hw_crypto::registry::lane_scheme;
 use hw_types::alg::AlgId;
 use hw_types::ids::PartyId;
-use hw_types::records::{Authorization, Command, DelegationKind, LaneStatus, Submission};
+use hw_types::records::{Authorization, DelegationKind, LaneStatus, Scope, Submission};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
 
@@ -156,9 +157,21 @@ fn window_checks(
         return Err(Reject::MaxUses);
     }
     quantum_day_check(state, t, lane)?;
-    if let Command::Create { template, .. } = &s.command
-        && !d.scope.templates.is_empty()
-        && !d.scope.templates.contains(template)
+    scope_check(state, s, &d.scope)
+}
+
+/// Rule 12. A command the registry cannot place (unknown template, inactive or
+/// undecodable contract) is left for interpretation to report.
+fn scope_check(state: &State, s: &Submission, scope: &Scope) -> Result<(), Reject> {
+    let Ok((template, amount)) = command_scope(&Registry::builtin(), &state.contracts, &s.command)
+    else {
+        return Ok(());
+    };
+    if !scope.templates.is_empty() && !scope.templates.contains(&template) {
+        return Err(Reject::OutOfScope);
+    }
+    if let (Some(amount), Some(max)) = (amount, scope.max_amount)
+        && amount > max
     {
         return Err(Reject::OutOfScope);
     }

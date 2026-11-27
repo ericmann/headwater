@@ -491,6 +491,7 @@ dependencies = [
 name = "hw-ledger"
 version = "0.1.0"
 dependencies = [
+ "hw-contracts",
  "hw-crypto",
  "hw-types",
  "proptest",
