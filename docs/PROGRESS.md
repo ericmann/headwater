@@ -62,7 +62,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-07 Governance keys and quantum-day scheduling in the CLI
 - [x] P3-08 Treasury commands and multi-party submissions in the CLI
 - [x] P3-09 Demo scenarios S8 and S9
-- [ ] P3-10 Demo scenario S10
+- [x] P3-10 Demo scenario S10
 - [ ] P3-11 Tuning: quantum-day notice period
 - [ ] P3-12 Phase 3 end: push and manual checks
 - [ ] P4-01 hw-adversary core: observe, wait, recover, forge
@@ -325,3 +325,7 @@ New multiparty.rs: submit_multi_party (authorize on each co participant with sam
 ### P3-09 — 3d61ae4
 
 demo/s08.rs and s09.rs registered in mod.rs; tests scenario_s8_in_process / scenario_s9_in_process; demo.sh all = 9/9 pass. Interpretation: D1 = header digest of last batch with last_time < effective; D2 = digest of the later rejection batch. Constants cite scenarios.md. S9 offsets: T' = notice+1s, T = notice+6s, later = notice+5s. Gotcha/edit outside Files: deploy/compose.yaml sequencer command now chmod a+r /governance/member-*.key because scripts/demo.sh runs the demo container as the host uid, which cannot read 0600 seeds owned by uid 10001 (symptom: E_MALFORMED from DemoEnv::schedule_quantum_day). Over a shared ledger S8 and S9 cannot run together (one pending day); demo.sh uses a fresh env each.
+
+### P3-10 — 62a60f5
+
+demo/s10.rs registered; test scenario_s10_in_process; demo.sh all = 10/10. Interpretation: T and A share participant a, so assemble() uses a Via wrapper (RefCell over &mut dyn DemoEnv) implementing ParticipantApi so one participant can be lead and co at once. After the quantum day a throwaway registration (new_party "D") is sequenced so nodes see record time >= effective and auto-create Static lanes; then propose/approve/approve/execute via submit_when_ready (retries on Busy). Cargo.lock via include_str!; 188 packages checked, 0 banned. s08::submit_when_ready now pub(crate). Gotcha: RefCell<&mut dyn DemoEnv> is invariant in the lifetime, so the cell must be built in its own function taking env by value-reborrow.
