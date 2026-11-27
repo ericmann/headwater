@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Party registration, delegation and revocation (filled by a later task).
+//! Party registration, delegation and revocation.
 
-use crate::hashes::{party_id, party_reg_hash};
-use crate::state::{PartyRecord, State};
-use hw_crypto::registry::root_scheme;
+use crate::hashes::{delegation_id, party_id, party_reg_hash, revocation_hash};
+use crate::state::{Lane, PartyRecord, State};
+use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_types::alg::AlgId;
-use hw_types::records::{Delegation, PartyRegistration, Revocation};
+use hw_types::records::{
+    Delegation, DelegationKind, LaneState, LaneStatus, PartyRegistration, Revocation,
+};
 use hw_types::reject::{Outcome, Reject};
+use std::collections::BTreeSet;
 
 /// The longest registration label, in bytes (PROTO 4.1).
 const MAX_LABEL_BYTES: usize = 64;
@@ -44,10 +47,90 @@ pub fn apply_registration(
     Outcome::Accepted
 }
 
-pub fn apply_delegation(_state: &mut State, _record_time: u64, _d: &Delegation) -> Outcome {
-    Outcome::Rejected(Reject::Malformed)
+pub fn apply_delegation(state: &mut State, _record_time: u64, d: &Delegation) -> Outcome {
+    let Some(party) = state.parties.get(&d.party) else {
+        return Outcome::Rejected(Reject::UnknownParty);
+    };
+    if d.domain != state.domain {
+        return Outcome::Rejected(Reject::WrongDomain);
+    }
+    if !delegation_shape_ok(state, d) {
+        return Outcome::Rejected(Reject::Malformed);
+    }
+    let id = delegation_id(d);
+    let root_ok = AlgId::from_u8(party.root_alg)
+        .and_then(root_scheme)
+        .is_some_and(|s| s.verify(&party.root_pk, &id.0, &d.root_sig));
+    if !root_ok {
+        return Outcome::Rejected(Reject::BadRootSignature);
+    }
+    if state.lanes.contains_key(&id) {
+        return Outcome::Rejected(Reject::Duplicate);
+    }
+    let open_commit = match &d.kind {
+        DelegationKind::Chain { c1, .. } => *c1,
+        DelegationKind::Static { .. } => [0u8; 32],
+    };
+    if let Some(old) = d.supersedes
+        && let Some(lane) = state.lanes.get_mut(&old)
+        && lane.delegation.party == d.party
+    {
+        lane.state.status = LaneStatus::Revoked;
+    }
+    state.lanes.insert(
+        id,
+        Lane {
+            delegation: d.clone(),
+            state: LaneState {
+                status: LaneStatus::Open,
+                open_commit,
+                uses: 0,
+            },
+            seen: BTreeSet::new(),
+        },
+    );
+    Outcome::Accepted
 }
 
-pub fn apply_revocation(_state: &mut State, _record_time: u64, _r: &Revocation) -> Outcome {
-    Outcome::Rejected(Reject::Malformed)
+fn delegation_shape_ok(state: &State, d: &Delegation) -> bool {
+    if d.not_before > d.not_after || d.max_uses < 1 {
+        return false;
+    }
+    match &d.kind {
+        DelegationKind::Chain { alg, .. } => {
+            matches!(AlgId::from_u8(*alg), Some(AlgId::P256 | AlgId::Ed25519))
+        }
+        DelegationKind::Static { alg, pk } => {
+            let Some(a) = AlgId::from_u8(*alg) else {
+                return false;
+            };
+            let allowed = a.to_u8() == state.rules.static_lane_alg
+                || (state.rules.allow_classical_static
+                    && matches!(a, AlgId::P256 | AlgId::Ed25519));
+            allowed && lane_scheme(a).is_some_and(|s| s.pk_len() == pk.len())
+        }
+    }
+}
+
+pub fn apply_revocation(state: &mut State, _record_time: u64, r: &Revocation) -> Outcome {
+    let Some(party) = state.parties.get(&r.party) else {
+        return Outcome::Rejected(Reject::UnknownParty);
+    };
+    let owns = state
+        .lanes
+        .get(&r.delegation_id)
+        .is_some_and(|l| l.delegation.party == r.party);
+    if !owns {
+        return Outcome::Rejected(Reject::UnknownDelegation);
+    }
+    let root_ok = AlgId::from_u8(party.root_alg)
+        .and_then(root_scheme)
+        .is_some_and(|s| s.verify(&party.root_pk, &revocation_hash(r), &r.root_sig));
+    if !root_ok {
+        return Outcome::Rejected(Reject::BadRootSignature);
+    }
+    if let Some(lane) = state.lanes.get_mut(&r.delegation_id) {
+        lane.state.status = LaneStatus::Revoked;
+    }
+    Outcome::Accepted
 }
