@@ -13,7 +13,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-06 Identity, command and envelope records
 - [x] P0-07 Genesis, sealed, batch, evidence and contract records
 - [x] P0-08 Config with every section 5 key
-- [ ] P0-09 hw-crypto hash, traits and module skeleton
+- [x] P0-09 hw-crypto hash, traits and module skeleton
 - [ ] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
 - [ ] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
 - [ ] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
@@ -114,3 +114,7 @@ batch.rs (BatchHeader.canonical_bytes, Entry.outcome()/canonical_bytes, Batch, E
 ### P0-08 — 13b21ea
 
 Config in hw-types/src/config.rs. Nested structs: cfg.algs.{root,lane,static_lane}(String), batch.{interval_ms u64,max_entries u32}, lane.{pipeline_depth u32,max_uses u64,ttl_secs u64,lanes_per_party u32}, submit.{max_sequencing_ms u64,sealed bool}, governance.{members,threshold u32}, quantum_day (struct QuantumDayCfg).min_notice_ms u64, limits.{max_record_bytes u32,max_authorizations u32}, demo.max_scenario_secs u64, adversary.{tau_ms u64,escrow bool}, bench.{duration_secs,warmup_secs u64,parties u32,lane_sweep Vec<u32>,target_tps u64,allow_classical_static bool}. API: Config::KEYS(25), from_toml_str, get, set, env_name, key_for_env, apply_overrides(iter) -> Result. Tests 8. Deps serde(derive)+toml 0.8. ASSUMPTION keys untuned yet (defaults per SPEC).
+
+### P0-09 — f620dc1
+
+hw-crypto: hash.rs (sha3_256, h, Sha3Hasher), traits.rs (KeyPair, RootScheme, LaneScheme, Attestor, SealKeyPair, Seal), random.rs (os_random via getrandom::fill), empty modules mldsa, slhdsa, ecdsa_lane, eddsa_lane, lane_key, hybrid_seal, falcon, registry declared in lib.rs (later tasks must not edit lib.rs). tests/common/mod.rs parse_vectors. sha3 0.12 API: Sha3_256::digest / Digest::new+update+finalize. Tests: 5 in hash.rs. Interpretation: none.
