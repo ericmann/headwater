@@ -41,7 +41,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-04 Sequencer core: clock, queue, record time, batching
 - [x] P2-05 Sequencer persistence and shared boot code
 - [x] P2-06 Sequencer HTTP service
-- [ ] P2-07 Participant core: keystore, sequencer link, replay
+- [x] P2-07 Participant core: keystore, sequencer link, replay
 - [ ] P2-08 Participant lanes, pipelining and command submission
 - [ ] P2-09 Holder rule, re-anchoring and the drop hook
 - [ ] P2-10 Participant HTTP API and binary
@@ -237,3 +237,7 @@ boot.rs: load_config() / load_config_from(&[(String,String)]), data_dir(), gover
 ### P2-06 — 26077b5
 
 http.rs: AppState{seq,log,notify,debug_queue}::new(seq,log,debug)/tick() (appends to log under seq lock, then notify_waiters), router(AppState). Routes per SPEC 6.3; health body {"height":N}; debug endpoints 404 unless debug_queue; insert-front returns 202, 400 on undecodable. Long-poll = timeout(wait_ms, loop{notified enabled; check; await}). main.rs: tokio, ticker via spawn_blocking at config.batch.interval_ms, prints "hw-sequencer listening on <addr>", exits via select on serve vs SIGTERM/SIGINT (verified exit 0.06s). boot.rs also gained DEFAULT_LISTEN + listen_addr() (HW_LISTEN). Deps: axum 0.8.9, tokio 1.54.1, dev tower 0.5 (cargo needed non-locked build once to update Cargo.lock). Tests avoid Instant::now (constraint covers tests/): use tokio::time::timeout. Tests: tests/http.rs (10).
+
+### P2-07 — 5dac3e3
+
+hw-participant crate. link.rs: SequencerLink trait + InMemoryLink(Arc<Mutex<Sequencer>>; wait_ms ignored, caller ticks). keystore.rs: Keystore::open(Option<dir>) (dir = the keystore dir itself), put_root/root/parties/put_lane/lane, file = alg byte||seed, mode 0600, reloads on open. node.rs: Participant::new(link, config, data_dir, clock, entropy: Entropy) (Entropy = Box<dyn FnMut(&mut [u8])+Send>); pub(crate) fields link/config/clock/entropy/keystore/genesis/state + count_root_signature + submit_envelope (pub; seals when submit.sealed) for P2-08. sync(wait_ms), create_party, party_status, root_signature_count, delegation_outcome(id), height, health()->(height,digest), submission(id)->Pending|Done, contracts(template,party), evidence(sid), genesis/state/config/keystore accessors. NodeError{Link,Divergence,Halted,Local}; divergence halts node for good. First sequencing of a submission id is the indexed one. Batches kept in memory; restart replays data_dir/batches.log. Tests use root alg ml-dsa-65 for speed. Tests: tests/node.rs (10). clippy: use Entropy alias (type_complexity).
