@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use hw_crypto::mldsa::MlDsa65Attestor;
+use hw_crypto::registry::{lane_scheme, root_scheme};
+use hw_crypto::traits::{Attestor, KeyPair, RootScheme};
+use hw_ledger::build::{
+    ChainSigner, DelegationParams, StaticSigner, first_commitment, id_of, new_delegation,
+    new_registration, new_revocation, new_submission, party_of,
+};
+use hw_ledger::hashes::{batch_hash, leaf_hash};
+use hw_ledger::merkle::merkle_root;
+use hw_ledger::state::genesis_state;
+use hw_ledger::{State, apply, state_digest, verify_and_replay};
+use hw_types::alg::AlgId;
+use hw_types::batch::{Batch, BatchHeader, Entry};
+use hw_types::canon::{from_bytes, to_bytes};
+use hw_types::config::Config;
+use hw_types::genesis::Genesis;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
+use hw_types::records::{
+    Approval, Authorization, Command, Delegation, DelegationKind, Envelope, PartyRegistration,
+    QuantumDay, Revocation, Scope, Submission,
+};
+use hw_types::reject::Outcome;
+use proptest::prelude::*;
+use std::sync::OnceLock;
+
+fn config() -> Config {
+    Config::default()
+}
+
+fn genesis() -> Genesis {
+    Genesis {
+        domain_label: "props".into(),
+        ordering_alg: 5,
+        ordering_pk: vec![1],
+        seal_x25519_pk: [4; 32],
+        seal_mlkem_pk: vec![5],
+        governance: vec![vec![7]],
+        threshold: 1,
+        created_at: 0,
+    }
+}
+
+struct Fixture {
+    base: State,
+    /// Correctly signed envelopes that are valid against `base`.
+    valid: Vec<Envelope>,
+}
+
+fn build_fixture() -> Fixture {
+    let mut st = genesis_state(&genesis(), &config());
+    let scheme = root_scheme(AlgId::MlDsa65).unwrap();
+    let mut parties: Vec<(KeyPair, PartyId)> = Vec::new();
+    for seed in [1u8, 2] {
+        let keys = scheme.keygen(&vec![seed; scheme.seed_len()]).unwrap();
+        let reg = new_registration(scheme, &keys, "p");
+        assert_eq!(
+            apply(&mut st, 1, &Envelope::PartyRegistration(reg)),
+            Outcome::Accepted
+        );
+        let id = party_of(scheme, &keys);
+        parties.push((keys, id));
+    }
+    let delegate = |st: &mut State, who: usize, kind: DelegationKind, nonce: u8| {
+        let (keys, id) = &parties[who];
+        let d = new_delegation(
+            scheme,
+            keys,
+            DelegationParams {
+                party: *id,
+                domain: st.domain,
+                kind,
+                scope: Scope {
+                    templates: vec![],
+                    max_amount: None,
+                },
+                not_before: 0,
+                not_after: 1_000_000,
+                max_uses: 1000,
+                supersedes: None,
+                nonce: [nonce; 16],
+            },
+        );
+        let did = id_of(&d);
+        assert_eq!(apply(st, 2, &Envelope::Delegation(d)), Outcome::Accepted);
+        did
+    };
+    let p256 = AlgId::P256;
+    let ed = AlgId::Ed25519;
+    let c1 = delegate(
+        &mut st,
+        0,
+        DelegationKind::Chain {
+            alg: p256.to_u8(),
+            c1: first_commitment(p256, &[11; 32]),
+        },
+        1,
+    );
+    let c2 = delegate(
+        &mut st,
+        1,
+        DelegationKind::Chain {
+            alg: ed.to_u8(),
+            c1: first_commitment(ed, &[12; 32]),
+        },
+        2,
+    );
+    let ml44 = AlgId::MlDsa44;
+    let sc = lane_scheme(ml44).unwrap();
+    let mut cand = [13u8; 32];
+    let skeys = loop {
+        if let Some(k) = sc.keypair_from_bytes(&cand) {
+            break k;
+        }
+        cand[0] = cand[0].wrapping_add(1);
+    };
+    let c3 = delegate(
+        &mut st,
+        0,
+        DelegationKind::Static {
+            alg: ml44.to_u8(),
+            pk: skeys.pk.clone(),
+        },
+        3,
+    );
+    let mut s1 = ChainSigner::new(p256, [11; 32], parties[0].1, c1);
+    let mut s2 = ChainSigner::new(ed, [12; 32], parties[1].1, c2);
+    let s3 = StaticSigner {
+        alg: ml44,
+        keys: skeys,
+        party: parties[0].1,
+        delegation_id: c3,
+    };
+    let command = |who: usize| {
+        let mut args = Vec::new();
+        args.extend_from_slice(&parties[who].1.0);
+        args.extend_from_slice(&parties[who].1.0);
+        args.extend_from_slice(&5u64.to_be_bytes());
+        Command::Create {
+            template: "Iou".into(),
+            args,
+        }
+    };
+    let dom = st.domain;
+    let mut valid = Vec::new();
+    let sid1 = SubmissionId([1; 16]);
+    let cmd = command(0);
+    let a = s1.authorize(&dom, &sid1, 900_000, &cmd);
+    valid.push(Envelope::Submission(new_submission(
+        dom,
+        sid1,
+        900_000,
+        cmd,
+        vec![a],
+    )));
+    let sid2 = SubmissionId([2; 16]);
+    let cmd = command(1);
+    let a = s2.authorize(&dom, &sid2, 900_000, &cmd);
+    valid.push(Envelope::Submission(new_submission(
+        dom,
+        sid2,
+        900_000,
+        cmd,
+        vec![a],
+    )));
+    let sid3 = SubmissionId([3; 16]);
+    let cmd = command(0);
+    let a = s3.authorize(&dom, &sid3, 900_000, &cmd);
+    valid.push(Envelope::Submission(new_submission(
+        dom,
+        sid3,
+        900_000,
+        cmd,
+        vec![a],
+    )));
+    // A two-party submission.
+    let sid4 = SubmissionId([4; 16]);
+    let cmd = command(0);
+    let a1 = s1.authorize(&dom, &sid4, 900_000, &cmd);
+    let a2 = s2.authorize(&dom, &sid4, 900_000, &cmd);
+    valid.push(Envelope::Submission(new_submission(
+        dom,
+        sid4,
+        900_000,
+        cmd,
+        vec![a1, a2],
+    )));
+    valid.push(Envelope::Revocation(new_revocation(
+        scheme,
+        &parties[1].0,
+        parties[1].1,
+        c2,
+    )));
+    let keys3 = scheme.keygen(&vec![3; scheme.seed_len()]).unwrap();
+    valid.push(Envelope::PartyRegistration(new_registration(
+        scheme, &keys3, "q",
+    )));
+    Fixture { base: st, valid }
+}
+
+/// Two fixtures built separately from the same seeds.
+fn fixtures() -> &'static (Fixture, Fixture) {
+    static F: OnceLock<(Fixture, Fixture)> = OnceLock::new();
+    F.get_or_init(|| (build_fixture(), build_fixture()))
+}
+
+fn max_bytes() -> u32 {
+    fixtures().0.base.rules.max_record_bytes
+}
+
+fn arr<const N: usize>() -> impl Strategy<Value = [u8; N]> {
+    prop::collection::vec(any::<u8>(), N).prop_map(|v| {
+        let mut a = [0u8; N];
+        a.copy_from_slice(&v);
+        a
+    })
+}
+
+fn bytes(max: usize) -> impl Strategy<Value = Vec<u8>> {
+    prop::collection::vec(any::<u8>(), 0..max)
+}
+
+fn arb_command() -> impl Strategy<Value = Command> {
+    prop_oneof![
+        (".{0,8}", bytes(80)).prop_map(|(template, args)| Command::Create { template, args }),
+        (arr::<32>(), ".{0,8}", bytes(40)).prop_map(|(c, choice, args)| Command::Exercise {
+            contract_id: ContractId(c),
+            choice,
+            args
+        }),
+    ]
+}
+
+fn arb_auth() -> impl Strategy<Value = Authorization> {
+    (
+        arr::<32>(),
+        arr::<32>(),
+        any::<u64>(),
+        bytes(70),
+        arr::<32>(),
+        bytes(70),
+    )
+        .prop_map(|(p, d, index, pk, c_next, sig)| Authorization {
+            party: PartyId(p),
+            delegation_id: DelegationId(d),
+            index,
+            pk,
+            c_next,
+            sig,
+        })
+}
+
+fn arb_kind() -> impl Strategy<Value = DelegationKind> {
+    prop_oneof![
+        (any::<u8>(), arr::<32>()).prop_map(|(alg, c1)| DelegationKind::Chain { alg, c1 }),
+        (any::<u8>(), bytes(70)).prop_map(|(alg, pk)| DelegationKind::Static { alg, pk }),
+    ]
+}
+
+fn arb_envelope() -> impl Strategy<Value = Envelope> {
+    let reg = (any::<u8>(), bytes(70), ".{0,70}", bytes(70)).prop_map(
+        |(root_alg, root_pk, label, self_sig)| {
+            Envelope::PartyRegistration(PartyRegistration {
+                root_alg,
+                root_pk,
+                label,
+                self_sig,
+            })
+        },
+    );
+    let deleg = (
+        (arr::<32>(), arr::<32>(), arb_kind()),
+        (
+            prop::collection::vec(".{0,6}", 0..3),
+            prop::option::of(any::<u64>()),
+        ),
+        (any::<u64>(), any::<u64>(), any::<u64>()),
+        (prop::option::of(arr::<32>()), arr::<16>(), bytes(70)),
+    )
+        .prop_map(
+            |((p, dom, kind), (templates, max_amount), (nb, na, mu), (sup, nonce, root_sig))| {
+                Envelope::Delegation(Delegation {
+                    party: PartyId(p),
+                    domain: DomainId(dom),
+                    kind,
+                    scope: Scope {
+                        templates,
+                        max_amount,
+                    },
+                    not_before: nb,
+                    not_after: na,
+                    max_uses: mu,
+                    supersedes: sup.map(DelegationId),
+                    nonce,
+                    root_sig,
+                })
+            },
+        );
+    let revoke = (arr::<32>(), arr::<32>(), bytes(70)).prop_map(|(p, d, root_sig)| {
+        Envelope::Revocation(Revocation {
+            party: PartyId(p),
+            delegation_id: DelegationId(d),
+            root_sig,
+        })
+    });
+    let sub = (
+        arr::<32>(),
+        arr::<16>(),
+        any::<u64>(),
+        arb_command(),
+        prop::collection::vec(arb_auth(), 0..4),
+    )
+        .prop_map(|(dom, sid, max, command, authorizations)| {
+            Envelope::Submission(Submission {
+                domain: DomainId(dom),
+                submission_id: SubmissionId(sid),
+                max_sequencing_time: max,
+                command,
+                authorizations,
+            })
+        });
+    let qd = (
+        arr::<32>(),
+        any::<u64>(),
+        bytes(8),
+        arr::<16>(),
+        prop::collection::vec((any::<u32>(), bytes(70)), 0..3),
+    )
+        .prop_map(|(dom, t, affected, nonce, approvals)| {
+            Envelope::QuantumDay(QuantumDay {
+                domain: DomainId(dom),
+                effective_record_time: t,
+                affected,
+                nonce,
+                approvals: approvals
+                    .into_iter()
+                    .map(|(member, sig)| Approval { member, sig })
+                    .collect(),
+            })
+        });
+    prop_oneof![reg, deleg, revoke, sub, qd]
+}
+
+/// A correctly signed fixture envelope with one byte of its encoding changed.
+fn arb_mutated() -> impl Strategy<Value = Envelope> {
+    let n = fixtures().0.valid.len();
+    (0..n, any::<prop::sample::Index>(), any::<u8>()).prop_filter_map(
+        "mutation must decode",
+        move |(i, pos, x)| {
+            let mut b = to_bytes(&fixtures().0.valid[i]);
+            let at = pos.index(b.len());
+            b[at] ^= x | 1;
+            from_bytes::<Envelope>(&b, max_bytes()).ok()
+        },
+    )
+}
+
+fn arb_any_envelope() -> impl Strategy<Value = Envelope> {
+    let n = fixtures().0.valid.len();
+    prop_oneof![
+        arb_envelope(),
+        arb_mutated(),
+        (0..n).prop_map(|i| fixtures().0.valid[i].clone()),
+    ]
+}
+
+fn cfg() -> ProptestConfig {
+    ProptestConfig::with_cases(96)
+}
+
+proptest! {
+    #![proptest_config(cfg())]
+
+    #[test]
+    fn apply_returns_for_arbitrary_bytes(data in bytes(600), t in any::<u64>()) {
+        let mut st = fixtures().0.base.clone();
+        if let Ok(env) = from_bytes::<Envelope>(&data, max_bytes()) {
+            let _ = apply(&mut st, t, &env);
+        }
+    }
+
+    #[test]
+    fn apply_returns_for_arbitrary_well_formed_envelopes(env in arb_envelope(), t in any::<u64>()) {
+        let mut st = fixtures().0.base.clone();
+        let _ = apply(&mut st, t, &env);
+    }
+
+    #[test]
+    fn apply_returns_for_mutated_valid_envelopes(env in arb_mutated(), t in 0u64..2_000_000) {
+        let mut st = fixtures().0.base.clone();
+        let _ = apply(&mut st, t, &env);
+    }
+
+    #[test]
+    fn rejection_changes_only_lane_use_state(
+        envs in prop::collection::vec(arb_any_envelope(), 1..8),
+        t in 0u64..2_000_000,
+    ) {
+        let mut st = fixtures().0.base.clone();
+        for env in envs {
+            let before = st.clone();
+            let out = apply(&mut st, t, &env);
+            if out != Outcome::Accepted {
+                prop_assert_eq!(&st.parties, &before.parties);
+                prop_assert_eq!(&st.contracts, &before.contracts);
+                prop_assert_eq!(&st.domain, &before.domain);
+                prop_assert_eq!(&st.quantum_day, &before.quantum_day);
+                prop_assert_eq!(st.lanes.len(), before.lanes.len());
+                for (id, lane) in &st.lanes {
+                    let old = &before.lanes[id];
+                    prop_assert_eq!(&lane.delegation, &old.delegation);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_replicas_agree_on_every_outcome_and_digest(
+        envs in prop::collection::vec(arb_any_envelope(), 1..10),
+        t0 in 0u64..1_000_000,
+    ) {
+        let mut a = fixtures().0.base.clone();
+        let mut b = fixtures().1.base.clone();
+        prop_assert_eq!(&a, &b);
+        for (i, env) in envs.iter().enumerate() {
+            let t = t0 + i as u64;
+            prop_assert_eq!(apply(&mut a, t, env), apply(&mut b, t, env));
+            prop_assert_eq!(state_digest(&a), state_digest(&b));
+            prop_assert_eq!(&a.lanes, &b.lanes);
+        }
+    }
+
+    #[test]
+    fn verify_and_replay_returns_for_arbitrary_batches(
+        envs in prop::collection::vec(arb_any_envelope(), 0..5),
+        outcomes in prop::collection::vec(any::<u8>(), 5),
+        times in prop::collection::vec(any::<u64>(), 5),
+        count_delta in 0u32..3,
+        prev_height in any::<u64>(),
+        use_prev in any::<bool>(),
+        real_root in any::<bool>(),
+        sign in any::<bool>(),
+        raw_sig in bytes(40),
+        domain_ok in any::<bool>(),
+    ) {
+        let attestor = MlDsa65Attestor::from_seed(&[9; 32]);
+        let entries: Vec<Entry> = envs
+            .into_iter()
+            .enumerate()
+            .map(|(i, envelope)| Entry { record_time: times[i], envelope, outcome: outcomes[i] })
+            .collect();
+        let st0 = &fixtures().0.base;
+        let leaves: Vec<[u8; 32]> = entries.iter().map(leaf_hash).collect();
+        let prev = BatchHeader {
+            domain: st0.domain,
+            height: prev_height,
+            prev_hash: [0; 32],
+            first_time: 0,
+            last_time: times[4] % 1000,
+            entry_root: [0; 32],
+            state_digest: [0; 32],
+            count: 1,
+        };
+        let header = BatchHeader {
+            domain: if domain_ok { st0.domain } else { DomainId([0; 32]) },
+            height: if use_prev { prev_height.saturating_add(1) } else { 1 },
+            prev_hash: if use_prev { batch_hash(&prev) } else { [0; 32] },
+            first_time: entries.first().map_or(0, |e| e.record_time),
+            last_time: entries.last().map_or(0, |e| e.record_time),
+            entry_root: if real_root { merkle_root(&leaves).unwrap_or([0; 32]) } else { [5; 32] },
+            state_digest: [0; 32],
+            count: (entries.len() as u32).saturating_add(count_delta),
+        };
+        let attestation = if sign { attestor.attest(&batch_hash(&header)) } else { raw_sig };
+        let batch = Batch { header, entries, attestation };
+        let mut st = st0.clone();
+        let _ = verify_and_replay(&mut st, use_prev.then_some(&prev), &batch, &attestor.public_key());
+    }
+}
+
+#[test]
+fn fixture_valid_envelopes_are_accepted_in_order() {
+    let f = &fixtures().0;
+    let mut st = f.base.clone();
+    for (i, env) in f.valid.iter().enumerate() {
+        assert_eq!(apply(&mut st, 10 + i as u64, env), Outcome::Accepted, "{i}");
+    }
+    let _: &dyn RootScheme = root_scheme(AlgId::MlDsa65).unwrap();
+}

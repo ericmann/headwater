@@ -85,7 +85,7 @@ pub fn build_batch(
     let last_time = built.last().map_or(0, |e| e.record_time);
     let header = BatchHeader {
         domain: state.domain,
-        height: prev.map_or(1, |p| p.height + 1),
+        height: prev.map_or(1, |p| p.height.saturating_add(1)),
         prev_hash: prev.map_or([0u8; 32], batch_hash),
         first_time,
         last_time,
@@ -116,7 +116,9 @@ pub fn verify_and_replay(
     if h.domain != state.domain {
         return Err(Divergence::WrongDomain);
     }
-    let (want_height, want_prev) = prev.map_or((1, [0u8; 32]), |p| (p.height + 1, batch_hash(p)));
+    let (want_height, want_prev) = prev.map_or((1, [0u8; 32]), |p| {
+        (p.height.saturating_add(1), batch_hash(p))
+    });
     if h.height != want_height || h.prev_hash != want_prev {
         return Err(Divergence::BadLink);
     }
