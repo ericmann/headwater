@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The network environment against real HTTP servers started in this process, and
+//! checks on the compose file.
+
+use hw_cli::demo::env::{DemoEnv, Who};
+use hw_cli::demo::http_env::HttpEnv;
+use hw_cli::demo::{run_scenarios_in, s01};
+use hw_crypto::mldsa::MlDsa65Attestor;
+use hw_crypto::random::os_random;
+use hw_crypto::registry::seal;
+use hw_crypto::traits::Attestor;
+use hw_participant::{ApiState, HttpLink, Participant, SequencerLink};
+use hw_sequencer::http::{AppState, router as sequencer_router};
+use hw_sequencer::log::BatchLog;
+use hw_sequencer::{Sequencer, SystemClock, make_genesis};
+use hw_types::config::Config;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+struct Stack {
+    config: Config,
+    sequencer_url: String,
+    participant_urls: [String; 3],
+    stop: Arc<AtomicBool>,
+    _dir: tempfile::TempDir,
+}
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+async fn serve(router: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    format!("http://{addr}")
+}
+
+async fn start_stack() -> Stack {
+    let mut config = Config::default();
+    config.algs.root = "ml-dsa-65".into();
+    let dir = tempfile::tempdir().unwrap();
+    let attestor = MlDsa65Attestor::from_seed(&[5; 32]);
+    let seal_keys = seal().keygen(&[7; 96]);
+    let genesis = make_genesis(&config, &attestor.public_key(), &seal_keys, vec![], 1);
+    let seq = Sequencer::new(
+        genesis,
+        config.clone(),
+        Box::new(MlDsa65Attestor::from_seed(&[5; 32])),
+        seal_keys,
+        Arc::new(SystemClock),
+    );
+    let log = BatchLog::open(&dir.path().join("batches.log")).unwrap();
+    let app = AppState::new(seq, log, false);
+    let sequencer_url = serve(sequencer_router(app.clone())).await;
+
+    let period = Duration::from_millis(config.batch.interval_ms);
+    let stop = Arc::new(AtomicBool::new(false));
+    let ticker_stop = stop.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(period);
+        while !ticker_stop.load(Ordering::SeqCst) {
+            interval.tick().await;
+            let app = app.clone();
+            let _ = tokio::task::spawn_blocking(move || app.tick()).await;
+        }
+    });
+
+    let mut urls = Vec::new();
+    for _ in 0..3 {
+        let (url, cfg, stop) = (sequencer_url.clone(), config.clone(), stop.clone());
+        let node = tokio::task::spawn_blocking(move || {
+            Participant::new(
+                Box::new(HttpLink::new(&url, Duration::from_secs(10))),
+                cfg,
+                None,
+                Arc::new(SystemClock),
+                Box::new(|b: &mut [u8]| os_random(b)),
+            )
+            .unwrap()
+        })
+        .await
+        .unwrap();
+        let node = Arc::new(Mutex::new(node));
+        // The poller long-polls on its own link, outside the node lock.
+        let poller = node.clone();
+        let poll_url = sequencer_url.clone();
+        let poll_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut link = HttpLink::new(&poll_url, Duration::from_secs(10));
+            while !poll_stop.load(Ordering::SeqCst) {
+                let from = poller.lock().unwrap().height() + 1;
+                if let Ok(batches) = link.batches(from, 100) {
+                    let mut n = poller.lock().unwrap();
+                    let _ = n.apply_batches(batches);
+                    n.pump_resubmissions();
+                }
+            }
+        });
+        urls.push(
+            serve(hw_participant::router(ApiState {
+                node,
+                debug_held: false,
+            }))
+            .await,
+        );
+    }
+    let participant_urls = <[String; 3]>::try_from(urls).unwrap();
+    Stack {
+        config,
+        sequencer_url,
+        participant_urls,
+        stop,
+        _dir: dir,
+    }
+}
+
+impl Stack {
+    fn env(&self) -> HttpEnv {
+        HttpEnv::new(
+            self.config.clone(),
+            self.participant_urls.clone(),
+            self.sequencer_url.clone(),
+            None,
+        )
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn http_env_runs_s1_against_local_axum_servers() {
+    let stack = start_stack().await;
+    let summary = tokio::task::spawn_blocking(move || {
+        let make_stack = &stack;
+        run_scenarios_in(&[s01::scenario()], None, &mut |_| {
+            Ok(Box::new(make_stack.env()))
+        })
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(summary.run, 1);
+    assert!(summary.all_passed(), "{summary:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn settle_waits_for_all_participants() {
+    let stack = start_stack().await;
+    tokio::task::spawn_blocking(move || {
+        let mut env = stack.env();
+        env.participant(Who::A).create_party("A").unwrap();
+        env.participant(Who::B).create_party("B").unwrap();
+        env.settle();
+        let sequencer_height = env.batches(1).last().map_or(0, |b| b.header.height);
+        assert!(sequencer_height >= 1);
+        for who in [Who::A, Who::B, Who::C] {
+            let h = env.participant(who).health().unwrap();
+            assert_eq!(h.height, sequencer_height, "{who:?}");
+        }
+        // Same state everywhere once settled.
+        let digests: Vec<_> = [Who::A, Who::B, Who::C]
+            .into_iter()
+            .map(|w| env.participant(w).health().unwrap().state_digest)
+            .collect();
+        assert!(digests.windows(2).all(|p| p[0] == p[1]));
+        drop(stack);
+    })
+    .await
+    .unwrap();
+}
+
+fn compose_text() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/compose.yaml");
+    std::fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn compose_file_forwards_every_config_key() {
+    let text = compose_text();
+    for key in Config::KEYS {
+        let name = Config::env_name(key);
+        assert!(text.contains(&name), "compose.yaml does not forward {name}");
+    }
+    for name in ["HW_DEBUG_DROP", "HW_DEBUG_QUEUE"] {
+        assert!(text.contains(name), "compose.yaml does not forward {name}");
+    }
+}
+
+#[test]
+fn compose_file_contains_no_literal_tunable() {
+    for (n, line) in compose_text().lines().enumerate() {
+        let mut rest = line;
+        while let Some(at) = rest.find("HW_") {
+            let tail = &rest[at..];
+            let name_len = tail
+                .find(|c: char| !(c.is_ascii_uppercase() || c == '_'))
+                .unwrap_or(tail.len());
+            let after = tail[name_len..].trim_start_matches(':').trim_start();
+            let after = if tail[name_len..].starts_with(':') {
+                after
+            } else {
+                ""
+            };
+            let after = after.trim_start_matches(['"', '\'']);
+            assert!(
+                !after.starts_with(|c: char| c.is_ascii_digit()),
+                "line {} writes a number for {}: {line}",
+                n + 1,
+                &tail[..name_len]
+            );
+            rest = &tail[name_len..];
+        }
+    }
+}

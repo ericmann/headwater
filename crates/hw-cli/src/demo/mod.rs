@@ -3,6 +3,7 @@
 //! `hw demo`: the scenario table, the in-process runner and the exit contract.
 
 pub mod env;
+pub mod http_env;
 pub mod inproc;
 pub mod s01;
 pub mod s02;
@@ -90,16 +91,30 @@ impl Summary {
 /// Run `list` in process, one fresh environment each, writing a transcript per
 /// scenario when `dir` is given.
 pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, String> {
-    let mut summary = Summary::default();
-    for sc in list {
+    run_scenarios_in(list, dir, &mut |sc| {
         let mut settings = parse_settings(DEFAULT_SETTINGS);
         settings.extend(parse_settings(sc.settings));
-        let mut env = InProcEnv::new(&settings)?;
+        Ok(Box::new(InProcEnv::new(&settings)?))
+    })
+}
+
+/// Builds the environment one scenario runs in.
+pub type EnvFactory<'a> = dyn FnMut(&Scenario) -> Result<Box<dyn DemoEnv>, String> + 'a;
+
+/// Run `list` against environments built by `make`, one per scenario.
+pub fn run_scenarios_in(
+    list: &[Scenario],
+    dir: Option<&Path>,
+    make: &mut EnvFactory<'_>,
+) -> Result<Summary, String> {
+    let mut summary = Summary::default();
+    for sc in list {
+        let mut env = make(sc)?;
         let budget_secs = env.config().demo.max_scenario_secs;
         let mut t = Transcript::with_title(sc.id, sc.title);
         let started = Instant::now();
         let run = sc.run;
-        let ran = catch_unwind(AssertUnwindSafe(|| run(&mut env, &mut t)));
+        let ran = catch_unwind(AssertUnwindSafe(|| run(env.as_mut(), &mut t)));
         if ran.is_err() {
             t.abort("the scenario panicked");
         }
@@ -127,11 +142,6 @@ pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, S
 /// Resolve ids (`all` or names) against the registered table and run them. An
 /// unknown id is an error before anything runs.
 pub fn run_selected(ids: &[String], mode: Mode, dir: Option<&Path>) -> Result<Summary, String> {
-    if mode == Mode::Network {
-        return Err(
-            "the network mode arrives with the compose environment; use --in-process".into(),
-        );
-    }
     let table = registered();
     let mut chosen = Vec::new();
     for id in ids {
@@ -143,7 +153,23 @@ pub fn run_selected(ids: &[String], mode: Mode, dir: Option<&Path>) -> Result<Su
             return Err(format!("unknown scenario id {id}"));
         }
     }
-    run_scenarios(&chosen, dir)
+    match mode {
+        Mode::InProcess => run_scenarios(&chosen, dir),
+        Mode::Network => {
+            // The process environment (compose) carries the settings.
+            let config = crate::demo::network_config()?;
+            run_scenarios_in(&chosen, dir, &mut |_| {
+                Ok(Box::new(http_env::HttpEnv::from_process_env(
+                    config.clone(),
+                )))
+            })
+        }
+    }
+}
+
+/// The configuration of a network run: defaults, the config file, then `HW_*`.
+pub fn network_config() -> Result<Config, String> {
+    hw_sequencer::boot::load_config()
 }
 
 /// The id and title of every registered scenario.

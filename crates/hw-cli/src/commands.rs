@@ -64,8 +64,15 @@ pub enum Cmd {
     },
     /// Height and state digest of a participant
     Status {
+        #[arg(
+            long,
+            conflicts_with = "sequencer",
+            required_unless_present = "sequencer"
+        )]
+        participant: Option<String>,
+        /// Print the sequencer's height instead.
         #[arg(long)]
-        participant: String,
+        sequencer: Option<String>,
     },
 }
 
@@ -359,6 +366,33 @@ pub fn status(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), C
     )
 }
 
+/// The sequencer's height, from its health endpoint.
+pub fn sequencer_status(url: &str, out: &mut dyn Write) -> Result<(), CliError> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(10)))
+        .build()
+        .into();
+    let mut resp = agent
+        .get(format!("{}/v1/health", url.trim_end_matches('/')))
+        .call()
+        .map_err(|e| CliError::Api(ApiError::Transport(e.to_string())))?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .read_to_vec()
+        .map_err(|e| CliError::Api(ApiError::Transport(e.to_string())))?;
+    let height = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| v.get("height").and_then(serde_json::Value::as_u64));
+    match (status, height) {
+        (200, Some(h)) => write_line(out, format!("height={h}")),
+        _ => Err(CliError::Api(ApiError::Server(format!(
+            "health: status {status}"
+        )))),
+    }
+}
+
 /// Write the canonical evidence bundle of a sequenced submission to `path`.
 pub fn evidence_fetch(
     api: &mut dyn ParticipantApi,
@@ -521,6 +555,13 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             in_process,
             list,
         } => crate::demo::cli(ids, transcripts, *in_process, *list, out),
-        Cmd::Status { participant } => status(&mut HttpParticipant::new(participant), out),
+        Cmd::Status {
+            participant,
+            sequencer,
+        } => match (participant, sequencer) {
+            (Some(p), _) => status(&mut HttpParticipant::new(p), out),
+            (None, Some(s)) => sequencer_status(s, out),
+            (None, None) => Err(CliError::Usage("name --participant or --sequencer".into())),
+        },
     }
 }
