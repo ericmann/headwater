@@ -13,8 +13,8 @@ use hw_types::reject::Outcome;
 pub const ID: &str = "S5";
 pub const TITLE: &str = "evidence without trusting classical signatures";
 pub const SETTINGS: &str = "";
-/// The numbered assertions of this scenario; none are registered yet.
-pub const ASSERTIONS: &[&str] = &[];
+/// One assertion per `Expect:` line of scenarios.md S5, in order.
+pub const ASSERTIONS: &[&str] = &["S5-E1", "S5-E2"];
 
 pub fn scenario() -> Scenario {
     Scenario {
@@ -37,60 +37,81 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .ok_or("the participant has no evidence for the create")?;
     let verdict = verify_evidence(&good, &ordering_pk);
-    t.expect(
+    t.assert_that(
+        "S5-E1",
         verdict.is_ok(),
         "the evidence verifies with only the ordering public key",
     );
-    t.measured("record_time", good.entry.record_time);
-    t.measured(
+    t.measured_time("record_time", good.entry.record_time);
+    t.measured_text(
         "outcome",
-        good.entry
+        &good
+            .entry
             .outcome()
-            .unwrap_or(Outcome::Rejected(hw_types::reject::Reject::Malformed)),
+            .unwrap_or(Outcome::Rejected(hw_types::reject::Reject::Malformed))
+            .to_string(),
     );
-    t.measured("batch_height", good.header.height);
+    // The height depends on how many batches the run produced before this one.
+    t.env_dependent(|t| t.measured_count("batch_height", good.header.height));
+
+    // The three tamperings start from a second, separate fetch of the same bundle.
+    let fresh = env
+        .participant(Who::A)
+        .evidence(w.create_sid)
+        .map_err(|e| e.to_string())?
+        .ok_or("the participant has no evidence for the create")?;
 
     // One bit of the entry's envelope.
-    let mut flipped = good.clone();
+    let mut flipped = fresh.clone();
     if let Envelope::Submission(s) = &mut flipped.entry.envelope {
         s.max_sequencing_time ^= 1;
     }
     let entry_err = verify_evidence(&flipped, &ordering_pk);
-    t.measured("flipped_entry", describe(&entry_err));
-    t.expect(
+    t.measured_text("flipped_entry", &describe(&entry_err));
+    t.assert_that(
+        "S5-E2",
         entry_err == Err(EvidenceError::EntryNotInBatch),
         "a flipped entry bit is caught by the entry root",
     );
 
     // One bit of the attestation.
-    let mut bad_attestation = good.clone();
+    let mut bad_attestation = fresh.clone();
     if let Some(b) = bad_attestation.attestation.first_mut() {
         *b ^= 1;
     }
     let attestation_err = verify_evidence(&bad_attestation, &ordering_pk);
-    t.measured("flipped_attestation", describe(&attestation_err));
-    t.expect(
+    t.measured_text("flipped_attestation", &describe(&attestation_err));
+    t.assert_that(
+        "S5-E2",
         attestation_err == Err(EvidenceError::BadAttestation),
         "a flipped attestation bit is caught",
     );
 
     // Another batch's header, with that batch's own attestation.
-    let other = env
-        .batches(1)
+    let feed = env.batches(1);
+    let own = feed
+        .iter()
+        .position(|b| b.header.height == fresh.header.height)
+        .ok_or("the bundle's batch is not in the feed")?;
+    let other = feed
         .into_iter()
-        .find(|b| b.header.height != good.header.height)
+        .enumerate()
+        .find(|(i, _)| *i != own)
+        .map(|(_, b)| b)
         .ok_or("the feed holds only one batch")?;
-    let mut swapped = good.clone();
+    let mut swapped = fresh.clone();
     swapped.header = other.header;
     swapped.attestation = other.attestation;
     let swap_err = verify_evidence(&swapped, &ordering_pk);
-    t.measured("swapped_header", describe(&swap_err));
-    t.expect(
+    t.measured_text("swapped_header", &describe(&swap_err));
+    t.assert_that(
+        "S5-E2",
         swap_err == Err(EvidenceError::RecordTimeOutsideBatch),
         "another batch's header is caught by the time range",
     );
 
-    t.expect(
+    t.assert_that(
+        "S5-E2",
         entry_err != attestation_err && attestation_err != swap_err && entry_err != swap_err,
         "the three failures are pairwise distinct",
     );

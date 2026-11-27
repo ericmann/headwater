@@ -8,9 +8,12 @@ mod common;
 
 use common::{Rules, run_tampered};
 use hw_cli::demo::env::Who;
+use hw_types::ids::PartyId;
 use hw_types::records::Envelope;
 use hw_types::reject::{Outcome, Reject};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 /// The scenario must fail, its verdict line must name `id`, and `id` must be the only
 /// assertion that did not hold.
@@ -195,4 +198,108 @@ fn negative_s4_e2() {
         }
     }));
     assert_control("S4", "S4-E2", rules);
+}
+
+#[test]
+fn negative_s5_e1() {
+    // The first fetch of the bundle comes back with one attestation bit flipped.
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    rules.evidence.push(Box::new(move |_, ev| {
+        calls += 1;
+        if calls == 1
+            && let Some(bundle) = ev
+            && let Some(b) = bundle.attestation.first_mut()
+        {
+            *b ^= 1;
+        }
+    }));
+    assert_control("S5", "S5-E1", rules);
+}
+
+#[test]
+fn negative_s5_e2() {
+    // From the moment the bundle was fetched, the feed returns the bundle's own batch
+    // in place of every other, so "another batch's header" is the same header.
+    let height: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
+    let mut rules = Rules::default();
+    let seen = height.clone();
+    rules.evidence.push(Box::new(move |_, ev| {
+        if let Some(bundle) = ev {
+            seen.set(Some(bundle.header.height));
+        }
+    }));
+    rules.batches.push(Box::new(move |batches| {
+        let Some(h) = height.get() else { return };
+        let Some(own) = batches.iter().find(|b| b.header.height == h).cloned() else {
+            return;
+        };
+        for b in batches.iter_mut() {
+            *b = own.clone();
+        }
+    }));
+    assert_control("S5", "S5-E2", rules);
+}
+
+#[test]
+fn negative_s6_e1() {
+    // Report C's transfer, the first submission rejected for authorization, as accepted.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let mut done = false;
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if !done
+                    && matches!(e.envelope, Envelope::Submission(_))
+                    && e.outcome == code(Reject::Authorization)
+                {
+                    e.outcome = Outcome::Accepted.to_u8();
+                    done = true;
+                }
+            }
+        }
+    }));
+    assert_control("S6", "S6-E1", rules);
+}
+
+#[test]
+fn negative_s6_e2() {
+    // C's view of the new Iou names a different signatory.
+    let mut rules = Rules::default();
+    rules.contracts.push(Box::new(|who, list| {
+        if who == Who::C {
+            for c in list.iter_mut() {
+                c.signatories = vec![PartyId([0xBB; 32])];
+            }
+        }
+    }));
+    assert_control("S6", "S6-E2", rules);
+}
+
+#[test]
+fn negative_s6_e3() {
+    // A's contract list returns one contract whose args end with a registered root key.
+    let root_pk: Rc<RefCell<Option<Vec<u8>>>> = Rc::new(RefCell::new(None));
+    let mut rules = Rules::default();
+    let learn = root_pk.clone();
+    rules.batches.push(Box::new(move |batches| {
+        for b in batches.iter() {
+            for e in b.entries.iter() {
+                if let Envelope::PartyRegistration(r) = &e.envelope
+                    && learn.borrow().is_none()
+                {
+                    *learn.borrow_mut() = Some(r.root_pk.clone());
+                }
+            }
+        }
+    }));
+    rules.contracts.push(Box::new(move |who, list| {
+        if who == Who::A
+            && let Some(pk) = root_pk.borrow().as_ref()
+            && let Some(last) = list.last_mut()
+        {
+            last.args.extend_from_slice(pk);
+        }
+    }));
+    assert_control("S6", "S6-E3", rules);
 }
