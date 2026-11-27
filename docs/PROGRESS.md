@@ -30,7 +30,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-06 Evidence bundles {stream: merkle}
 - [x] P1-07 Submission pipeline: structural checks and the link step
 - [x] P1-08 Submission pipeline: window checks and the stub interpreter
-- [ ] P1-09 Batches: build, attest, verify and replay
+- [x] P1-09 Batches: build, attest, verify and replay
 - [ ] P1-10 Property tests: apply never panics, replicas agree
 - [ ] P1-11 Scenarios S1 to S3 as in-process ledger tests
 - [ ] P1-12 Scenarios S4 and S5 as in-process ledger tests
@@ -193,3 +193,7 @@ submission.rs: structural_checks + link_step + private window_and_interpret (ret
 ### P1-08 — 408f3cb
 
 submission.rs window_and_interpret now runs window_checks per auth (rules 8,9,10,12-template) with private hook quantum_day_check(state,t,&Lane) -> Ok (P3-02 fills). interpret::interpret(state, t, &Submission, &BTreeSet<PartyId>) -> Result<(),Reject> stub in interpret.rs (P2-03 replaces). Rule 10 compares already-incremented uses. Tests: tests/submission_window.rs (10), chain ed25519 lane, t passed as record time.
+
+### P1-09 — 88be1ad
+
+batch.rs: build_batch (panics on empty), verify_and_replay, Divergence {BadAttestation, WrongDomain, BadLink, BadCount, BadEntryRoot, BadRecordTime, OutcomeMismatch{index}, StateDigestMismatch} with Display + Error. lib.rs re-exports Divergence, build_batch, verify_and_replay. Tests: tests/batch.rs (18, incl. extras for WrongDomain, header-time mismatch, Display). Tamper tests must reseal (recompute root + re-attest) so only the targeted check fires.
