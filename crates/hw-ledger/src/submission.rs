@@ -1,11 +1,124 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Submission validation (filled by a later task).
+//! Submission validation (PROTO 6.1): structural checks, then the link step.
 
+use crate::hashes::{command_hash, tx_hash};
 use crate::state::State;
-use hw_types::records::Submission;
+use hw_crypto::lane_key::commit;
+use hw_crypto::registry::lane_scheme;
+use hw_types::alg::AlgId;
+use hw_types::ids::PartyId;
+use hw_types::records::{Authorization, DelegationKind, LaneStatus, Submission};
 use hw_types::reject::{Outcome, Reject};
+use std::collections::BTreeSet;
 
-pub fn apply_submission(_state: &mut State, _record_time: u64, _s: &Submission) -> Outcome {
-    Outcome::Rejected(Reject::Malformed)
+pub fn apply_submission(state: &mut State, record_time: u64, s: &Submission) -> Outcome {
+    if let Err(r) = structural_checks(state, s) {
+        return Outcome::Rejected(r);
+    }
+    let cmd_hash = command_hash(&s.command);
+    let mut first_failure: Option<Reject> = None;
+    for auth in &s.authorizations {
+        if let Err(r) = link_step(state, s, &cmd_hash, auth)
+            && first_failure.is_none()
+        {
+            first_failure = Some(r);
+        }
+    }
+    if let Some(r) = first_failure {
+        return Outcome::Rejected(r);
+    }
+    window_and_interpret(state, record_time, s)
+}
+
+fn structural_checks(state: &State, s: &Submission) -> Result<(), Reject> {
+    let n = s.authorizations.len();
+    if n < 1 || n as u64 > u64::from(state.rules.max_authorizations) {
+        return Err(Reject::Malformed);
+    }
+    if s.domain != state.domain {
+        return Err(Reject::WrongDomain);
+    }
+    let mut parties: BTreeSet<PartyId> = BTreeSet::new();
+    for a in &s.authorizations {
+        if !state.parties.contains_key(&a.party) {
+            return Err(Reject::UnknownParty);
+        }
+        let Some(lane) = state.lanes.get(&a.delegation_id) else {
+            return Err(Reject::UnknownDelegation);
+        };
+        if lane.delegation.party != a.party {
+            return Err(Reject::UnknownDelegation);
+        }
+        if !parties.insert(a.party) {
+            return Err(Reject::DuplicateParty);
+        }
+    }
+    for a in &s.authorizations {
+        if let Some(lane) = state.lanes.get(&a.delegation_id)
+            && matches!(lane.delegation.kind, DelegationKind::Static { .. })
+            && lane.seen.contains(&s.submission_id)
+        {
+            return Err(Reject::Replay);
+        }
+    }
+    Ok(())
+}
+
+/// Rules 4 to 7 for one authorization.
+fn link_step(
+    state: &mut State,
+    s: &Submission,
+    cmd_hash: &[u8; 32],
+    auth: &Authorization,
+) -> Result<(), Reject> {
+    let domain = state.domain;
+    let Some(lane) = state.lanes.get_mut(&auth.delegation_id) else {
+        return Err(Reject::UnknownDelegation);
+    };
+    match lane.state.status {
+        LaneStatus::Open => {}
+        LaneStatus::Closed => return Err(Reject::LaneClosed),
+        LaneStatus::Revoked => return Err(Reject::Revoked),
+    }
+    let digest = tx_hash(
+        auth,
+        &domain,
+        &s.submission_id,
+        s.max_sequencing_time,
+        cmd_hash,
+    );
+    match lane.delegation.kind.clone() {
+        DelegationKind::Chain { alg, .. } => {
+            let Some(alg) = AlgId::from_u8(alg) else {
+                return Err(Reject::BadSignature);
+            };
+            if commit(alg, &auth.pk) != lane.state.open_commit {
+                return Err(Reject::CommitmentMismatch);
+            }
+            let ok = lane_scheme(alg).is_some_and(|sc| sc.verify(&auth.pk, &digest, &auth.sig));
+            if !ok {
+                lane.state.status = LaneStatus::Closed;
+                return Err(Reject::BadSignature);
+            }
+            lane.state.uses += 1;
+            lane.state.open_commit = auth.c_next;
+        }
+        DelegationKind::Static { alg, pk } => {
+            let ok = AlgId::from_u8(alg)
+                .and_then(lane_scheme)
+                .is_some_and(|sc| sc.verify(&pk, &digest, &auth.sig));
+            if !ok {
+                return Err(Reject::BadSignature);
+            }
+            lane.state.uses += 1;
+            lane.seen.insert(s.submission_id);
+        }
+    }
+    Ok(())
+}
+
+/// Rules 8 to 12 and interpretation arrive in later tasks.
+fn window_and_interpret(_state: &mut State, _record_time: u64, _s: &Submission) -> Outcome {
+    Outcome::Accepted
 }
