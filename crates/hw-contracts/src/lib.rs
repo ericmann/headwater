@@ -6,6 +6,7 @@
 
 pub mod interpreter;
 pub mod iou;
+pub mod proposal;
 pub mod registry;
 pub mod template;
 
