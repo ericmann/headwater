@@ -1,0 +1,20 @@
+# Provenance of the classical lane vectors: the RFC Editor's plain text of each RFC.
+# Regenerate with: python3 -I ../extract.py --regenerate SOURCE.toml --upstream-dir <dir> --out-dir <dir>
+
+[[file]]
+name = "p256_rfc6979.txt"
+url = "https://www.rfc-editor.org/rfc/rfc6979.txt"
+upstream_sha256 = "456e8f17558fdbd206f968b96fc6f1b4a71ea331ab30ad17f711ab3adaa7d701"
+format = "rfc6979-p256-sha256"
+group = "A.2.5"
+ids = ["sample", "test"]
+sha256 = "91974d5ae2a17347cfc97558f68b63e0fdff38a150819d8f4eda01195a6cd6ba"
+
+[[file]]
+name = "ed25519_rfc8032.txt"
+url = "https://www.rfc-editor.org/rfc/rfc8032.txt"
+upstream_sha256 = "ed63657ff389301282b169b0abde9b5dd2c7e4d524fdfa5da6ff3094fc93c4c3"
+format = "rfc8032-ed25519"
+group = "7.1"
+ids = [1, 2, 3]
+sha256 = "b96231a0b2522fae89fd09bd75bd9db11a9a0a3b7fefde249fa84ff18067f1df"

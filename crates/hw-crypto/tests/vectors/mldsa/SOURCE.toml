@@ -26,7 +26,7 @@ upstream_sha256 = "47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a029fdfc26fba55
 format = "acvp-mldsa-sigver"
 group = "1"
 ids = [3, 11, 9, 10]
-sha256 = "6f02e2555bd95bf1b5801f19d8be96fcae5f9244dc163e1e5d9cfe965ac75684"
+sha256 = "efaabc29eda9b8b8aee09a9181465cbea6e388c8d0b757ff4900b82198e317d9"
 
 [[file]]
 name = "mldsa65_sigver.txt"
@@ -35,4 +35,4 @@ upstream_sha256 = "47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a029fdfc26fba55
 format = "acvp-mldsa-sigver"
 group = "3"
 ids = [33, 43, 38, 39]
-sha256 = "0b99dd646e85cbf478a0281eae547756a4f37747047ae8621728407635eb3df2"
+sha256 = "ae2e5e14eabffece1a68c0812179fd6464aadca416add34b611b9ac2efa883e0"

@@ -7,13 +7,15 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// The extraction formats `tests/vectors/extract.py` knows.
-const KNOWN_FORMATS: [&str; 6] = [
+const KNOWN_FORMATS: [&str; 8] = [
     "acvp-mldsa-keygen",
     "acvp-mldsa-sigver",
     "acvp-slhdsa-keygen",
     "acvp-slhdsa-sigver",
     "acvp-mlkem-keygen",
     "acvp-mlkem-decap",
+    "rfc6979-p256-sha256",
+    "rfc8032-ed25519",
 ];
 
 fn vectors_dir() -> PathBuf {
@@ -109,6 +111,37 @@ fn source_entries_are_complete() {
                 "{at}: format"
             );
             assert!(!f["group"].as_str().unwrap().is_empty(), "{at}: group");
+        }
+    }
+}
+
+#[test]
+fn no_vector_directory_lacks_a_source_toml() {
+    let mut dirs = 0;
+    for entry in std::fs::read_dir(vectors_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            dirs += 1;
+            assert!(
+                path.join("SOURCE.toml").is_file(),
+                "{} has no SOURCE.toml",
+                path.display()
+            );
+        }
+    }
+    assert!(dirs >= 4, "only {dirs} vector directories found");
+}
+
+#[test]
+fn no_source_md_remains() {
+    for entry in std::fs::read_dir(vectors_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            assert!(
+                !path.join("SOURCE.md").exists(),
+                "{} still has a SOURCE.md",
+                path.display()
+            );
         }
     }
 }

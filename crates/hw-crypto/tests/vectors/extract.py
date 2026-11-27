@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import tomllib
 
@@ -133,22 +134,139 @@ def mlkem_decap(doc, group, ids):
     return lines
 
 
-# format name -> function(document, group, ids) -> lines. Later vector sets add rows.
+# ---- RFC text formats ----------------------------------------------------------
+
+HEX_LINE = re.compile(r"^[0-9a-fA-F]+$")
+HEADING = re.compile(r"^[A-Z0-9]+(\.[0-9]+)+\.  \S")
+PAGE_LINE = re.compile(r"^(RFC \d+ .*\d{4}|\S.*\[Page \d+\])\s*$")
+
+
+def rfc_section(raw, number):
+    """The lines of one RFC section, without page breaks, running headers and footers."""
+    text = raw.decode("ascii").replace("\x0c", "")
+    lines = text.split("\n")
+    start = None
+    for i, line in enumerate(lines):
+        if re.match(r"^" + re.escape(number) + r"\.  \S", line):
+            start = i
+            break
+    if start is None:
+        raise SystemExit(f"no section {number} in the RFC text")
+    out = []
+    for line in lines[start + 1 :]:
+        if HEADING.match(line):
+            break
+        if PAGE_LINE.match(line):
+            continue
+        out.append(line.rstrip())
+    return out
+
+
+def hex_after(lines, i):
+    """The hex of the consecutive hex-only lines after line i (blank lines skipped)."""
+    out = []
+    for line in lines[i + 1 :]:
+        t = line.strip()
+        if not t:
+            continue
+        if not HEX_LINE.match(t):
+            break
+        out.append(t)
+    return "".join(out).lower()
+
+
+def p256_sha256(raw, group, ids):
+    lines = rfc_section(raw, group)
+    values = {}
+    for name in ("x", "Ux", "Uy"):
+        hits = [l for l in lines if re.match(r"^\s+" + name + r" = [0-9A-Fa-f]+$", l)]
+        if len(hits) != 1:
+            raise SystemExit(f"expected one {name} in {group}, found {len(hits)}")
+        values[name] = hits[0].split("=")[1].strip().lower()
+    uy_odd = int(values["Uy"], 16) & 1
+    pk = ("03" if uy_odd else "02") + values["Ux"]
+    out = [
+        f"# RFC 6979 {group}, P-256, SHA-256. pk is the 33-byte compressed form of (Ux, Uy).",
+        "# r and s are as published; the test normalises s to low-S.",
+        "",
+    ]
+    for mid in ids:
+        want = f'With SHA-256, message = "{mid}":'
+        at = [i for i, l in enumerate(lines) if l.strip() == want]
+        if len(at) != 1:
+            raise SystemExit(f"expected one SHA-256 entry for {mid!r}, found {len(at)}")
+        rs = {}
+        for line in lines[at[0] + 1 : at[0] + 5]:
+            m = re.match(r"^\s+([krs]) = ([0-9A-Fa-f]+)$", line)
+            if m:
+                rs[m.group(1)] = m.group(2).lower()
+        out.append(f"# message {mid!r}")
+        out.append(f"sk = {values['x']}")
+        out.append(f"pk = {pk}")
+        out.append(f"msg = {mid.encode('ascii').hex()}")
+        out.append(f"r = {rs['r']}")
+        out.append(f"s = {rs['s']}")
+        out.append("")
+    return out
+
+
+def ed25519_rfc8032(raw, group, ids):
+    lines = rfc_section(raw, group)
+    out = [f"# RFC 8032 section {group}, Ed25519 tests {', '.join(str(i) for i in ids)}.", ""]
+    for n in ids:
+        marks = [i for i, l in enumerate(lines) if l.strip() == f"-----TEST {n}"]
+        if len(marks) != 1:
+            raise SystemExit(f"expected one TEST {n}, found {len(marks)}")
+        block = lines[marks[0] + 1 :]
+        end = next((i for i, l in enumerate(block) if l.strip().startswith("-----TEST")), len(block))
+        block = block[:end]
+
+        def field(label):
+            at = [i for i, l in enumerate(block) if l.strip().startswith(label)]
+            if len(at) != 1:
+                raise SystemExit(f"TEST {n}: expected one {label}, found {len(at)}")
+            return at[0]
+
+        sk = hex_after(block, field("SECRET KEY:"))
+        pk = hex_after(block, field("PUBLIC KEY:"))
+        mi = field("MESSAGE")
+        msg = hex_after(block, mi)
+        want = int(re.search(r"length (\d+) byte", block[mi]).group(1))
+        if len(msg) != 2 * want:
+            raise SystemExit(f"TEST {n}: message is {len(msg) // 2} bytes, the RFC says {want}")
+        sig = hex_after(block, field("SIGNATURE:"))
+        if len(sk) != 64 or len(pk) != 64 or len(sig) != 128:
+            raise SystemExit(f"TEST {n}: a key or signature has the wrong length")
+        out.append(f"# TEST {n}")
+        out.append(f"sk = {sk}")
+        out.append(f"pk = {pk}")
+        out.append(f"msg = {msg}")
+        out.append(f"sig = {sig}")
+        out.append("")
+    return out
+
+
+def acvp(fn):
+    return lambda raw, group, ids: fn(json.loads(raw), group, ids)
+
+
+# format name -> function(raw upstream bytes, group, ids) -> lines. Later vector sets add rows.
 FORMATS = {
-    "acvp-mldsa-keygen": mldsa_keygen,
-    "acvp-mldsa-sigver": mldsa_sigver,
-    "acvp-slhdsa-keygen": slhdsa_keygen,
-    "acvp-slhdsa-sigver": slhdsa_sigver,
-    "acvp-mlkem-keygen": mlkem_keygen,
-    "acvp-mlkem-decap": mlkem_decap,
+    "acvp-mldsa-keygen": acvp(mldsa_keygen),
+    "acvp-mldsa-sigver": acvp(mldsa_sigver),
+    "acvp-slhdsa-keygen": acvp(slhdsa_keygen),
+    "acvp-slhdsa-sigver": acvp(slhdsa_sigver),
+    "acvp-mlkem-keygen": acvp(mlkem_keygen),
+    "acvp-mlkem-decap": acvp(mlkem_decap),
+    "rfc6979-p256-sha256": p256_sha256,
+    "rfc8032-ed25519": ed25519_rfc8032,
 }
 
 
 def render(fmt, raw, group, ids):
     if fmt not in FORMATS:
         raise SystemExit(f"unknown format {fmt}")
-    doc = json.loads(raw)
-    lines = FORMATS[fmt](doc, group, ids)
+    lines = [l.rstrip() for l in FORMATS[fmt](raw, group, ids)]
     while lines and lines[-1] == "":
         lines.pop()
     return "\n".join(lines) + "\n"
