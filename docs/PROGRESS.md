@@ -53,10 +53,10 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-16 Network demo environment, Dockerfile and compose topology
 - [x] P2-17 scripts/demo.sh and its exit-contract tests
 - [x] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
-- [~] P3-01 QuantumDay records in the ledger {stream: quantum-day}
+- [x] P3-01 QuantumDay records in the ledger {stream: quantum-day}
 - [ ] P3-02 Rule 11, the Chain-delegation ban and ledger scenarios S8 and S9 {stream: quantum-day}
 - [x] P3-03 The Proposal template {stream: treasury}
-- [ ] P3-04 The Treasury template {stream: treasury}
+- [~] P3-04 The Treasury template {stream: treasury}
 - [ ] P3-05 Register Treasury and Proposal; ledger scenario S10
 - [ ] P3-06 Participant Static lanes and the automatic switch
 - [ ] P3-07 Governance keys and quantum-day scheduling in the CLI
@@ -290,3 +290,7 @@ scripts/demo.sh: set -euo pipefail first; project hw-<12 hex of sha256(checkout 
 
 proposal.rs: pub enum Action{IssueIou}, ProposalArgs, MemberArg (all Encode/Decode, to_bytes()), pub static PROPOSAL (Template "Proposal"). Not in Registry::builtin (P3-05); tests register it themselves. Tests: tests/proposal.rs (12).
 Interpretation: non-member named in any choice -> E_CHOICE_FAILED (controller authority is checked first by the interpreter, so a non-member without authority gets E_AUTHORIZATION). Proposal amount = action amount.
+
+### P3-01 — 9050950
+
+Added quantum_day.rs (apply_quantum_day, effective_at), build::{approve_quantum_day,new_quantum_day}, 11 tests in tests/quantum_day.rs. Interpretation: approvals verified with the ML-DSA-65 root scheme; notice = min_notice_ms*1000 saturating; affected must be two distinct ids p256 and ed25519. Check order as in task. No new config keys.
