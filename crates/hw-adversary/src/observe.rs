@@ -115,6 +115,19 @@ impl Observed {
         self.seen.is_empty()
     }
 
+    /// Keys by where they were first seen: `(batch, tap, queue)`.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let mut c = (0, 0, 0);
+        for s in self.seen.values() {
+            match s.source {
+                Source::Batch { .. } => c.0 += 1,
+                Source::Tap => c.1 += 1,
+                Source::Queue => c.2 += 1,
+            }
+        }
+        c
+    }
+
     /// How many keys were first seen before any batch published them (on the wire
     /// or in the queue).
     pub fn count_unpublished(&self) -> usize {

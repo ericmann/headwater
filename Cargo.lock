@@ -709,11 +709,17 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 name = "hw-adversary"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "hw-contracts",
  "hw-crypto",
  "hw-ledger",
+ "hw-sequencer",
  "hw-types",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "ureq",
 ]
 
 [[package]]

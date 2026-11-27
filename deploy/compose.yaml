@@ -84,7 +84,8 @@ services:
     environment:
       <<: *hw-env
       HW_DATA_DIR: /data
-      HW_SEQUENCER_URL: http://sequencer:7000
+      # A scenario may route participants through the adversary's tap.
+      HW_SEQUENCER_URL: ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}
       HW_ESCROW_PATH: /escrow/escrow.jsonl
     volumes:
       - participant-a-data:/data
@@ -97,8 +98,11 @@ services:
     environment:
       <<: *hw-env
       HW_DATA_DIR: /data
-      HW_SEQUENCER_URL: http://sequencer:7000
+      # A scenario may route participants through the adversary's tap.
+      HW_SEQUENCER_URL: ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}
       HW_ESCROW_PATH: /escrow/escrow.jsonl
+      # Scenario S11 runs one participant unsealed while the others stay sealed.
+      HW_SUBMIT_SEALED: ${HW_B_SUBMIT_SEALED:-${HW_SUBMIT_SEALED:-}}
     volumes:
       - participant-b-data:/data
       - escrow:/escrow
@@ -110,13 +114,39 @@ services:
     environment:
       <<: *hw-env
       HW_DATA_DIR: /data
-      HW_SEQUENCER_URL: http://sequencer:7000
+      # A scenario may route participants through the adversary's tap.
+      HW_SEQUENCER_URL: ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}
       HW_ESCROW_PATH: /escrow/escrow.jsonl
     volumes:
       - participant-c-data:/data
       - escrow:/escrow
     ports:
       - "127.0.0.1:${HW_PC_PORT-7103}:7100"
+
+  # Run with: docker compose --profile adversary up -d adversary. Keys reach it only
+  # through the escrow volume, mounted read-only.
+  adversary:
+    image: ${HW_IMAGE:-headwater:local}
+    pull_policy: never
+    profiles: [adversary]
+    command: ["hw-adversary"]
+    networks: [headwater]
+    stop_grace_period: 2s
+    environment:
+      <<: *hw-env
+      HW_SEQUENCER_URL: http://sequencer:7000
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+    volumes:
+      - escrow:/escrow:ro
+    depends_on:
+      sequencer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "hw", "status", "--sequencer", "http://127.0.0.1:7200"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+      start_period: 2s
 
   # Run with: docker compose run --rm demo hw demo <ids|all>
   demo:
