@@ -29,7 +29,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-05 Batch Merkle tree {stream: merkle}
 - [x] P1-06 Evidence bundles {stream: merkle}
 - [x] P1-07 Submission pipeline: structural checks and the link step
-- [ ] P1-08 Submission pipeline: window checks and the stub interpreter
+- [x] P1-08 Submission pipeline: window checks and the stub interpreter
 - [ ] P1-09 Batches: build, attest, verify and replay
 - [ ] P1-10 Property tests: apply never panics, replicas agree
 - [ ] P1-11 Scenarios S1 to S3 as in-process ledger tests
@@ -189,3 +189,7 @@ apply_delegation/apply_revocation implemented in identity.rs per PROTO 4.2/4.3. 
 ### P1-07 — 671ca92
 
 submission.rs: structural_checks + link_step + private window_and_interpret (returns Accepted; P1-08 fills it, signature (state, record_time, &Submission)). Count check precedes rule 1 (E_MALFORMED). Replay check runs after all party/lane checks. Unknown alg in lane state -> E_BAD_SIGNATURE, no panic. Tests: tests/submission_link.rs (17); static tests set st.rules.allow_classical_static=true and use ed25519 Static lane. SubmissionId is 16 bytes.
+
+### P1-08 — 408f3cb
+
+submission.rs window_and_interpret now runs window_checks per auth (rules 8,9,10,12-template) with private hook quantum_day_check(state,t,&Lane) -> Ok (P3-02 fills). interpret::interpret(state, t, &Submission, &BTreeSet<PartyId>) -> Result<(),Reject> stub in interpret.rs (P2-03 replaces). Rule 10 compares already-incremented uses. Tests: tests/submission_window.rs (10), chain ed25519 lane, t passed as record time.
