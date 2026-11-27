@@ -4,16 +4,17 @@
 //! seeds and submission ids are arguments. Root keys are passed in, never stored.
 
 use crate::hashes::{
-    command_hash, delegation_hash, delegation_id, party_reg_hash, revocation_hash, tx_hash,
+    command_hash, delegation_hash, delegation_id, party_reg_hash, quantum_day_hash,
+    revocation_hash, tx_hash,
 };
 use hw_crypto::lane_key::{commit, derive_lane_key};
-use hw_crypto::registry::lane_scheme;
+use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_crypto::traits::{KeyPair, RootScheme};
 use hw_types::alg::AlgId;
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
-    Authorization, Command, Delegation, DelegationKind, PartyRegistration, Revocation, Scope,
-    Submission,
+    Approval, Authorization, Command, Delegation, DelegationKind, PartyRegistration, QuantumDay,
+    Revocation, Scope, Submission,
 };
 
 use crate::hashes::party_id;
@@ -233,4 +234,37 @@ impl StaticSigner {
 /// The id of a delegation, re-exported for builder callers.
 pub fn id_of(d: &Delegation) -> DelegationId {
     delegation_id(d)
+}
+
+/// An unsigned quantum day record (no approvals yet).
+pub fn new_quantum_day(
+    domain: DomainId,
+    effective_record_time: u64,
+    affected: Vec<u8>,
+    nonce: [u8; 16],
+    approvals: Vec<Approval>,
+) -> QuantumDay {
+    QuantumDay {
+        domain,
+        effective_record_time,
+        affected,
+        nonce,
+        approvals,
+    }
+}
+
+/// One governance member's approval of the record described by the arguments.
+pub fn approve_quantum_day(
+    member: u32,
+    keys: &KeyPair,
+    domain: DomainId,
+    effective_record_time: u64,
+    affected: Vec<u8>,
+    nonce: [u8; 16],
+) -> Approval {
+    let q = new_quantum_day(domain, effective_record_time, affected, nonce, Vec::new());
+    let sig = root_scheme(AlgId::MlDsa65)
+        .and_then(|s| s.sign(&keys.sk, &quantum_day_hash(&q)))
+        .unwrap_or_default();
+    Approval { member, sig }
 }

@@ -12,6 +12,7 @@ pub mod hashes;
 pub mod identity;
 pub mod interpret;
 pub mod merkle;
+pub mod quantum_day;
 pub mod state;
 pub mod submission;
 
