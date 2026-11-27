@@ -8,7 +8,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-01 Workspace scaffold, toolchain pin, license files
 - [x] P0-02 Header and dependency check scripts with exit-contract tests
 - [x] P0-03 Spike: the cryptographic crates build together
-- [ ] P0-04 Canonical encoding
+- [x] P0-04 Canonical encoding
 - [ ] P0-05 Identifiers, algorithm ids, tags, rejection codes
 - [ ] P0-06 Identity, command and envelope records
 - [ ] P0-07 Genesis, sealed, batch, evidence and contract records
@@ -94,3 +94,7 @@ Scripts + 10 tests. dev-deps toml 0.8, tempfile 3 in hw-crypto. Note: edition 20
 ### P0-03 — 9967895
 
 Spike done; docs/spikes/P0-crypto-crates.md has versions + exact API calls (copy them). Key facts: slh-dsa =0.2.0-rc.5; ml-dsa 0.1.2 (use ml_dsa::Keypair for verifying_key, sign_deterministic(msg,ctx) on expanded_key, verify_with_context); ml-kem 0.3.4 Seed=64 bytes; p256 sign_prehash for 32-byte H; p256 ToSec1Point (ToEncodedPoint deprecated); x25519 needs feature static_secrets; fn-dsa 0.4.0 uses rand_core 0.6 re-exported, seeded keygen via SHAKE256-backed RngCore. SLH sign 4.3 s test profile, 186 ms release => Q2: demo release default stays slh, 20x=3.7 s; tests must avoid SLH. Q4: axum 0.8.9/tokio 1.54.1/ureq 3.5.2 resolve. Interpretation: none.
+
+### P0-04 — ee70b6b
+
+canon: Writer (u8/u32/u64/array/raw/bytes/str/count/variant/option/put), Reader (max_len; take,u8..,count,bytes,str,variant(count),option,get,finish), Encode/Decode, to_bytes/from_bytes. IMPORTANT for later tasks: Vec<T> Encode/Decode requires `impl hw_types::canon::ListItem for T` (marker keeps Vec<u8> a byte string); implemented for u32,u64,String,[u8;N],Option<T>,Vec<T>. Interpretation: BTreeSet decode accepts unsorted/dup input (no variant for it); count saturates at u32::MAX. Tests: 11 in tests/canon.rs. proptest dev-dep.
