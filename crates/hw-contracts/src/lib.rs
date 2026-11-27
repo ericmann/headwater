@@ -9,6 +9,7 @@ pub mod iou;
 pub mod proposal;
 pub mod registry;
 pub mod template;
+pub mod treasury;
 
 pub use interpreter::{Ctx, Effects, command_scope, interpret};
 pub use registry::Registry;
