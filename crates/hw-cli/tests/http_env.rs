@@ -234,3 +234,83 @@ fn http_adversary_observe_window_follows_config() {
     assert_eq!(observe_retries(&a), 1200);
     assert_eq!(observe_retries(&b), 150);
 }
+
+async fn flaky_adversary(
+    not_observed_calls: usize,
+) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::Json;
+    use axum::http::StatusCode;
+    use axum::routing::post;
+    use std::sync::atomic::AtomicUsize;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let router = axum::Router::new().route(
+        "/v1/forge/delegation",
+        post(move || {
+            let n = seen.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n < not_observed_calls {
+                    (
+                        StatusCode::NOT_FOUND,
+                        Json(serde_json::json!({"error": "not observed"})),
+                    )
+                } else {
+                    (
+                        StatusCode::OK,
+                        Json(serde_json::json!({"envelope_hex": "00"})),
+                    )
+                }
+            }
+        }),
+    );
+    (serve(router).await, calls)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_adversary_retries_404_within_its_config_window() {
+    use hw_cli::demo::adversary_api::{AdversaryApi, HttpAdversary, observe_retries};
+    use hw_types::ids::PartyId;
+    const K: usize = 3;
+
+    // Case 1: the window is wide enough; the call succeeds after K misses, pausing
+    // one batch interval between them.
+    let mut config = Config::default();
+    config.batch.interval_ms = 40;
+    config.demo.max_scenario_secs = 1;
+    assert!(observe_retries(&config) >= K as u64);
+    let (url, calls) = flaky_adversary(K).await;
+    let cfg = config.clone();
+    let (result, elapsed) = tokio::task::spawn_blocking(move || {
+        let mut adv = HttpAdversary::new(&url, &cfg);
+        let start = std::time::Instant::now();
+        let r = adv.forge_delegation(&[1], PartyId([2; 32]), None);
+        (r, start.elapsed())
+    })
+    .await
+    .unwrap();
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(calls.load(Ordering::SeqCst), K + 1);
+    assert!(
+        elapsed >= Duration::from_millis(K as u64 * 40),
+        "{elapsed:?}"
+    );
+
+    // Case 2: the window is too narrow; the call gives up after the derived retries.
+    let mut narrow = Config::default();
+    narrow.batch.interval_ms = 500;
+    narrow.demo.max_scenario_secs = 1;
+    assert!(observe_retries(&narrow) < K as u64);
+    let (url, calls) = flaky_adversary(K).await;
+    let cfg = narrow.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let mut adv = HttpAdversary::new(&url, &cfg);
+        adv.forge_delegation(&[1], PartyId([2; 32]), None)
+    })
+    .await
+    .unwrap();
+    assert!(result.is_err());
+    assert_eq!(
+        calls.load(Ordering::SeqCst) as u64,
+        observe_retries(&narrow) + 1
+    );
+}
