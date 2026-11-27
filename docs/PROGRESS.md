@@ -79,7 +79,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-12 README and the pipelining note
 - [x] P4-13 Phase 4 end: push and manual checks
 - [x] R1-01 Derive adversary and CLI HTTP timeouts, poll waits and retry counts from Config; add a literal-duration constraint
-- [ ] R1-02 canon: tests that isolate the per-prefix max_len check and the list-count overrun guard
+- [x] R1-02 canon: tests that isolate the per-prefix max_len check and the list-count overrun guard
 
 ## Log
 
@@ -402,3 +402,9 @@ Tests: adversary_timings_follow_config (hw-adversary/tests/service.rs), http_adv
 Interpretation: hw_adversary::upstream::timings(&Config): feed wait = submit.max_sequencing_ms, feed timeout = 4x, retry pause = batch.interval_ms, http timeout = demo.max_scenario_secs. CLI: observe retries = max_scenario_secs*1000/interval_ms. No new Config keys.
 Signature changes: HttpParticipant::new(base, timeout), HttpUpstream::new(base, timeout), Tap::new(upstream, observed, timeout), HttpAdversary::new(base, &Config); hw-bench main.rs (outside listed files) updated for it; hw_cli::commands::http_timeout added.
 Verify all green incl. demo.sh all.
+
+### R1-02 — a218518
+
+Tests added in hw-types/tests/canon.rs: length_prefix_above_max_is_too_long_even_when_input_fits (Vec<u8> max_len 14 plus decode_batches frame), list_count_above_remaining_input_is_overrun (test-local ZeroWidth item). canon.rs unchanged, no defect found.
+Mutants: both checked by hand (saturating_mul(2) on max_len; deleted Overrun guard); each makes exactly its new test fail; source restored. kukulu_mutate not available to me.
+Verify all green.
