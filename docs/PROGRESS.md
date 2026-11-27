@@ -75,7 +75,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-08 hw-bench: report generator
 - [x] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
 - [x] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
-- [ ] P4-11 Full benchmark run and the committed report
+- [x] P4-11 Full benchmark run and the committed report
 - [ ] P4-12 README and the pipelining note
 - [ ] P4-13 Phase 4 end: push and manual checks
 
@@ -379,3 +379,7 @@ e2e.rs: BatchFeed trait {height, batches}, HttpFeed, Rig{participants: Vec<Box<d
 ### P4-10 — c13364c
 
 Measurement (bench.sh --quick, HW_BENCH_DURATION_SECS=10, 3 participants, 8-core host; headwater-p256 e2e tps / p99 ms / sweep re-anchors): before 418.3 / 80.9 / 0. batch.interval_ms 10: 190.1 / 47.6; 50 (default rerun): 414.9 / 94.6; 200: 477.1 / 201.8 (+14% tps, worse p99). batch.max_entries 500: 403.7 / 96.1; 2000: 418.0 / 96.0; 8000: 415.7 / 92.4. lane.pipeline_depth 1: 239.2 / 56.1; 8: 419.8 / 96.4; 32: 423.9 / 97.2. Re-anchors 0 in all ten runs. Default-value runs vary 414.9-419.8 tps (~1% noise). Decision: no default changes (rule: >10% tps without worse p99 and without more re-anchors; interval 200 fails on p99). bench.target_tps kept at 10000 (measured ~418 tps, ~24x below the target; SPEC wording not contradicted). SPEC table still agrees; S12.env (interval 1000) unchanged. Doc docs/tuning/batching.md holds all ten runs. Runs executed in one background script (tune.sh in scratch), each an independent bench.sh --quick call. verify green incl. demo.sh all and bench.sh --quick.
+
+### P4-11 — a8d0d38
+
+./scripts/bench.sh (full, defaults) ran in the background, exit 0; docs/bench/RESULTS.md committed exactly as generated (commit f1836cb, AMD Ryzen 5 3400G, 8 cores, no cgroup limits). Headline rows. Bytes per transaction (authorization / envelope): headwater-p256 209 / 351 (129-byte key+sig+commitment core), headwater-ed25519 208 / 350, direct-ecdsa 176 / 318, direct-mldsa44 2532 / 2674, direct-falcon512 778 / 920 (not wired into ledger). End-to-end tps (p50/p99 ms), 3 parties, 30 s: headwater-p256 305.5 (35.8/99.7), headwater-ed25519 181.4 (48.5/104.9), direct-ecdsa 69.2 (97.3/119.6), direct-mldsa44 61.3 (98.6/118.8). In-process apply/s: p256 2657.5, ed25519 10532.0, direct-ecdsa 2764.1, mldsa44 4923.0. Lane sweep p256 per-party tps 20.2/19.1/18.0/15.3/17.6 for 1/2/4/8/16 lanes, 0 re-anchors. Note for reviewer: e2e throughput falls across the run (quick runs gave ~418 tps for p256 as first mode) because the ledger accumulates contracts and each batch recomputes state_digest over all of them; the report is as measured. grep -c '^## ' gives 11 (nine '## Measurement' plus 'Machine and run' and 'What this report is'); not edited by hand. Manual check: NOT VERIFIED (human) for plausibility of the machine description.
