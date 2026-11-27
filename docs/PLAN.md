@@ -45,6 +45,7 @@ Derived from docs/SPEC.md v0.2 on 2026-11-27. SPEC.md wins over this file.
 - Streams → one wave, the fifteen guide pages of Phase 4 in three streams. Everything that touches a crate, `scripts/` or `deploy/` is serial: most of it triggers an exclusive compose run, and the simulation's parts depend on each other.
 - `CHANGELOG.md` → each phase-end task adds that phase's lines to the `## [0.2.0]` entry.
 - CI dispatch → P4-22 only, with default inputs, after `./scripts/fresh-clone.sh --bench` passed locally.
+- 2026-11-27: maxRounds set to 6 (was 3) by the operator through kukulu_flight_options.
 
 ## Conventions
 

@@ -1,39 +1,106 @@
 {
   "verify": [
-    { "cmd": "cargo check --workspace --all-targets --locked", "timeoutMs": 1200000 },
+    {
+      "cmd": "cargo check --workspace --all-targets --locked",
+      "timeoutMs": 1200000
+    },
     "cargo fmt --all -- --check",
-    { "cmd": "cargo clippy --workspace --all-targets --locked -- -D warnings", "timeoutMs": 1200000 },
+    {
+      "cmd": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+      "timeoutMs": 1200000
+    },
     "./scripts/check-headers.sh",
     "./scripts/check-deps.sh",
-    { "cmd": "cargo test --workspace --locked", "timeoutMs": 2400000 }
+    {
+      "cmd": "cargo test --workspace --locked",
+      "timeoutMs": 2400000
+    }
   ],
   "extraVerify": {
     "deploy/": [
-      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true },
-      { "cmd": "./scripts/smoke.sh", "timeoutMs": 1200000, "exclusive": true, "from": "P2-16" },
-      { "cmd": "./scripts/recovery.sh", "timeoutMs": 1800000, "exclusive": true, "from": "P2-17" }
+      {
+        "cmd": "./scripts/demo.sh all",
+        "timeoutMs": 1800000,
+        "exclusive": true
+      },
+      {
+        "cmd": "./scripts/smoke.sh",
+        "timeoutMs": 1200000,
+        "exclusive": true,
+        "from": "P2-16"
+      },
+      {
+        "cmd": "./scripts/recovery.sh",
+        "timeoutMs": 1800000,
+        "exclusive": true,
+        "from": "P2-17"
+      }
     ],
     "scripts/": [
-      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true }
+      {
+        "cmd": "./scripts/demo.sh all",
+        "timeoutMs": 1800000,
+        "exclusive": true
+      }
     ],
     "crates/hw-sequencer/": [
-      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true },
-      { "cmd": "./scripts/smoke.sh", "timeoutMs": 1200000, "exclusive": true, "from": "P2-16" },
-      { "cmd": "./scripts/recovery.sh", "timeoutMs": 1800000, "exclusive": true, "from": "P2-17" }
+      {
+        "cmd": "./scripts/demo.sh all",
+        "timeoutMs": 1800000,
+        "exclusive": true
+      },
+      {
+        "cmd": "./scripts/smoke.sh",
+        "timeoutMs": 1200000,
+        "exclusive": true,
+        "from": "P2-16"
+      },
+      {
+        "cmd": "./scripts/recovery.sh",
+        "timeoutMs": 1800000,
+        "exclusive": true,
+        "from": "P2-17"
+      }
     ],
     "crates/hw-participant/": [
-      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true },
-      { "cmd": "./scripts/smoke.sh", "timeoutMs": 1200000, "exclusive": true, "from": "P2-16" },
-      { "cmd": "./scripts/recovery.sh", "timeoutMs": 1800000, "exclusive": true, "from": "P2-17" }
+      {
+        "cmd": "./scripts/demo.sh all",
+        "timeoutMs": 1800000,
+        "exclusive": true
+      },
+      {
+        "cmd": "./scripts/smoke.sh",
+        "timeoutMs": 1200000,
+        "exclusive": true,
+        "from": "P2-16"
+      },
+      {
+        "cmd": "./scripts/recovery.sh",
+        "timeoutMs": 1800000,
+        "exclusive": true,
+        "from": "P2-17"
+      }
     ],
     "crates/hw-cli/": [
-      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true }
+      {
+        "cmd": "./scripts/demo.sh all",
+        "timeoutMs": 1800000,
+        "exclusive": true
+      }
     ],
     "crates/hw-adversary/": [
-      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true }
+      {
+        "cmd": "./scripts/demo.sh all",
+        "timeoutMs": 1800000,
+        "exclusive": true
+      }
     ],
     "crates/hw-bench/": [
-      { "cmd": "./scripts/bench.sh --quick", "timeoutMs": 1800000, "exclusive": true },
+      {
+        "cmd": "./scripts/bench.sh --quick",
+        "timeoutMs": 1800000,
+        "exclusive": true
+      },
       {
         "cmd": "cargo run --locked -q -p hw-bench --bin hw-bench -- check --results out/bench/quick/results.json --thresholds docs/bench/thresholds.toml",
         "timeoutMs": 1200000,
@@ -41,20 +108,30 @@
       }
     ],
     "crates/hw-sim/": [
-      { "cmd": "./scripts/soak.sh", "timeoutMs": 1800000, "from": "P2-13" }
+      {
+        "cmd": "./scripts/soak.sh",
+        "timeoutMs": 1800000,
+        "from": "P2-13"
+      }
     ]
   },
   "build": [
-    { "cmd": "docker compose -f deploy/compose.yaml build", "timeoutMs": 1800000 }
+    {
+      "cmd": "docker compose -f deploy/compose.yaml build",
+      "timeoutMs": 1800000
+    }
   ],
   "baseBranch": "main",
   "branchPrefix": "build/",
-  "maxRounds": 3,
+  "maxRounds": 6,
   "maxRoundsHard": 6,
   "parallel": {
     "maxStreams": 3,
     "setup": [
-      { "cmd": "cargo fetch --locked", "timeoutMs": 1200000 }
+      {
+        "cmd": "cargo fetch --locked",
+        "timeoutMs": 1200000
+      }
     ]
   },
   "flight": "headwater-0-2",
@@ -70,8 +147,15 @@
     {
       "id": "crypto-crates-only-in-hw-crypto",
       "description": "0.1 SPEC 3.1: only crates/hw-crypto/ may name a cryptographic dependency in code. hw-bench has its own rule below.",
-      "paths": ["crates/", "scripts/", "deploy/"],
-      "exclude": ["crates/hw-crypto/", "crates/hw-bench/"],
+      "paths": [
+        "crates/",
+        "scripts/",
+        "deploy/"
+      ],
+      "exclude": [
+        "crates/hw-crypto/",
+        "crates/hw-bench/"
+      ],
       "pattern": "\\b(ml_dsa|slh_dsa|ml_kem|p256|ed25519_dalek|x25519_dalek|fn_dsa|sha3|sha2|chacha20poly1305)::",
       "shouldMatch": [
         "use ml_dsa::MlDsa65;",
@@ -91,7 +175,9 @@
     {
       "id": "bench-names-only-fn-dsa",
       "description": "0.1 SPEC 3.1 exception: crates/hw-bench/ may name fn_dsa and no other cryptographic crate.",
-      "paths": ["crates/hw-bench/"],
+      "paths": [
+        "crates/hw-bench/"
+      ],
       "pattern": "\\b(ml_dsa|slh_dsa|ml_kem|p256|ed25519_dalek|x25519_dalek|sha3|sha2|chacha20poly1305)::",
       "shouldMatch": [
         "use ml_dsa::MlDsa44;",
@@ -107,7 +193,11 @@
     {
       "id": "ledger-purity",
       "description": "0.1 SPEC 3.2: no clock, randomness, environment, filesystem, network or async runtime in the pure crates. Applies to comments and tests too.",
-      "paths": ["crates/hw-types/", "crates/hw-ledger/", "crates/hw-contracts/"],
+      "paths": [
+        "crates/hw-types/",
+        "crates/hw-ledger/",
+        "crates/hw-contracts/"
+      ],
       "pattern": "SystemTime|Instant::|std::time::|rand::|thread_rng|OsRng|getrandom|std::env|std::fs|std::net|tokio",
       "shouldMatch": [
         "use std::time::SystemTime;",
@@ -131,7 +221,11 @@
     {
       "id": "no-hash-collections",
       "description": "0.1 SPEC 3.3: deterministic iteration in the pure crates; BTreeMap and BTreeSet only.",
-      "paths": ["crates/hw-types/", "crates/hw-ledger/", "crates/hw-contracts/"],
+      "paths": [
+        "crates/hw-types/",
+        "crates/hw-ledger/",
+        "crates/hw-contracts/"
+      ],
       "pattern": "\\bHash(Map|Set)\\b",
       "shouldMatch": [
         "use std::collections::HashMap;",
@@ -147,7 +241,9 @@
     {
       "id": "no-unsafe",
       "description": "0.1 SPEC 3.4: the word unsafe appears nowhere under crates/ (the forbid attribute spells unsafe_code, which does not match).",
-      "paths": ["crates/"],
+      "paths": [
+        "crates/"
+      ],
       "pattern": "\\bunsafe\\b",
       "shouldMatch": [
         "unsafe { std::ptr::read(p) }",
@@ -163,7 +259,11 @@
     {
       "id": "one-encoder",
       "description": "0.1 SPEC 3.5: hashed or signed bytes come from hw_types::canon only.",
-      "paths": ["crates/hw-ledger/", "crates/hw-contracts/", "crates/hw-crypto/"],
+      "paths": [
+        "crates/hw-ledger/",
+        "crates/hw-contracts/",
+        "crates/hw-crypto/"
+      ],
       "pattern": "serde_json::|bincode::|postcard::",
       "shouldMatch": [
         "let v: serde_json::Value = serde_json::from_str(s)?;",
@@ -179,8 +279,12 @@
     {
       "id": "honest-transcript",
       "description": "0.1 SPEC 3.12: verdict words and rejection codes are printed only by crates/hw-cli/src/demo/transcript.rs from typed values.",
-      "paths": ["crates/hw-cli/src/demo/"],
-      "exclude": ["crates/hw-cli/src/demo/transcript.rs"],
+      "paths": [
+        "crates/hw-cli/src/demo/"
+      ],
+      "exclude": [
+        "crates/hw-cli/src/demo/transcript.rs"
+      ],
       "pattern": "\"[^\"]*(PASS|FAIL|Accepted|E_[A-Z_]+)",
       "shouldMatch": [
         "t.line(\"PASS expired delegation rejected\");",
@@ -200,7 +304,9 @@
     {
       "id": "no-ignored-tests",
       "description": "0.1 SPEC 3.13: a test that cannot run is deleted or fixed, never ignored.",
-      "paths": ["crates/"],
+      "paths": [
+        "crates/"
+      ],
       "pattern": "#\\[ignore",
       "shouldMatch": [
         "#[ignore]",
@@ -216,7 +322,9 @@
     {
       "id": "no-hardcoded-tunables",
       "description": "0.1 SPEC 3.6 (partial, mechanical half): a section 5 tunable is never bound to a numeric literal outside config.rs, test directories, tuning examples and benchmark sweep definitions. The reviewer still reads for the shapes a line pattern cannot see.",
-      "paths": ["crates/"],
+      "paths": [
+        "crates/"
+      ],
       "exclude": [
         "crates/hw-types/src/config.rs",
         "crates/hw-types/tests/",
@@ -259,7 +367,9 @@
     {
       "id": "no-literal-durations",
       "description": "0.1 SPEC 3.6 (mechanical half, added in 0.1 review round 1): no Duration is built from a numeric literal outside config.rs, test directories, tuning examples and benchmark sweep definitions; timeouts, waits and pauses come from Config.",
-      "paths": ["crates/"],
+      "paths": [
+        "crates/"
+      ],
       "exclude": [
         "crates/hw-types/src/config.rs",
         "crates/hw-types/tests/",
@@ -291,8 +401,12 @@
     {
       "id": "sequencer-clock-only-in-clock-rs",
       "description": "0.1 SPEC 4: the sequencer reads a clock for record time only through the Clock trait in crates/hw-sequencer/src/clock.rs.",
-      "paths": ["crates/hw-sequencer/"],
-      "exclude": ["crates/hw-sequencer/src/clock.rs"],
+      "paths": [
+        "crates/hw-sequencer/"
+      ],
+      "exclude": [
+        "crates/hw-sequencer/src/clock.rs"
+      ],
       "pattern": "SystemTime|Instant::now|UNIX_EPOCH",
       "shouldMatch": [
         "let now = SystemTime::now();",
@@ -309,7 +423,9 @@
     {
       "id": "adversary-no-keystore",
       "description": "0.1 SPEC 4: hw-adversary obtains private keys only through the escrow file, never by importing or reading a keystore.",
-      "paths": ["crates/hw-adversary/"],
+      "paths": [
+        "crates/hw-adversary/"
+      ],
       "pattern": "hw_participant|hw-participant|keystore",
       "flags": "i",
       "shouldMatch": [
@@ -327,8 +443,13 @@
     {
       "id": "debug-queue-only-in-s12",
       "description": "0.1 SPEC 6.3: HW_DEBUG_QUEUE is switched on by scenario S12's environment file and by nothing else.",
-      "paths": ["deploy/", "scripts/"],
-      "exclude": ["deploy/scenarios/S12.env"],
+      "paths": [
+        "deploy/",
+        "scripts/"
+      ],
+      "exclude": [
+        "deploy/scenarios/S12.env"
+      ],
       "pattern": "HW_DEBUG_QUEUE\\s*[:=]\\s*[\"']?1",
       "shouldMatch": [
         "HW_DEBUG_QUEUE=1",
@@ -357,7 +478,9 @@
         "crates/hw-bench/tests/",
         "crates/hw-sim/tests/"
       ],
-      "exclude": ["crates/hw-crypto/tests/vectors/"],
+      "exclude": [
+        "crates/hw-crypto/tests/vectors/"
+      ],
       "pattern": "https?://(?![\"'`)\\s]|\\{|127\\.0\\.0\\.1|localhost|\\[::1\\]|participant-[abc]\\b|sequencer\\b|adversary\\b|example\\.invalid)",
       "shouldMatch": [
         "let body = agent.get(\"https://raw.githubusercontent.com/usnistgov/ACVP-Server/x.json\").call();",
@@ -376,7 +499,9 @@
     {
       "id": "sim-reproducible",
       "description": "SPEC 3.18: hw-sim takes its randomness from one u64 seed and reads no clock.",
-      "paths": ["crates/hw-sim/src/"],
+      "paths": [
+        "crates/hw-sim/src/"
+      ],
       "pattern": "SystemTime|Instant::|thread_rng|OsRng|getrandom|os_random|SystemClock",
       "shouldMatch": [
         "let now = std::time::SystemTime::now();",
@@ -397,7 +522,10 @@
     {
       "id": "sim-model-independent-of-ledger",
       "description": "SPEC 6.3: the model behind I3 and the expected-outcome oracle behind I7 are written from the protocol and call neither hw-ledger nor the contract interpreter.",
-      "paths": ["crates/hw-sim/src/model.rs", "crates/hw-sim/src/oracle.rs"],
+      "paths": [
+        "crates/hw-sim/src/model.rs",
+        "crates/hw-sim/src/oracle.rs"
+      ],
       "pattern": "hw_ledger|hw_contracts::interpreter",
       "shouldMatch": [
         "use hw_ledger::apply;",
@@ -414,7 +542,9 @@
     {
       "id": "applier-hook-only-in-sim",
       "description": "The Applier hook exists so hw-sim can run a sabotaged ledger (SPEC 6.3). Outside the three files that define it, their tests and hw-sim, nothing names it: every binary runs the canonical apply.",
-      "paths": ["crates/"],
+      "paths": [
+        "crates/"
+      ],
       "exclude": [
         "crates/hw-ledger/src/batch.rs",
         "crates/hw-ledger/src/lib.rs",
@@ -442,7 +572,9 @@
     {
       "id": "no-digits-in-narration",
       "description": "SPEC 3.17: no digit appears in the narration text of the storyboard; numbers are {placeholder} references with digit-free names.",
-      "paths": ["docs/video/storyboard.toml"],
+      "paths": [
+        "docs/video/storyboard.toml"
+      ],
       "pattern": "^\\s*narration\\s*=.*[0-9]",
       "shouldMatch": [
         "narration = \"A lattice signature is about 7 times larger.\"",
@@ -459,7 +591,9 @@
     {
       "id": "narration-on-one-line",
       "description": "SPEC 3.17 (so the digit rule can see all of it): each scene's narration is one single-line TOML string, never a multi-line string or an array.",
-      "paths": ["docs/video/storyboard.toml"],
+      "paths": [
+        "docs/video/storyboard.toml"
+      ],
       "pattern": "^\\s*narration\\s*=\\s*(\"\"\"|'''|\\[|$)",
       "shouldMatch": [
         "narration = \"\"\"",
@@ -476,7 +610,9 @@
     {
       "id": "workflow-no-automatic-trigger",
       "description": "SPEC 2 and 7: the workflow runs on workflow_dispatch and nothing else.",
-      "paths": [".github/workflows/"],
+      "paths": [
+        ".github/workflows/"
+      ],
       "pattern": "^\\s*(push|pull_request|pull_request_target|schedule|workflow_run|workflow_call|merge_group|release|issue_comment)\\s*:|^\\s*[\"']?on[\"']?\\s*:\\s*\\S",
       "shouldMatch": [
         "  push:",
@@ -497,8 +633,13 @@
     {
       "id": "goldens-written-only-by-bless",
       "description": "SPEC 3.16 (mechanical half): no code or script other than scripts/bless-transcripts.sh writes, copies or moves a file into docs/transcripts. Reading and comparing are allowed. A path held in a variable is invisible to this pattern; the reviewer reads for that.",
-      "paths": ["crates/", "scripts/"],
-      "exclude": ["scripts/bless-transcripts.sh"],
+      "paths": [
+        "crates/",
+        "scripts/"
+      ],
+      "exclude": [
+        "scripts/bless-transcripts.sh"
+      ],
       "pattern": "(fs::write|File::create|fs::copy|fs::rename|create_dir_all|OpenOptions)[^;]*docs/transcripts|>>?\\s*[\"']?[^\\s|&;<>]*docs/transcripts|\\b(cp|mv|tee|install|rm)\\b[^|;]*docs/transcripts",
       "shouldMatch": [
         "std::fs::write(root.join(\"docs/transcripts/S1.txt\"), text).unwrap();",
@@ -519,7 +660,13 @@
     {
       "id": "working-name-not-in-new-headings",
       "description": "SPEC 6.11: the working name appears in no heading (and so in no heading anchor) of the documents this flight adds. File names, claim ids, config keys and tour.json keys are checked by tests and by the reviewer.",
-      "paths": ["docs/guide/", "docs/CLAIMS.md", "docs/api.md", "docs/video/", "docs/testing/"],
+      "paths": [
+        "docs/guide/",
+        "docs/CLAIMS.md",
+        "docs/api.md",
+        "docs/video/",
+        "docs/testing/"
+      ],
       "pattern": "^#{1,6}\\s.*headwater",
       "flags": "i",
       "shouldMatch": [
