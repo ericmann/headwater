@@ -7,6 +7,7 @@
 pub mod boot;
 pub mod clock;
 pub mod core;
+pub mod http;
 pub mod log;
 
 pub use clock::{Clock, SystemClock, TestClock};

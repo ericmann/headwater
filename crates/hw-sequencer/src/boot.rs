@@ -21,6 +21,8 @@ use std::sync::Arc;
 const DEFAULT_CONFIG_PATH: &str = "/etc/headwater/config.toml";
 const DEFAULT_DATA_DIR: &str = "/data";
 const DEFAULT_GOVERNANCE_DIR: &str = "/governance";
+/// Where the sequencer listens unless `HW_LISTEN` says otherwise.
+pub const DEFAULT_LISTEN: &str = "0.0.0.0:7000";
 
 fn lookup<'a>(vars: &'a [(String, String)], name: &str) -> Option<&'a str> {
     vars.iter()
@@ -57,6 +59,14 @@ pub fn load_config_from(vars: &[(String, String)]) -> Result<Config, String> {
 pub fn data_dir() -> PathBuf {
     let vars: Vec<(String, String)> = std::env::vars().collect();
     PathBuf::from(lookup(&vars, "HW_DATA_DIR").unwrap_or(DEFAULT_DATA_DIR))
+}
+
+/// The listen address: `HW_LISTEN`, default [`DEFAULT_LISTEN`].
+pub fn listen_addr() -> String {
+    let vars: Vec<(String, String)> = std::env::vars().collect();
+    lookup(&vars, "HW_LISTEN")
+        .unwrap_or(DEFAULT_LISTEN)
+        .to_string()
 }
 
 /// The governance key directory: `HW_GOVERNANCE_DIR`, default `/governance`.
