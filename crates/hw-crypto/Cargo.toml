@@ -6,3 +6,7 @@ license.workspace = true
 
 [dependencies]
 hw-types = { path = "../hw-types" }
+
+[dev-dependencies]
+tempfile = "3"
+toml = "0.8"
