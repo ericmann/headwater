@@ -32,7 +32,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-08 Submission pipeline: window checks and the stub interpreter
 - [x] P1-09 Batches: build, attest, verify and replay
 - [x] P1-10 Property tests: apply never panics, replicas agree
-- [ ] P1-11 Scenarios S1 to S3 as in-process ledger tests
+- [x] P1-11 Scenarios S1 to S3 as in-process ledger tests
 - [ ] P1-12 Scenarios S4 and S5 as in-process ledger tests
 - [ ] P1-13 Phase 1 end: push and manual checks
 - [ ] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
@@ -201,3 +201,7 @@ batch.rs: build_batch (panics on empty), verify_and_replay, Divergence {BadAttes
 ### P1-10 — 800b6a0
 
 tests/properties.rs (7 tests, 96 cases each). Fixture via OnceLock, built twice for replica test. Mutation = one-byte flip of a valid envelope encoding. Defect fixed in src/batch.rs: prev.height + 1 could overflow (panic) in verify_and_replay/build_batch; now saturating_add. proptest was already a dev-dependency; Cargo.toml/lock unchanged. Rejected-envelope invariant asserts parties, contracts, domain, quantum_day, lane count, lane delegation unchanged.
+
+### P1-11 — 78684db
+
+tests/scenarios/{main,harness,transcript,s1,s2,s3}.rs. harness: Harness{ordering, replicas[3], now, batches}, submit/seal/run_one/advance/digests, CountingRoot (RootScheme wrapper), START, iou_args. s1::setup(h,&tx)->World (reused by S2/S3; also lane_params helper). Transcripts read: each ends PASS; authorization 209 bytes canonical, 129 revealed. Interpretation: lane alg p256, B registered via ml-dsa-65 (uncounted), slh-dsa root => scenarios take ~37s in debug (3 SLH keys/sign pairs). Later scenario tasks can extend this binary.
