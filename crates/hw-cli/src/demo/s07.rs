@@ -18,8 +18,8 @@ pub const ID: &str = "S7";
 pub const TITLE: &str = "lanes, pipelining and an abandoned submission";
 /// The drop hook: the first lane to sign index 121 (see the file).
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S7.env");
-/// The numbered assertions of this scenario; none are registered yet.
-pub const ASSERTIONS: &[&str] = &[];
+/// One assertion per `Expect:` line of scenarios.md S7, in order.
+pub const ASSERTIONS: &[&str] = &["S7-E1", "S7-E2", "S7-E3", "S7-E4", "S7-E5"];
 
 /// scenarios.md S7: A submits 400 creates.
 const CREATES: usize = 400;
@@ -74,8 +74,11 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     env.settle();
-    t.measured("lanes", lane_ids.len());
-    t.measured("pipeline_depth", env.config().lane.pipeline_depth);
+    t.measured_count("lanes", lane_ids.len() as u64);
+    t.measured_count(
+        "pipeline_depth",
+        u64::from(env.config().lane.pipeline_depth),
+    );
 
     // Step 1: 400 creates, as fast as the participant allows.
     let mut creates = Vec::new();
@@ -91,16 +94,17 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .iter()
         .filter(|s| outcome_of(env, **s) == Some(Outcome::Accepted))
         .count();
-    t.measured("creates_accepted", format!("{accepted} of {CREATES}"));
-    t.expect(accepted == CREATES, "all creates are accepted");
+    t.measured_text("creates_accepted", &format!("{accepted} of {CREATES}"));
+    t.assert_that("S7-E1", accepted == CREATES, "all creates are accepted");
     let listing = env
         .participant(Who::A)
         .lanes(a)
         .map_err(|e| e.to_string())?;
     for l in &listing.lanes {
-        t.measured("lane_uses", l.uses);
+        t.measured_count("lane_uses", l.uses);
     }
-    t.expect(
+    t.assert_that(
+        "S7-E1",
         listing.lanes.len() == lane_ids.len() && listing.lanes.iter().all(|l| l.uses > 0),
         "every lane was used",
     );
@@ -113,7 +117,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
             }
         }
     }
-    t.expect(
+    t.assert_that(
+        "S7-E1",
         !duplicate,
         "no lane has two accepted submissions with the same index",
     );
@@ -151,7 +156,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     for _ in 0..FINAL_SETTLES {
         env.settle();
     }
-    t.measured("transfers_sent", transfers.len());
+    t.measured_count("transfers_sent", transfers.len() as u64);
 
     let held = env.participant(Who::A).held().map_err(|e| e.to_string())?;
     t.expect(held.len() == 1, "the hook held back exactly one submission");
@@ -165,7 +170,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
             ),
             _ => return Err("the held envelope is not a submission".into()),
         };
-    t.measured("held_index", held_index);
+    t.measured_count("held_index", held_index);
 
     // Later submissions on that lane are mismatches.
     let later: Vec<_> = entries(env)
@@ -178,7 +183,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
             _ => false,
         })
         .collect();
-    t.measured("later_submissions_on_the_lane", later.len());
+    t.measured_count("later_submissions_on_the_lane", later.len() as u64);
     t.expect(
         !later.is_empty(),
         "submissions followed the dropped one on its lane",
@@ -187,7 +192,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         t.event(l.entry.record_time, "Iou.Transfer after the dropped index");
         t.outcome(l.entry.record_time, &l.outcome(), l.height);
     }
-    t.expect(
+    t.assert_that(
+        "S7-E2",
         later
             .iter()
             .all(|l| l.outcome() == Outcome::Rejected(Reject::CommitmentMismatch)),
@@ -214,13 +220,14 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         &superseding.outcome(),
         superseding.height,
     );
-    t.expect_outcome(
+    t.assert_outcome(
+        "S7-E3",
         &superseding.outcome(),
         &Outcome::Accepted,
         "the superseding delegation",
     );
     let gap = superseding.entry.record_time.saturating_sub(first_mismatch);
-    t.measured("first_mismatch_to_supersession_micros", gap);
+    t.measured_duration("first_mismatch_to_supersession_micros", gap, "");
     t.expect(
         superseding.entry.record_time > first_mismatch,
         "the superseding delegation follows the first mismatch",
@@ -234,7 +241,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .find(|l| l.id == bad_lane)
         .map(|l| l.status.clone())
         .unwrap_or_default();
-    t.expect(status == "revoked", "the failed lane is revoked");
+    t.assert_that("S7-E3", status == "revoked", "the failed lane is revoked");
 
     // A late delivery of the dropped submission.
     env.submit_raw(&held_bytes)?;
@@ -245,7 +252,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         "Iou.Transfer late delivery of the dropped submission",
     );
     t.outcome(late.entry.record_time, &late.outcome(), late.height);
-    t.expect_outcome(
+    t.assert_outcome(
+        "S7-E4",
         &late.outcome(),
         &Outcome::Rejected(Reject::Revoked),
         "the late delivery",
@@ -258,7 +266,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .filter(|s| outcome_of(env, *s) == Some(Outcome::Rejected(Reject::CommitmentMismatch)))
         .collect();
     failed.push(held_sid);
-    t.measured("failed_commands", failed.len());
+    t.measured_count("failed_commands", failed.len() as u64);
     let mut resigned = 0usize;
     let mut resigned_ok = 0usize;
     for sid in &failed {
@@ -275,12 +283,14 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
             resigned_ok += usize::from(outcome_of(env, new) == Some(Outcome::Accepted));
         }
     }
-    t.measured("resigned", format!("{resigned} of {}", failed.len()));
-    t.expect(
+    t.measured_text("resigned", &format!("{resigned} of {}", failed.len()));
+    t.assert_that(
+        "S7-E5",
         resigned == failed.len(),
         "every failed command was re-signed",
     );
-    t.expect(
+    t.assert_that(
+        "S7-E5",
         resigned_ok == failed.len(),
         "every re-signed command was accepted",
     );
@@ -290,8 +300,12 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .contracts(Some("Iou"), None)
         .map_err(|e| e.to_string())?
         .len();
-    t.measured("active_contracts", active);
-    t.expect(active == CREATES, "the final active contract count is 400");
+    t.measured_count("active_contracts", active as u64);
+    t.assert_that(
+        "S7-E5",
+        active == CREATES,
+        "the final active contract count is 400",
+    );
     Ok(())
 }
 

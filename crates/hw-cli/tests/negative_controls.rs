@@ -303,3 +303,80 @@ fn negative_s6_e3() {
     }));
     assert_control("S6", "S6-E3", rules);
 }
+
+#[test]
+fn negative_s7_e1() {
+    // The participant's first reported submission outcome, a create, is a rejection.
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    rules.submission.push(Box::new(move |_, view| {
+        calls += 1;
+        if calls == 1
+            && let hw_cli::client::SubmissionView::Done { outcome, .. } = view
+        {
+            *outcome = Outcome::Rejected(Reject::Malformed);
+        }
+    }));
+    assert_control("S7", "S7-E1", rules);
+}
+
+#[test]
+fn negative_s7_e2() {
+    // One submission that was a commitment mismatch is reported accepted.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let mut done = false;
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if !done
+                    && matches!(e.envelope, Envelope::Submission(_))
+                    && e.outcome == code(Reject::CommitmentMismatch)
+                {
+                    e.outcome = Outcome::Accepted.to_u8();
+                    done = true;
+                }
+            }
+        }
+    }));
+    assert_control("S7", "S7-E2", rules);
+}
+
+#[test]
+fn negative_s7_e3() {
+    // The delegation that supersedes the failed lane is reported rejected.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if let Envelope::Delegation(d) = &e.envelope
+                    && d.supersedes.is_some()
+                {
+                    e.outcome = code(Reject::Malformed);
+                }
+            }
+        }
+    }));
+    assert_control("S7", "S7-E3", rules);
+}
+
+#[test]
+fn negative_s7_e4() {
+    // The late delivery of the dropped submission is reported accepted.
+    assert_control("S7", "S7-E4", accept_all_with(Reject::Revoked));
+}
+
+#[test]
+fn negative_s7_e5() {
+    // A's second contract listing, the final count, is one contract short.
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    rules.contracts.push(Box::new(move |who, list| {
+        if who == Who::A {
+            calls += 1;
+            if calls == 2 {
+                list.pop();
+            }
+        }
+    }));
+    assert_control("S7", "S7-E5", rules);
+}
