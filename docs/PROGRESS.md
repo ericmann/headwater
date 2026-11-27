@@ -58,7 +58,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-03 The Proposal template {stream: treasury}
 - [x] P3-04 The Treasury template {stream: treasury}
 - [x] P3-05 Register Treasury and Proposal; ledger scenario S10
-- [ ] P3-06 Participant Static lanes and the automatic switch
+- [x] P3-06 Participant Static lanes and the automatic switch
 - [ ] P3-07 Governance keys and quantum-day scheduling in the CLI
 - [ ] P3-08 Treasury commands and multi-party submissions in the CLI
 - [ ] P3-09 Demo scenarios S8 and S9
@@ -309,3 +309,7 @@ Rule 11 in submission.rs quantum_day_check (any classical-alg lane incl. Static;
 Registry builtin now Iou, Proposal, Treasury. Tests: contracts/tests/registry.rs; scenarios s10.rs (full S10 incl. Static lanes after quantum day, Cargo.lock banned-crate check).
 Interpretation: Cargo.lock read via include_str! (ledger-purity bans std::fs). Edited submission_window.rs test rule_6_1_12 to use unknown template "Nonesuch" because "Treasury" is now registered (outside listed Files, necessary).
 Lane uses for T measured = 1 after create.
+
+### P3-06 — 6f0234a
+
+create_lanes supports LaneKind::Static (alg config.algs.static_lane, seed in keystore, pk = derive_lane_key(seed,0)); sign_on uses StaticSigner, no escrow. cutover_effective() = state.quantum_day <= latest_record_time. pick_lane: Static only after cutover, Chain preferred before. process_outcomes: E_QUANTUM_DAY on resignable -> resign_queue; ensure_static_lanes for registered parties; no chain reanchor after cutover. Named lane still sent. Only lanes.rs changed in src (node.rs/keystore.rs untouched). Tests: tests/static_lanes.rs (8). Gotcha: a node only sees the cutover when a batch with record time >= day is applied; tests sequence a trigger registration.
