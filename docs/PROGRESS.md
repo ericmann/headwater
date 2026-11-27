@@ -45,7 +45,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-08 Participant lanes, pipelining and command submission
 - [x] P2-09 Holder rule, re-anchoring and the drop hook
 - [x] P2-10 Participant HTTP API and binary
-- [ ] P2-11 Tuning: lane count, lane lifetime and sequencing window
+- [x] P2-11 Tuning: lane count, lane lifetime and sequencing window
 - [ ] P2-12 The hw CLI: client, operator commands, evidence
 - [ ] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
 - [ ] P2-14 Demo scenarios S3 to S6
@@ -253,3 +253,7 @@ debug.rs: DebugHooks{drop: Option<(LaneSelector{Any,Lane(id)}, u64)>}, parse(Opt
 ### P2-10 — f12fd89
 
 api.rs: ApiState{node: Arc<Mutex<Participant>>, debug_held}, router(ApiState) with every SPEC 6.4 route per plan JSON shapes; lane status "pending" until sequenced; blocking participant calls via spawn_blocking; errors: 400 {error}, 429 {error:"busy"}, 404 unknown party/lane. http_link.rs: HttpLink::new(base, timeout) (ureq 3.5.2 default-features=false, no TLS), url_from_env (HW_SEQUENCER_URL default http://sequencer:7000), sealed -> application/x-hw-sealed. main.rs: retry Participant::new until sequencer answers, poller thread long-polls on its own link (wait = submit.max_sequencing_ms) then Participant::apply_batches + pump_resubmissions, API on HW_LISTEN default 0.0.0.0:7100 (const in main.rs), HW_DEBUG_DROP parsed and debug_held = var set. Also edited node.rs (apply_batches, sync delegates to it) and lanes.rs (LaneInfo.alg). Verified live: sequencer + participant binaries, POST /v1/parties, health; both exit promptly on SIGTERM. serde_json 1.0.154 added. Tests: tests/api.rs (11).
+
+### P2-11 — bc692f6
+
+Tuning run complete (examples/tune_lanes.rs, release, ~2 min). NO default changed; SPEC 5 table still agrees with config.rs. Measurement before->after (fix noted below): lanes_per_party 1/2/4/8 accepted/s = 471/537/576/589 -> 487/543/582/607 (8 is +4.3% over 4: keep 4). max_uses 100: 48 re-anchors, root share 0.8% (ml-dsa) / 42.9% (slh), accepted 4808 -> 5000; 1000: 4 re-anchors, 0.1% / 6.9%; 10000: 0 (default, best). ttl_secs 3600: 4 re-anchors/h/party, slh root signing 0.68 s/h, delegation 8004 B (ml-dsa 3457 B); 86400 would be cheaper but lengthens key-chain exposure 24x (kept 3600 on that judgement, flagged for reviewer). max_sequencing_ms: 500 loses 32 of 2000 under a 1 s ordering pause, 2000 and 8000 lose none (kept 2000). DEFECT FOUND AND FIXED: pick_lane let in-flight commands exceed a lane's remaining max_uses -> E_MAX_USES rejections (192 of 5000 lost); pick_lane now requires uses+in_flight < max_uses (lanes.rs, new test lane_is_not_loaded_past_max_uses). Observation: E_MAX_SEQUENCING_TIME rejections are not re-signed by the holder rule. Tables: docs/tuning/lanes.md.
