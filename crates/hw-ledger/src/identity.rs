@@ -3,6 +3,7 @@
 //! Party registration, delegation and revocation.
 
 use crate::hashes::{delegation_id, party_id, party_reg_hash, revocation_hash};
+use crate::quantum_day::effective_at;
 use crate::state::{Lane, PartyRecord, State};
 use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_types::alg::AlgId;
@@ -47,7 +48,7 @@ pub fn apply_registration(
     Outcome::Accepted
 }
 
-pub fn apply_delegation(state: &mut State, _record_time: u64, d: &Delegation) -> Outcome {
+pub fn apply_delegation(state: &mut State, record_time: u64, d: &Delegation) -> Outcome {
     let Some(party) = state.parties.get(&d.party) else {
         return Outcome::Rejected(Reject::UnknownParty);
     };
@@ -63,6 +64,9 @@ pub fn apply_delegation(state: &mut State, _record_time: u64, d: &Delegation) ->
         .is_some_and(|s| s.verify(&party.root_pk, &id.0, &d.root_sig));
     if !root_ok {
         return Outcome::Rejected(Reject::BadRootSignature);
+    }
+    if matches!(d.kind, DelegationKind::Chain { .. }) && effective_at(state, record_time) {
+        return Outcome::Rejected(Reject::QuantumDay);
     }
     if state.lanes.contains_key(&id) {
         return Outcome::Rejected(Reject::Duplicate);
