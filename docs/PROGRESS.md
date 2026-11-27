@@ -17,7 +17,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-04 scripts/check-vectors.sh
 - [x] P1-05 Structured transcript events, assertion ids and the JSON sink
 - [x] P1-06 Transcript normaliser and typed measured values
-- [ ] P1-07 Negative-control harness; S1 assertions and controls
+- [x] P1-07 Negative-control harness; S1 assertions and controls
 - [ ] P1-08 S2, S3 and S4 assertions and controls
 - [ ] P1-09 S5 and S6 assertions and controls
 - [ ] P1-10 S7 assertions and controls
@@ -139,3 +139,7 @@ Transcript holds Vec<Event> (EventKind event/outcome/measured/note/check/asserti
 ### P1-06 — e65a817
 
 demo/normalize.rs reads typed events: record times -> <tN> by first appearance (shared by event/outcome t= and measured_time), batch -> <batch>, durations -> <dur>, ids -> <kind-N> per kind (IdKind: lane, party, contract, submission, digest, key, nonce), env-dependent events dropped. Transcript gained measured_count/text/time/duration/id, env_dependent(closure), normalized(); write_to also writes <id>.norm.txt. Event gained text/value_kind/id_kind/unit/env_dependent (JSON emits env_dependent only when true). Runner's elapsed_secs is measured_duration(name, value, ""). Scenario files not yet converted (P1-07..13); plain measured() remains for stable values. 9 tests in tests/normalize.rs.
+
+### P1-07 — 01c4ef0
+
+tests/common/mod.rs: Tamper (DemoEnv decorator over Rc<RefCell<Box<dyn DemoEnv>>>, three participant proxies + adversary proxy) with Rules (typed hook vecs: batches, health, lanes, contracts, evidence, submission, quantum_day, adversary_bytes/evidence/front_run/observed) and run_tampered(id, rules) -> Tampered{passed, lines, failed}. S1 ASSERTIONS = S1-E1..E4; setup() kept unnumbered for S2+ (setup_checked takes the id). Digests via measured_id(Digest), sizes measured_count/text. negative_controls.rs: assert_control helper (scenario fails, verdict starts `[S1] FAIL <id>`, failed set == {id}); 4 controls + untampered test. Lesson: clippy type_complexity fires on Vec<Box<dyn FnMut..>> fields - use type aliases; dead_code fires on unused pub items in tests/common, so only add what a test uses. Run clippy before kukulu_verify (its output is huge).
