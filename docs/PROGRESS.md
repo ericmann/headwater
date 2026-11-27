@@ -54,7 +54,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-17 scripts/demo.sh and its exit-contract tests
 - [x] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
 - [x] P3-01 QuantumDay records in the ledger {stream: quantum-day}
-- [~] P3-02 Rule 11, the Chain-delegation ban and ledger scenarios S8 and S9 {stream: quantum-day}
+- [x] P3-02 Rule 11, the Chain-delegation ban and ledger scenarios S8 and S9 {stream: quantum-day}
 - [x] P3-03 The Proposal template {stream: treasury}
 - [x] P3-04 The Treasury template {stream: treasury}
 - [ ] P3-05 Register Treasury and Proposal; ledger scenario S10
@@ -299,3 +299,7 @@ Added quantum_day.rs (apply_quantum_day, effective_at), build::{approve_quantum_
 
 treasury.rs: TreasuryArgs, ProposeArgs (Encode/Decode, to_bytes()), pub static TREASURY (Template "Treasury"). Not in builtin registry (P3-05). Tests: tests/treasury.rs (8).
 Interpretation: empty members list is E_BAD_ARGS (threshold range 1..=0 is empty). Non-member Propose gives empty controllers -> E_AUTHORIZATION.
+
+### P3-02 — 63cd929
+
+Rule 11 in submission.rs quantum_day_check (any classical-alg lane incl. Static; link stays consumed); Chain delegation ban in identity.rs after root sig, before duplicate. Tests: quantum_day_rules.rs (8), scenarios s8/s9 (s8 helpers pub for s9). Interpretation: scenario governance (3 members, threshold 2) installed by mutating governance/threshold on ordering and replicas in s8::install_governance, since harness.rs is outside Files touched. Static lane alg ml-dsa-44.
