@@ -380,3 +380,137 @@ fn negative_s7_e5() {
     }));
     assert_control("S7", "S7-E5", rules);
 }
+
+fn is_exercise(e: &hw_types::batch::Entry) -> bool {
+    matches!(
+        &e.envelope,
+        Envelope::Submission(s) if matches!(s.command, hw_types::records::Command::Exercise { .. })
+    )
+}
+
+/// A rule that reports the `n`-th (0-based) call of `schedule_quantum_day` with `to`.
+fn quantum_day_call(n: usize, to: Outcome) -> Rules {
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    rules.quantum_day.push(Box::new(move |outcome| {
+        if calls == n {
+            *outcome = to;
+        }
+        calls += 1;
+    }));
+    rules
+}
+
+#[test]
+fn negative_s8_e1() {
+    assert_control("S8", "S8-E1", quantum_day_call(0, Outcome::Accepted));
+}
+
+#[test]
+fn negative_s8_e2() {
+    // The chain transfer before the effective time, the first accepted exercise, is
+    // reported rejected.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let mut done = false;
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if !done && is_exercise(e) && e.outcome == 0 {
+                    e.outcome = code(Reject::Malformed);
+                    done = true;
+                }
+            }
+        }
+    }));
+    assert_control("S8", "S8-E2", rules);
+}
+
+#[test]
+fn negative_s8_e3() {
+    // B's submission after the effective time is reported accepted.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if matches!(e.envelope, Envelope::Submission(_))
+                    && e.outcome == code(Reject::QuantumDay)
+                {
+                    e.outcome = Outcome::Accepted.to_u8();
+                }
+            }
+        }
+    }));
+    assert_control("S8", "S8-E3", rules);
+}
+
+#[test]
+fn negative_s8_e4() {
+    // One bit of the state digest in every batch that holds a quantum-day rejection.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            if b.entries
+                .iter()
+                .any(|e| e.outcome == code(Reject::QuantumDay))
+            {
+                b.header.state_digest[0] ^= 1;
+            }
+        }
+    }));
+    assert_control("S8", "S8-E4", rules);
+}
+
+#[test]
+fn negative_s8_e5() {
+    // The post-cutover transfer is reported rejected.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        // The second accepted exercise: the first is the chain transfer.
+        let second = batches
+            .iter_mut()
+            .flat_map(|b| b.entries.iter_mut())
+            .filter(|e| is_exercise(e) && e.outcome == 0)
+            .nth(1);
+        if let Some(e) = second {
+            e.outcome = code(Reject::Malformed);
+        }
+    }));
+    assert_control("S8", "S8-E5", rules);
+}
+
+#[test]
+fn negative_s8_e6() {
+    // The signature of the post-cutover authorization is emptied in the feed.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let second = batches
+            .iter_mut()
+            .flat_map(|b| b.entries.iter_mut())
+            .filter(|e| is_exercise(e) && e.outcome == 0)
+            .nth(1);
+        if let Some(e) = second
+            && let Envelope::Submission(s) = &mut e.envelope
+        {
+            for a in s.authorizations.iter_mut() {
+                a.sig.clear();
+            }
+        }
+    }));
+    assert_control("S8", "S8-E6", rules);
+}
+
+#[test]
+fn negative_s9_e1() {
+    // The second record, at T', is reported rejected.
+    assert_control(
+        "S9",
+        "S9-E1",
+        quantum_day_call(1, Outcome::Rejected(Reject::Malformed)),
+    );
+}
+
+#[test]
+fn negative_s9_e2() {
+    // The later record after T' is reported accepted.
+    assert_control("S9", "S9-E2", quantum_day_call(2, Outcome::Accepted));
+}

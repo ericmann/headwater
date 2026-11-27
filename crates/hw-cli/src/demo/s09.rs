@@ -14,8 +14,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S9";
 pub const TITLE: &str = "moving the date";
 pub const SETTINGS: &str = "";
-/// The numbered assertions of this scenario; none are registered yet.
-pub const ASSERTIONS: &[&str] = &[];
+/// One assertion per `Expect:` line of scenarios.md S9, in order.
+pub const ASSERTIONS: &[&str] = &["S9-E1", "S9-E2"];
 
 /// scenarios.md S9: T' honours the notice period by one second.
 const EARLY_MARGIN_MS: u64 = NOTICE_MARGIN_MS;
@@ -55,15 +55,16 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     // Setup: a pending quantum day at T.
     let late = effective_after_notice(env, LATE_MARGIN_MS);
     let first = env.schedule_quantum_day(late, &[0, 1]);
-    t.measured("T", late);
+    t.measured_time("T", late);
     t.expect_outcome(&first, &Outcome::Accepted, "a quantum day is pending at T");
 
     // A second record at T' earlier than T, still honouring the notice period.
     let early = effective_after_notice(env, EARLY_MARGIN_MS);
     let second = env.schedule_quantum_day(early, &[1, 2]);
-    t.measured("T_prime", early);
+    t.measured_time("T_prime", early);
     t.expect(early < late, "T' is earlier than T");
-    t.expect_outcome(
+    t.assert_outcome(
+        "S9-E1",
         &second,
         &Outcome::Accepted,
         "the pending day moves earlier to T'",
@@ -88,7 +89,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let mut req = CommandRequest::new(a, iou_create(a, a, AMOUNT));
     req.lane = Some(lane);
     let between = submit_and_read(env, Who::A, &req, t, "Iou.Create on a chain lane after T'")?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S9-E1",
         &between.outcome(),
         &Outcome::Rejected(Reject::QuantumDay),
         "a classical submission between T' and T",
@@ -101,8 +103,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     // After T', a record with a later time.
     let later = effective_after_notice(env, LATER_MARGIN_MS);
     let third = env.schedule_quantum_day(later, &[0, 2]);
-    t.measured("later", later);
-    t.expect_outcome(
+    t.measured_time("later", later);
+    t.assert_outcome(
+        "S9-E2",
         &third,
         &Outcome::Rejected(Reject::Duplicate),
         "a later record after T'",

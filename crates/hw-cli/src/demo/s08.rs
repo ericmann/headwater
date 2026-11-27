@@ -4,7 +4,7 @@
 //! keys stop counting; the contract store is untouched by it.
 
 use super::env::{DemoEnv, Located, Who, find_entry, submission_entry};
-use super::transcript::Transcript;
+use super::transcript::{IdKind, Transcript};
 use super::{Scenario, iou_create, new_party, submit_and_read};
 use crate::client::CommandRequest;
 use hw_contracts::iou::{IouArgs, TransferArgs};
@@ -18,8 +18,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S8";
 pub const TITLE: &str = "quantum day";
 pub const SETTINGS: &str = "";
-/// The numbered assertions of this scenario; none are registered yet.
-pub const ASSERTIONS: &[&str] = &[];
+/// One assertion per `Expect:` line of scenarios.md S8, in order.
+pub const ASSERTIONS: &[&str] = &["S8-E1", "S8-E2", "S8-E3", "S8-E4", "S8-E5", "S8-E6"];
 
 /// scenarios.md S8: the effective time is `quantum_day.min_notice_ms` plus one second.
 pub(crate) const NOTICE_MARGIN_MS: u64 = 1_000;
@@ -161,8 +161,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     // One member alone.
     let effective = effective_after_notice(env, NOTICE_MARGIN_MS);
     let alone = env.schedule_quantum_day(effective, &[1]);
-    t.measured("approvals", 1);
-    t.expect_outcome(
+    t.measured_count("approvals", 1);
+    t.assert_outcome(
+        "S8-E1",
         &alone,
         &Outcome::Rejected(Reject::Governance),
         "one member alone cannot schedule a quantum day",
@@ -171,9 +172,10 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     // Two members, notice plus one second ahead.
     let effective = effective_after_notice(env, NOTICE_MARGIN_MS);
     let two = env.schedule_quantum_day(effective, &[0, 2]);
-    t.measured("approvals", 2);
-    t.measured("effective_record_time", effective);
-    t.expect_outcome(
+    t.measured_count("approvals", 2);
+    t.measured_time("effective_record_time", effective);
+    t.assert_outcome(
+        "S8-E2",
         &two,
         &Outcome::Accepted,
         "two members schedule the quantum day",
@@ -188,7 +190,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         t,
         "Iou.Transfer new_owner=C on a chain lane",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S8-E2",
         &before.outcome(),
         &Outcome::Accepted,
         "a chain transfer before the effective time",
@@ -204,7 +207,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let mut req = CommandRequest::new(b, transfer_command(b_iou, c));
     req.lane = Some(b_lane);
     let b_try = submit_and_read(env, Who::B, &req, t, "Iou.Transfer by B on its chain lane")?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S8-E3",
         &b_try.outcome(),
         &Outcome::Rejected(Reject::QuantumDay),
         "a chain submission after the effective time",
@@ -227,7 +231,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     .ok_or("the new delegation is not in the batch feed")?;
     t.event(a_try.entry.record_time, "Delegation party=A kind=Chain");
     t.outcome(a_try.entry.record_time, &a_try.outcome(), a_try.height);
-    t.expect_outcome(
+    t.assert_outcome(
+        "S8-E3",
         &a_try.outcome(),
         &Outcome::Rejected(Reject::QuantumDay),
         "a new chain delegation after the effective time",
@@ -246,9 +251,13 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .find(|x| x.header.height == rejected_at)
         .map(|x| x.header.state_digest)
         .ok_or("the batch holding the rejections is missing")?;
-    t.measured("state_digest_D1", hw_types::hexfmt::encode(&d1));
-    t.measured("state_digest_D2", hw_types::hexfmt::encode(&d2));
-    t.expect(d1 == d2, "the state digest is unchanged across the cutover");
+    t.measured_id("state_digest_D1", IdKind::Digest, &d1);
+    t.measured_id("state_digest_D2", IdKind::Digest, &d2);
+    t.assert_that(
+        "S8-E4",
+        d1 == d2,
+        "the state digest is unchanged across the cutover",
+    );
 
     // B moves to a Static lane, created for it by its participant or by this step.
     let has_static = |env: &mut dyn DemoEnv| -> Result<bool, String> {
@@ -274,8 +283,10 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         env.settle();
     }
     t.expect(has_static(env)?, "B has an open Static lane");
-    t.expect(
-        find_iou(env, a, b, AMOUNT).is_ok(),
+    t.measured_id("b_iou", IdKind::Contract, &b_iou.0);
+    t.assert_that(
+        "S8-E5",
+        find_iou(env, a, b, AMOUNT) == Ok(b_iou),
         "the Iou B held before the cutover is still in the store under the same id",
     );
     let req = CommandRequest::new(b, transfer_command(b_iou, c));
@@ -286,7 +297,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         t,
         "Iou.Transfer new_owner=C on a Static lane",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S8-E5",
         &after.outcome(),
         &Outcome::Accepted,
         "B transfers the pre-cutover Iou on a Static lane",
@@ -295,10 +307,13 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         find_iou(env, a, b, AMOUNT).is_err(),
         "the exercised Iou is archived by the transfer",
     );
-    t.measured("authorization_bytes_chain_before", chain_bytes);
-    t.measured(
-        "authorization_bytes_static_after",
-        authorization_bytes(&after)?,
+    let static_bytes = authorization_bytes(&after)?;
+    t.measured_count("authorization_bytes_chain_before", chain_bytes as u64);
+    t.measured_count("authorization_bytes_static_after", static_bytes as u64);
+    t.assert_that(
+        "S8-E6",
+        chain_bytes > 0 && static_bytes > chain_bytes,
+        "both authorizations have bytes and the static one is larger",
     );
     Ok(())
 }
