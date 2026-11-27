@@ -15,7 +15,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-02 Re-extracted SLH-DSA and ML-KEM vectors
 - [x] P1-03 Classical vectors from the RFC texts
 - [x] P1-04 scripts/check-vectors.sh
-- [ ] P1-05 Structured transcript events, assertion ids and the JSON sink
+- [x] P1-05 Structured transcript events, assertion ids and the JSON sink
 - [ ] P1-06 Transcript normaliser and typed measured values
 - [ ] P1-07 Negative-control harness; S1 assertions and controls
 - [ ] P1-08 S2, S3 and S4 assertions and controls
@@ -131,3 +131,7 @@ Formats rfc6979-p256-sha256 (group A.2.5, ids sample/test) and rfc8032-ed25519 (
 ### P1-04 — 332d123
 
 scripts/check-vectors.sh [--offline] [<root>]; extract.py --check/--list-urls hold the comparison logic. Step `vectors` added to preflight.sh after test (offline under --quick, so --quick now stops after vectors; preflight tests re-indexed to 9 steps). Fixture tests use fake-curl.sh and a tiny fake ACVP keyGen upstream (example.invalid). Real run: ./scripts/check-vectors.sh against the live sources printed ok (4 sources). Added two extra tests (empty SOURCE.toml, orphan directory).
+
+### P1-05 — 82e596b
+
+Transcript holds Vec<Event> (EventKind event/outcome/measured/note/check/assertion/verdict; typed fields incl Outcome); new assert_that/assert_outcome (`[S3] assert S3-E1 held: ...`), accessors events()/failed_assertions()/assertions_seen(), register_assertions(), to_json(), write_to writes .txt and .json. Scenario gained `assertions: &'static [&'static str]`; every sNN.rs has `pub const ASSERTIONS: &[&str] = &[]` (later scenario tasks fill them). Runner rule checks only when the list is non-empty. Transcript::lines() changed to return Vec<String>. 9 tests in tests/transcript.rs. S12 verdict line unchanged (demo.sh all passes).
