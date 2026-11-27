@@ -13,7 +13,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P0-06 Phase 0 end: preflight green, push
 - [x] P1-01 Vector extractor, SOURCE.toml and re-extracted ML-DSA vectors
 - [x] P1-02 Re-extracted SLH-DSA and ML-KEM vectors
-- [ ] P1-03 Classical vectors from the RFC texts
+- [x] P1-03 Classical vectors from the RFC texts
 - [ ] P1-04 scripts/check-vectors.sh
 - [ ] P1-05 Structured transcript events, assertion ids and the JSON sink
 - [ ] P1-06 Transcript normaliser and typed measured values
@@ -123,3 +123,7 @@ tests/vectors/extract.py (stdlib only, python3 -I; FORMATS dict: add a row per f
 ### P1-02 — f30c2ec
 
 extract.py gained acvp-slhdsa-keygen/-sigver and acvp-mlkem-keygen/-decap. SOURCE.toml added in slhdsa/ and mlkem/, SOURCE.md deleted. Groups: SLH keyGen 1, sigVer 19, ML-KEM keyGen 2 (ML-KEM-768), encapDecap 5 (ML-KEM-768 decapsulation; old SOURCE.md named no group). Re-extracted values identical to the old files (formatting only). Edited vector_provenance.rs KNOWN_FORMATS (not in the task's file list) - later format additions must do the same. Upstream files (SLH sigVer is 30 MB) downloaded to scratchpad, named by sha256.
+
+### P1-03 — 878d4d9
+
+Formats rfc6979-p256-sha256 (group A.2.5, ids sample/test) and rfc8032-ed25519 (group 7.1, ids 1-3) added; FORMATS functions now take raw bytes (acvp ones wrap json.loads). Page breaks/headers stripped; message length cross-checked against the RFC's declared length. Old classical values all matched the RFC (the old Ed25519 test 2 signature equals the published one); TEST 3 added to the file and test. classical/SOURCE.md deleted; every vector dir has SOURCE.toml; tests no_vector_directory_lacks_a_source_toml, no_source_md_remains. Extractor rstrips lines, so sigver files with empty ctx changed whitespace only and their SOURCE.toml hashes were refreshed. Idempotent regenerate confirmed.
