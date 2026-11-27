@@ -60,7 +60,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-05 Register Treasury and Proposal; ledger scenario S10
 - [x] P3-06 Participant Static lanes and the automatic switch
 - [x] P3-07 Governance keys and quantum-day scheduling in the CLI
-- [ ] P3-08 Treasury commands and multi-party submissions in the CLI
+- [x] P3-08 Treasury commands and multi-party submissions in the CLI
 - [ ] P3-09 Demo scenarios S8 and S9
 - [ ] P3-10 Demo scenario S10
 - [ ] P3-11 Tuning: quantum-day notice period
@@ -317,3 +317,7 @@ create_lanes supports LaneKind::Static (alg config.algs.static_lane, seed in key
 ### P3-07 — a19b4e8
 
 New hw-cli/src/governance.rs: init (member-i.key seed 0600, member-i.pub, threshold file), load_members, parse_at, quantum_day_envelope/outcome, schedule(env, keys, effective, signers, nonce, wait). DemoEnv::schedule_quantum_day(effective, signers)->Outcome implemented for InProcEnv (keys from os_random, pks in genesis; settle() as wait) and HttpEnv (keys from HW_GOVERNANCE_DIR via with_governance_dir; sleeps batch interval). CLI: hw governance init, hw quantum-day schedule (HttpEnv over sequencer URL). compose sequencer: sh -c 'hw governance init --if-missing --out /governance && exec hw-sequencer'. envnames::DEFAULT_GOVERNANCE_DIR added. Interpretation: init refuses overwrite without --if-missing; unsequenced/unsubmittable record reads as E_MALFORMED in the trait method. Tests: tests/governance.rs (7). verify incl. compose build + demo.sh all green.
+
+### P3-08 — 78f3d63
+
+New multiparty.rs: submit_multi_party (authorize on each co participant with same sid/time/command, then lead submit_command with fixed), treasury_create(lead, members, &TreasuryTerms{threshold,label}, config, now, waiting, out), treasury_propose, proposal_choice(Approve|Execute|Expire), parse_member/parse_issue_iou/parse_expires_at, wall_clock_micros. commands.rs: Cmd::Treasury + TreasuryCmd + ProposalTarget, run_treasury. Interpretation: TreasuryTerms struct (clippy arg limit); no Busy retry during co-authorization (would double-consume links). Tests: tests/treasury_cli.rs (6). verify green incl. demo.sh all.
