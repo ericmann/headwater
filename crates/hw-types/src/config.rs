@@ -127,7 +127,7 @@ pub struct QuantumDayCfg {
 impl Default for QuantumDayCfg {
     fn default() -> Self {
         Self {
-            min_notice_ms: 3000,
+            min_notice_ms: 1000,
         }
     }
 }

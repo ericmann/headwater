@@ -17,7 +17,7 @@ const SPEC_TABLE: [(&str, &str); 24] = [
     ("submit.sealed", "true"),
     ("governance.members", "3"),
     ("governance.threshold", "2"),
-    ("quantum_day.min_notice_ms", "3000"),
+    ("quantum_day.min_notice_ms", "1000"),
     ("limits.max_record_bytes", "65536"),
     ("limits.max_authorizations", "8"),
     ("demo.max_scenario_secs", "60"),
