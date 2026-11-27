@@ -3,7 +3,9 @@
 //! The participant node: genesis, keystore, submit, and verify-and-replay of every
 //! batch. Validity is decided by `hw_ledger::apply`, never here.
 
+use crate::escrow::{Escrow, EscrowSink};
 use crate::keystore::Keystore;
+use crate::lanes::LaneLocal;
 use crate::link::SequencerLink;
 use hw_crypto::registry::{root_scheme, seal};
 use hw_ledger::build::{new_registration, party_of};
@@ -75,7 +77,7 @@ pub struct PartyStatus {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Located {
+pub(crate) struct Located {
     record_time: u64,
     outcome: Outcome,
     height: u64,
@@ -92,11 +94,14 @@ pub struct Participant {
     pub(crate) state: State,
     batches: Vec<Batch>,
     log: Option<BatchLog>,
-    submissions: BTreeMap<SubmissionId, Located>,
+    pub(crate) submissions: BTreeMap<SubmissionId, Located>,
     delegations: BTreeMap<DelegationId, Outcome>,
     registrations: BTreeMap<PartyId, Outcome>,
     pub(crate) root_signatures: BTreeMap<PartyId, u64>,
     halted: Option<String>,
+    pub(crate) lane_book: BTreeMap<DelegationId, LaneLocal>,
+    pub(crate) escrow: Escrow,
+    pub(crate) reanchors: BTreeMap<PartyId, u64>,
 }
 
 impl Participant {
@@ -130,7 +135,14 @@ impl Participant {
             registrations: BTreeMap::new(),
             root_signatures: BTreeMap::new(),
             halted: None,
+            lane_book: BTreeMap::new(),
+            escrow: Escrow::new(EscrowSink::Off),
+            reanchors: BTreeMap::new(),
         };
+        node.escrow.set_sink(EscrowSink::for_config(
+            node.config.adversary.escrow,
+            data_dir.as_deref(),
+        ));
         if let Some(dir) = data_dir {
             std::fs::create_dir_all(&dir)
                 .map_err(|e| NodeError::Local(format!("create {}: {e}", dir.display())))?;
@@ -215,6 +227,7 @@ impl Participant {
             }
             applied += 1;
         }
+        self.reap_in_flight();
         Ok(applied)
     }
 
@@ -346,6 +359,11 @@ impl Participant {
 
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    /// Replace the escrow sink (tests and the in-process demo).
+    pub fn set_escrow_sink(&mut self, sink: EscrowSink) {
+        self.escrow.set_sink(sink);
     }
 
     pub fn keystore(&self) -> &Keystore {
