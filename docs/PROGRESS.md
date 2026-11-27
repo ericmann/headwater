@@ -5,7 +5,7 @@ Started: 2026-11-27T21:17:35.623Z
 
 ## Tasks
 
-- [ ] P0-01 Workspace version 0.2.0 and CHANGELOG.md
+- [x] P0-01 Workspace version 0.2.0 and CHANGELOG.md
 - [ ] P0-02 One HTTP timeout function and the adversary retry survivor
 - [ ] P0-03 Automated replacements for three 0.1 manual checks
 - [ ] P0-04 scripts/preflight.sh with the steps that exist
@@ -89,3 +89,7 @@ Started: 2026-11-27T21:17:35.623Z
 ## Log
 
 (one entry per task, appended by implement)
+
+### P0-01 — 87bb305
+
+Added repo_docs.rs with the 4 changelog tests; CHANGELOG.md with 0.2.0 and 0.1.0 entries; workspace version 0.2.0, Cargo.lock refreshed (only the nine workspace packages changed). The 0.1.0 literal in repo_scripts.rs is a fixture manifest, left as is. Later phase-end tasks extend the 0.2.0 bullets.
