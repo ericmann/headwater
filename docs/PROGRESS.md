@@ -67,7 +67,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-12 Phase 3 end: push and manual checks
 - [x] P4-01 hw-adversary core: observe, wait, recover, forge
 - [x] P4-02 hw-adversary service: tap, front-runner, control API, compose
-- [ ] P4-03 Demo scenario S11
+- [x] P4-03 Demo scenario S11
 - [ ] P4-04 Demo scenario S12
 - [ ] P4-05 Tuning: adversary delay
 - [ ] P4-06 hw-bench: results model, sizes, primitive timings
@@ -347,3 +347,7 @@ New crate hw-adversary (workspace member; deps hw-types, hw-crypto, hw-ledger, s
 ### P4-02 — aaaaeee
 
 hw-adversary now a service. upstream.rs: QueueAccess{snapshot, insert_front} (&self), Upstream{submit}, HttpUpstream (404 on /debug/queue -> Err containing "404"), MemoryUpstream(Arc<Mutex<Sequencer>>). tap.rs: Tap::new(upstream_url, Arc<Mutex<Observed>>), router() fallback proxy via ureq in spawn_blocking, recorded() Vec<Recorded{at_micros,sealed,body}>, keys_seen_early() = Observed::count_unpublished. frontrun.rs: Plan{command,alg,submission_id,polls,poll_ms}, front_run(queue, &mut Observed, escrow, plan, tau_ms, clock, sleep)->FrontRun{envelope,honest,honest_id,observed_at,inserted_at}|FrontRunError{QueueUnavailable,NothingToOvertake,NotEscrowed}; forged next commitment all zeros. api.rs: ApiState{config,escrow,observed,upstream,domain,sleeper,height}; routes /v1/health,/v1/observed,/v1/forge/{reuse,backdated,delegation,evidence},/v1/front-run; requests carry pk_hex+party (+command_hex, tau_ms). main.rs: tap on HW_ADVERSARY_TAP_LISTEN (7001), API on HW_LISTEN (7200), follower thread over /v1/batches, HW_SEQUENCER_URL/HW_ESCROW_PATH. observe.rs gained Observed::counts() (outside Files, additive). Compose: service adversary (profile adversary, escrow:ro, healthcheck via hw status --sequencer :7200); participants use ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}; participant-b HW_SUBMIT_SEALED=${HW_B_SUBMIT_SEALED:-${HW_SUBMIT_SEALED:-}}. Dockerfile copies hw-adversary. Smoke-tested live: adversary healthy, tap forwards (hw status via :7001 gives height=0). Tests: tests/service.rs (9).
+
+### P4-03 — 5ae2188
+
+S11 added (demo/s11.rs + deploy/scenarios/S11.env; registered; scenario_s11_in_process). demo.sh all = 11/11 (S11 live over compose with profile adversary; tap, escrow, unsealed participant b). adversary_api.rs: trait AdversaryApi{forge_reuse,forge_backdated,forge_delegation,forge_evidence,front_run,observed}, ObservedView, FrontRunView, HttpAdversary (retries 404 up to 60x100ms while service follows feed), LocalAdversary (library; TestClock advanced by tau; front_run unsupported until S12). DemoEnv gained adversary() and default outcome_of(bytes)->(record_time,outcome,height). InProcEnv: TapLink around InMemoryLink when HW_PARTICIPANT_SEQUENCER_URL set, per-participant sealing via HW_B_SUBMIT_SEALED (participant b), LocalAdversary when adversary.escrow. HttpEnv holds HttpAdversary from HW_ADVERSARY_URL. envnames.rs: ADVERSARY_URL consts (outside Files, additive). hw-cli depends on hw-adversary. Measured in S11: keys_seen_early sealed=0, unsealed=1; forged evidence error = entry not a member of the attested batch entry root. Gotcha: COMPOSE_PROFILES in S11.env activates the adversary profile through demo.sh's --env-file.
