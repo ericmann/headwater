@@ -1,0 +1,18 @@
+[package]
+name = "hw-adversary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hw-types = { path = "../hw-types" }
+hw-crypto = { path = "../hw-crypto" }
+hw-ledger = { path = "../hw-ledger" }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+hw-contracts = { path = "../hw-contracts" }
+
+[[bin]]
+name = "hw-adversary"
+path = "src/main.rs"

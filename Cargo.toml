@@ -8,6 +8,7 @@ members = [
     "crates/hw-sequencer",
     "crates/hw-participant",
     "crates/hw-cli",
+    "crates/hw-adversary",
 ]
 
 [workspace.package]
