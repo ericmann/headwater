@@ -39,7 +39,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-02 The Iou template
 - [x] P2-03 Replace the stub interpreter in the ledger
 - [x] P2-04 Sequencer core: clock, queue, record time, batching
-- [ ] P2-05 Sequencer persistence and shared boot code
+- [x] P2-05 Sequencer persistence and shared boot code
 - [ ] P2-06 Sequencer HTTP service
 - [ ] P2-07 Participant core: keystore, sequencer link, replay
 - [ ] P2-08 Participant lanes, pipelining and command submission
@@ -229,3 +229,7 @@ hw-ledger now depends on hw-contracts. interpret.rs wraps hw_contracts::interpre
 ### P2-04 — d0b541b
 
 hw-sequencer crate (lib+bin). Clock trait + SystemClock + TestClock{new,set,advance} in clock.rs only. Sequencer::new(genesis, config, Box<dyn Attestor+Send>, SealKeyPair, Arc<dyn Clock>); submit_bytes(body, sealed)->Result<[u8;16],Reject> (receipt = u128 counter BE, starting at 1); tick()->Option<Batch>; batches_from(height) (height>=); height(); queue_snapshot(); insert_front(); extra accessors genesis(), config(), state() (owner copy of ledger State). make_genesis(&Config, &[u8] ordering_pk, &SealKeyPair, governance Vec<Vec<u8>>, created_at) label "headwater". Sealed bound = max_record_bytes + SEAL_OVERHEAD(1164, protocol framing, private const). Binary crate roots need #![forbid(unsafe_code)] too (dep_direction test checks main.rs). Tests: tests/core.rs (13).
+
+### P2-05 — 1abb274
+
+boot.rs: load_config() / load_config_from(&[(String,String)]), data_dir(), governance_dir(), read_governance_dir(&Path), open_or_init(dir, &Config, Arc<dyn Clock>, &mut dyn FnMut(&mut [u8]), governance)->Result<Sequencer,String>. log.rs: BatchLog{open,append(fsync),read_all}, read_batches(path); truncated frame error names "offset N". open_or_init does NOT append to the log: the caller (P2-06) appends each tick's batch to dir/batches.log. Also edited core.rs (outside Files touched): Sequencer::restore(genesis,config,attestor,seal_keys,clock,batches) replays via verify_and_replay. Env var tests avoid set_var (unsafe): explicit var lists + one child-process test. tempfile dev-dependency added. Tests: tests/persistence.rs (9).
