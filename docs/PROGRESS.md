@@ -21,7 +21,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
 - [x] P0-15 Falcon-512 baseline wrapper {stream: seal}
 - [x] P0-16 Scheme registry and the sizes report
-- [ ] P0-17 Phase 0 end: push and manual checks
+- [x] P0-17 Phase 0 end: push and manual checks
 - [ ] P1-01 hw-ledger crate, State, hashes and state digest
 - [ ] P1-02 Client-side record builders
 - [ ] P1-03 Party registration and the apply dispatcher {stream: identity}
@@ -153,3 +153,9 @@ falcon.rs: Falcon512 (keygen, sign, verify, pk_len=897, sig_len=666 fixed via si
 ### P0-16 — 5cde540
 
 registry.rs: root_scheme (0,1), lane_scheme (2,3,4), seal(); statics. Tests: registry.rs (4), sizes.rs (1, prints table, all sizes match PROTO 3, ~6s). No config keys. Manual check: table seen in --nocapture output.
+
+### P0-17 — 4a2fe16
+
+Verify green (full). Push: done to origin/build/2026-11-27. Empty commit used to carry the task id.
+Human to check: read docs/spikes/P0-crypto-crates.md; run `cargo test --workspace --locked -- sizes --nocapture` and compare with PROTO 3; read each tests/vectors/*/SOURCE.md.
+Manual check: NOT VERIFIED (human)
