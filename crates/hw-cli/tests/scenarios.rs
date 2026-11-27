@@ -59,3 +59,13 @@ fn scenario_s6_in_process() {
 fn scenario_s7_in_process() {
     assert_passes("S7", "lanes, pipelining and an abandoned submission");
 }
+
+#[test]
+fn scenario_s8_in_process() {
+    assert_passes("S8", "quantum day");
+}
+
+#[test]
+fn scenario_s9_in_process() {
+    assert_passes("S9", "moving the date");
+}

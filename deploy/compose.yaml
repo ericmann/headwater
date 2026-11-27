@@ -54,11 +54,13 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     image: ${HW_IMAGE:-headwater:local}
-    # Governance keys are made once, in the volume the demo also mounts.
+    # Governance keys are made once, in the volume the demo also mounts. scripts/demo.sh
+    # runs the demo as the host user, who must be able to read the member seeds to sign
+    # a QuantumDay, so the seeds are made readable here; they are demo-only keys.
     command:
       - sh
       - -c
-      - hw governance init --if-missing --out /governance && exec hw-sequencer
+      - hw governance init --if-missing --out /governance && chmod a+r /governance/member-*.key && exec hw-sequencer
     networks: [headwater]
     stop_grace_period: 2s
     environment:
