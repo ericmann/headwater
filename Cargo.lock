@@ -727,13 +727,17 @@ name = "hw-bench"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "hw-cli",
  "hw-contracts",
  "hw-crypto",
  "hw-ledger",
+ "hw-participant",
+ "hw-sequencer",
  "hw-types",
  "serde",
  "serde_json",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]

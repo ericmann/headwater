@@ -40,3 +40,16 @@ pub fn counts(quick: bool) -> Counts {
 
 /// Measurement 9: the sizes of Merkle delegation variants, as powers of two.
 pub const MERKLE_LOG2_N: [u64; 3] = [10, 16, 20];
+
+/// How long one poll of the batch feed waits for a new batch, in milliseconds.
+pub const FEED_WAIT_MS: u64 = 500;
+/// Pause when a feed poll returns nothing, in milliseconds.
+pub const FOLLOW_PAUSE_MS: u64 = 2;
+/// Pause when a participant reports every lane busy, in milliseconds.
+pub const BUSY_PAUSE_MS: u64 = 1;
+/// How long the generator waits for a party's lanes to open, in seconds.
+pub const READY_TIMEOUT_SECS: u64 = 120;
+/// Pause between looks at a party's lanes while waiting for them, in milliseconds.
+pub const READY_POLL_MS: u64 = 50;
+/// The `Iou` amount of every generated create.
+pub const LOAD_AMOUNT: u64 = 1;

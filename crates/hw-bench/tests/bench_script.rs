@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `scripts/bench.sh` against a fake `docker`: no real containers are started.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+/// A throwaway checkout (script and compose files) and a fake `docker` first on `PATH`.
+struct Checkout {
+    dir: tempfile::TempDir,
+    bin: tempfile::TempDir,
+    log: PathBuf,
+}
+
+fn checkout() -> Checkout {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("scripts")).unwrap();
+    std::fs::create_dir_all(root.join("deploy")).unwrap();
+    std::fs::copy(
+        repo_root().join("scripts/bench.sh"),
+        root.join("scripts/bench.sh"),
+    )
+    .unwrap();
+    std::fs::write(root.join("deploy/compose.yaml"), "services: {}\n").unwrap();
+    std::fs::write(root.join("deploy/compose.bench.yaml"), "services: {}\n").unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let fake = bin.path().join("docker");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-docker.sh"),
+        &fake,
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let log = root.join("docker.log");
+    Checkout { dir, bin, log }
+}
+
+impl Checkout {
+    fn root(&self) -> PathBuf {
+        self.dir.path().canonicalize().unwrap()
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let path = format!(
+            "{}:{}",
+            self.bin.path().display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut cmd = Command::new("bash");
+        cmd.arg(self.root().join("scripts/bench.sh"))
+            .args(args)
+            .env("PATH", path)
+            .env("FAKE_DOCKER_LOG", &self.log)
+            .env_remove("HW_SEQ_PORT")
+            .env_remove("HW_PA_PORT")
+            .env_remove("HW_BENCH_DURATION_SECS")
+            .env_remove("HW_BENCH_WARMUP_SECS")
+            .env_remove("HW_BENCH_LANE_SWEEP");
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        cmd.output().unwrap()
+    }
+
+    fn log(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Logged calls that ran this `hw-bench` step.
+    fn step_calls(&self, step: &str) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|l| {
+                let words: Vec<&str> = l.split_whitespace().collect();
+                words.windows(2).any(|w| w[0] == "hw-bench" && w[1] == step)
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn script_starts_with_strict_mode() {
+    let text = std::fs::read_to_string(repo_root().join("scripts/bench.sh")).unwrap();
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("#!/usr/bin/env bash"));
+    let first_command = lines
+        .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .unwrap();
+    assert_eq!(first_command, "set -euo pipefail");
+}
+
+#[test]
+fn exits_nonzero_when_a_step_fails_and_still_cleans_up() {
+    let c = checkout();
+    let out = c.run(&["--quick"], &[("FAKE_FAIL_STEP", "e2e")]);
+    assert!(!out.status.success());
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "the failing step's status is the script's"
+    );
+    assert!(!c.step_calls("static").is_empty());
+    assert!(!c.step_calls("inprocess").is_empty());
+    assert!(!c.step_calls("e2e").is_empty());
+    assert!(
+        c.step_calls("report").is_empty(),
+        "nothing runs after the failure"
+    );
+    let log = c.log();
+    assert!(
+        log.last().unwrap().contains(" down -v"),
+        "the topology is torn down last: {log:?}"
+    );
+    // A failed build or start also fails the script; a failed start still tears down.
+    let c = checkout();
+    assert!(
+        !c.run(&["--quick"], &[("FAKE_BUILD_STATUS", "1")])
+            .status
+            .success()
+    );
+    assert!(c.step_calls("static").is_empty());
+    let c = checkout();
+    assert!(
+        !c.run(&["--quick"], &[("FAKE_UP_STATUS", "1")])
+            .status
+            .success()
+    );
+    assert!(c.log().last().unwrap().contains(" down -v"));
+}
+
+#[test]
+fn quick_mode_does_not_write_docs_bench_results() {
+    let c = checkout();
+    let out = c.run(&["--quick"], &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let root = c.root();
+    assert!(!root.join("docs/bench/RESULTS.md").exists());
+    assert!(root.join("out/bench/quick/RESULTS.md").exists());
+    // Every step got --quick and the short settings were exported.
+    for step in ["static", "inprocess", "e2e"] {
+        let calls = c.step_calls(step);
+        assert_eq!(calls.len(), 1, "{step}");
+        assert!(calls[0].contains("--quick"), "{}", calls[0]);
+        assert!(calls[0].contains("out/bench/quick:"), "{}", calls[0]);
+    }
+    // A full run publishes the report.
+    let full = checkout();
+    let out = full.run(&[], &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(full.root().join("docs/bench/RESULTS.md").exists());
+    assert!(full.step_calls("e2e")[0].contains("out/bench:"));
+    assert!(!full.step_calls("e2e")[0].contains("--quick"));
+}
+
+#[test]
+fn project_name_has_bench_suffix() {
+    let c = checkout();
+    assert!(c.run(&["--quick"], &[]).status.success());
+    let log = c.log();
+    assert!(!log.is_empty());
+    for l in &log {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        let i = words
+            .iter()
+            .position(|w| *w == "-p")
+            .expect("a project name");
+        let project = words[i + 1];
+        let hex = project
+            .strip_prefix("hw-")
+            .and_then(|r| r.strip_suffix("-bench"))
+            .unwrap_or_else(|| panic!("{project} is not hw-<hex>-bench"));
+        assert_eq!(hex.len(), 12);
+        assert!(hex.chars().all(|ch| ch.is_ascii_hexdigit()));
+        assert!(l.contains("compose.bench.yaml"), "{l}");
+    }
+    // Two checkouts get two names.
+    let d = checkout();
+    assert!(d.run(&["--quick"], &[]).status.success());
+    assert_ne!(log[0], d.log()[0]);
+}

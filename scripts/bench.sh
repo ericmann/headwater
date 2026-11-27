@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Run the benchmarks (measurements 1 to 9) over the compose topology and write
+# out/bench/results.json and docs/bench/RESULTS.md.
+#   ./scripts/bench.sh            a full run, about ten minutes at the defaults
+#   ./scripts/bench.sh --quick    short runs into out/bench/quick/; docs/bench is untouched
+# Values in the host environment (HW_BENCH_*, HW_BATCH_*, ...) override the defaults.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+quick=0
+if [ "${1:-}" = "--quick" ]; then
+  quick=1
+  shift
+fi
+if [ "$#" -ne 0 ]; then
+  echo "usage: bench.sh [--quick]" >&2
+  exit 2
+fi
+
+project="hw-$(printf '%s' "$root" | sha256sum | cut -c1-12)-bench"
+export HW_IMAGE="headwater:${project}"
+# Empty means "let Docker pick a free port", so two checkouts never collide.
+export HW_SEQ_PORT="${HW_SEQ_PORT-}"
+export HW_PA_PORT="${HW_PA_PORT-}"
+export HW_PB_PORT="${HW_PB_PORT-}"
+export HW_PC_PORT="${HW_PC_PORT-}"
+HW_GIT_COMMIT="${HW_GIT_COMMIT:-$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
+export HW_GIT_COMMIT
+
+out_dir="out/bench"
+step_flags=()
+if [ "$quick" -eq 1 ]; then
+  out_dir="out/bench/quick"
+  step_flags=(--quick)
+  # Short runs: a few seconds of load and a two-point lane sweep.
+  export HW_BENCH_DURATION_SECS="${HW_BENCH_DURATION_SECS:-3}"
+  export HW_BENCH_WARMUP_SECS="${HW_BENCH_WARMUP_SECS:-1}"
+  export HW_BENCH_LANE_SWEEP="${HW_BENCH_LANE_SWEEP:-1,2}"
+fi
+container_out="/work/out/bench"
+
+compose() {
+  docker compose -p "$project" -f deploy/compose.yaml -f deploy/compose.bench.yaml "$@"
+}
+
+started=0
+cleanup() {
+  local status=$?
+  if [ "$started" -eq 1 ]; then
+    compose down -v >/dev/null 2>&1 || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+mkdir -p "$out_dir"
+
+echo "bench: building the image ($HW_IMAGE)" >&2
+compose build >&2
+
+started=1
+compose up -d --wait >&2
+
+bench() {
+  compose run --rm -T \
+    --user "$(id -u):$(id -g)" \
+    -v "$root/$out_dir:$container_out" \
+    bench "$@"
+}
+
+for step in static inprocess e2e; do
+  echo "bench: $step" >&2
+  bench hw-bench "$step" ${step_flags[@]+"${step_flags[@]}"} --out "$container_out"
+done
+
+echo "bench: report" >&2
+bench hw-bench report --in "$container_out/results.json" --out "$container_out/RESULTS.md"
+
+if [ "$quick" -eq 0 ]; then
+  mkdir -p docs/bench
+  cp "$out_dir/RESULTS.md" docs/bench/RESULTS.md
+  echo "bench: wrote docs/bench/RESULTS.md" >&2
+fi
+echo "bench: results in $out_dir/results.json"

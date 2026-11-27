@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked \
     && mkdir -p /out \
-    && for bin in hw hw-sequencer hw-participant hw-adversary; do cp "target/release/$bin" /out/; done
+    && for bin in hw hw-sequencer hw-participant hw-adversary hw-bench; do cp "target/release/$bin" /out/; done
 
 FROM debian:stable-slim
 RUN useradd --system --create-home --uid 10001 headwater \

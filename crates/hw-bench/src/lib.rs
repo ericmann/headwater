@@ -5,6 +5,7 @@
 //! measurements. Every scheme is reached through `hw_crypto`.
 
 pub mod arithmetic;
+pub mod e2e;
 pub mod inprocess;
 pub mod machine;
 pub mod model;
@@ -90,5 +91,22 @@ pub fn run_inprocess(existing: Results, config: &Config, quick: bool) -> Result<
     results.storage = Some(arithmetic::storage_rows(&sizes, config.bench.target_tps));
     results.sizes = Some(sizes);
     results.merkle = Some(arithmetic::merkle_rows());
+    Ok(results)
+}
+
+/// Measurements 4 and 5 against a running topology, merged into `existing`.
+pub fn run_e2e_measurements(
+    existing: Results,
+    config: &Config,
+    quick: bool,
+    rig: &mut e2e::Rig,
+) -> Result<Results, String> {
+    let timing = e2e::Timing::from_config(config);
+    let mut results = existing;
+    results.machine = machine::describe();
+    results.config = snapshot(config);
+    results.quick = quick;
+    results.e2e = Some(e2e::run_e2e(rig, config, timing)?);
+    results.lane_sweep = Some(e2e::run_lane_sweep(rig, config, timing)?);
     Ok(results)
 }
