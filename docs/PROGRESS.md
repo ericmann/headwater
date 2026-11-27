@@ -43,7 +43,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-06 Sequencer HTTP service
 - [x] P2-07 Participant core: keystore, sequencer link, replay
 - [x] P2-08 Participant lanes, pipelining and command submission
-- [ ] P2-09 Holder rule, re-anchoring and the drop hook
+- [x] P2-09 Holder rule, re-anchoring and the drop hook
 - [ ] P2-10 Participant HTTP API and binary
 - [ ] P2-11 Tuning: lane count, lane lifetime and sequencing window
 - [ ] P2-12 The hw CLI: client, operator commands, evidence
@@ -245,3 +245,7 @@ hw-participant crate. link.rs: SequencerLink trait + InMemoryLink(Arc<Mutex<Sequ
 ### P2-08 — b11b5dc
 
 lanes.rs: LaneRequest{count,scope,alg,not_before,not_after,supersedes,kind (Option<LaneKind>)}, LaneKind, LaneInfo, PartyLanes{lanes,root_signatures,reanchors}, SubmitError{Busy,UnknownParty,UnknownLane,Unsupported,Node}. Participant methods: create_lanes, submit_command(party,command,co,fixed,lane), authorize, lanes(party), revoke. LaneLocal in node.lane_book (pinned if explicit not_before/not_after; in_flight set; next_index). pick_lane filters: not pinned, accepted+Open in ledger state, in_flight<pipeline_depth, clock inside [not_before,not_after], scope admits (command_scope; unplaceable commands admitted), ordered by (in_flight, uses, id). sync now calls reap_in_flight. escrow.rs: EscrowSink{Off,Memory,File}, Escrow::record once per (lane,index) at first signing; for_config reads HW_ESCROW_PATH else data_dir/escrow/escrow.jsonl; nothing created when off. node.rs has pub set_escrow_sink and pub(crate) lane_book/escrow/reanchors (P2-09 increments reanchors). Limitation: lane next_index/in_flight are not rebuilt after a participant restart. Tests: tests/lanes.rs (16).
+
+### P2-09 — 2f52032
+
+debug.rs: DebugHooks{drop: Option<(LaneSelector{Any,Lane(id)}, u64)>}, parse(Option<&str>), matches, fire (one-shot). Participant: set_debug_hooks, held() (canonical Envelope bytes, plain), resubmitted_as(id), latest_record_time(), delegation_record_time(id), reanchor_events()->Vec<ReanchorEvent{party,old_lane,new_lane,first_failure_record_time,delegation_record_time}>, pump_resubmissions(). sync -> process_outcomes: (1) sequenced pendings; E_COMMITMENT_MISMATCH stops the lane; (2) in-flight with max_seq < latest batch last_time = abandoned -> stops lane (failure time = latest record time); (3) unpinned open lanes with uses>=delegation.max_uses or latest+submit.max_sequencing_ms>=not_after are stopped; (4) stopped unpinned lanes get one superseding delegation (create_lanes w/ same alg+scope, supersedes=old, +1 reanchor count); (5) failed resignable commands (no co-auths, no explicit lane) re-signed on other lanes, retried every sync if Busy. Held (dropped) submissions on a failing lane are treated as failed immediately. Pending/Resign/ReanchorLog structs in lanes.rs. SubmissionStatus unchanged (resubmitted_as is a separate accessor). Test gotcha: an 8-bit LCG entropy repeats 16-byte submission ids after 16 draws; tests now use splitmix64. Tests: tests/holder_rule.rs (12).
