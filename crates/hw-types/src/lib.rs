@@ -6,5 +6,6 @@ pub mod canon;
 pub mod hash;
 pub mod hexfmt;
 pub mod ids;
+pub mod records;
 pub mod reject;
 pub mod tags;
