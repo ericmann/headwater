@@ -24,9 +24,9 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-17 Phase 0 end: push and manual checks
 - [x] P1-01 hw-ledger crate, State, hashes and state digest
 - [x] P1-02 Client-side record builders
-- [ ] P1-03 Party registration and the apply dispatcher {stream: identity}
+- [x] P1-03 Party registration and the apply dispatcher {stream: identity}
 - [ ] P1-04 Delegations, supersession and revocation {stream: identity}
-- [ ] P1-05 Batch Merkle tree {stream: merkle}
+- [~] P1-05 Batch Merkle tree {stream: merkle}
 - [ ] P1-06 Evidence bundles {stream: merkle}
 - [ ] P1-07 Submission pipeline: structural checks and the link step
 - [ ] P1-08 Submission pipeline: window checks and the stub interpreter
@@ -169,3 +169,7 @@ Interpretation: Rules.static_lane_alg falls back to MlDsa44 on unknown name; all
 
 build.rs: new_registration/new_delegation(DelegationParams)/new_revocation/new_submission, ChainSigner (new() starts next_index=1; authorize, authorize_at), StaticSigner, first_commitment(alg,&seed), commitment_at(alg,&seed,index), party_of, id_of. Signing failure -> empty sig, no panic. Tests: tests/build.rs (7).
 Interpretation: key indices are 1-based per PROTO 4.5.
+
+### P1-03 — 9a45e55
+
+apply dispatches on 5 variants (QuantumDay -> Malformed until P3-01). apply_registration: root alg/label<=64 -> Malformed; self_sig -> BadRootSignature; dup -> Duplicate (not DuplicateParty). Delegation/revocation still stubs in identity.rs. Tests: tests/registration.rs (7).
