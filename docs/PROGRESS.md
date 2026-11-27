@@ -36,7 +36,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-12 Scenarios S4 and S5 as in-process ledger tests
 - [x] P1-13 Phase 1 end: push and manual checks
 - [x] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
-- [ ] P2-02 The Iou template
+- [x] P2-02 The Iou template
 - [ ] P2-03 Replace the stub interpreter in the ledger
 - [ ] P2-04 Sequencer core: clock, queue, record time, batching
 - [ ] P2-05 Sequencer persistence and shared boot code
@@ -217,3 +217,7 @@ Full kukulu_verify green. Push: pushed build/2026-11-27 to origin. Human: run `c
 ### P2-01 — 3e97321
 
 hw-contracts crate added (workspace member). API: Template/Choice traits, Registry{new,register(&'static dyn Template),get,names,builtin()=empty}, Ctx{create,exercise,record_time}, Effects{created (still active, creation order), archived (store ids only)}, interpret(registry,&store,&dyn HashFn,&SubmissionId,t,&Command,&authority), command_scope. Overlay over &store (no clone). Check order Create: UnknownTemplate, check_create, signatories subset (E_AUTHORIZATION). Exercise: active, template, choice, controllers. MAX_NESTING=32 private const guard (not a SPEC tunable) -> E_CHOICE_FAILED. Body Reject propagates unchanged (bodies return ChoiceFailed for own failures). Tests: tests/interpreter.rs (13); a test-only HashFn since crate cannot depend on hw-crypto. hw-ledger does not yet depend on it in code (P2-03).
+
+### P2-02 — 926e026
+
+iou.rs: IouArgs, TransferArgs (Encode/Decode, to_bytes()), pub static IOU, pub fn decode_args<T: Decode>(bytes)->Result<T,Reject BadArgs> (reusable by P3-05). Registry::builtin() registers Iou. Redeem rejects non-empty choice args with E_BAD_ARGS. Tests: tests/iou.rs (9), uses a test-only HashFn.
