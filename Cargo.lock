@@ -634,6 +634,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-participant"
+version = "0.1.0"
+dependencies = [
+ "hw-contracts",
+ "hw-crypto",
+ "hw-ledger",
+ "hw-sequencer",
+ "hw-types",
+ "tempfile",
+]
+
+[[package]]
 name = "hw-sequencer"
 version = "0.1.0"
 dependencies = [

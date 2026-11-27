@@ -1,0 +1,19 @@
+[package]
+name = "hw-participant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hw-types = { path = "../hw-types" }
+hw-crypto = { path = "../hw-crypto" }
+hw-contracts = { path = "../hw-contracts" }
+hw-ledger = { path = "../hw-ledger" }
+hw-sequencer = { path = "../hw-sequencer" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "hw-participant"
+path = "src/main.rs"

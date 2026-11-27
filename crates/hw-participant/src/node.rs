@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The participant node: genesis, keystore, submit, and verify-and-replay of every
+//! batch. Validity is decided by `hw_ledger::apply`, never here.
+
+use crate::keystore::Keystore;
+use crate::link::SequencerLink;
+use hw_crypto::registry::{root_scheme, seal};
+use hw_ledger::build::{new_registration, party_of};
+use hw_ledger::evidence::try_evidence;
+use hw_ledger::hashes::{delegation_id, party_id};
+use hw_ledger::state::genesis_state;
+use hw_ledger::{Divergence, State, state_digest, verify_and_replay};
+use hw_sequencer::clock::Clock;
+use hw_sequencer::log::{BatchLog, read_batches};
+use hw_types::alg::AlgId;
+use hw_types::batch::{Batch, BatchHeader, Evidence};
+use hw_types::canon::{from_bytes, to_bytes};
+use hw_types::config::Config;
+use hw_types::contract::Contract;
+use hw_types::genesis::Genesis;
+use hw_types::ids::{DelegationId, PartyId, SubmissionId};
+use hw_types::records::Envelope;
+use hw_types::reject::Outcome;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// A source of random bytes, supplied by the caller.
+pub type Entropy = Box<dyn FnMut(&mut [u8]) + Send>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NodeError {
+    /// The link to the ordering service failed; the node may retry.
+    Link(String),
+    /// A batch did not verify or replay; the node has stopped.
+    Divergence(Divergence),
+    /// The node stopped earlier because of a divergence.
+    Halted(String),
+    /// A local problem: configuration, keystore, files, randomness.
+    Local(String),
+}
+
+impl fmt::Display for NodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NodeError::Link(e) => write!(f, "link: {e}"),
+            NodeError::Divergence(d) => write!(f, "divergence: {d}"),
+            NodeError::Halted(e) => write!(f, "halted after {e}"),
+            NodeError::Local(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for NodeError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubmissionStatus {
+    Pending,
+    Done {
+        record_time: u64,
+        outcome: Outcome,
+        height: u64,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartyStatus {
+    /// The party is in the replayed ledger state.
+    pub registered: bool,
+    /// The outcome of the registration envelope, once sequenced.
+    pub outcome: Option<Outcome>,
+    pub root_signatures: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Located {
+    record_time: u64,
+    outcome: Outcome,
+    height: u64,
+    entry: u32,
+}
+
+pub struct Participant {
+    pub(crate) link: Box<dyn SequencerLink>,
+    pub(crate) config: Config,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) entropy: Entropy,
+    pub(crate) keystore: Keystore,
+    pub(crate) genesis: Genesis,
+    pub(crate) state: State,
+    batches: Vec<Batch>,
+    log: Option<BatchLog>,
+    submissions: BTreeMap<SubmissionId, Located>,
+    delegations: BTreeMap<DelegationId, Outcome>,
+    registrations: BTreeMap<PartyId, Outcome>,
+    pub(crate) root_signatures: BTreeMap<PartyId, u64>,
+    halted: Option<String>,
+}
+
+impl Participant {
+    /// Fetch genesis, open the keystore and the verified batch copy under
+    /// `data_dir` (if any) and replay what is already there.
+    pub fn new(
+        mut link: Box<dyn SequencerLink>,
+        config: Config,
+        data_dir: Option<PathBuf>,
+        clock: Arc<dyn Clock>,
+        entropy: Entropy,
+    ) -> Result<Participant, NodeError> {
+        let bytes = link.genesis().map_err(NodeError::Link)?;
+        let genesis: Genesis = from_bytes(&bytes, u32::MAX)
+            .map_err(|e| NodeError::Local(format!("undecodable genesis: {e:?}")))?;
+        let state = genesis_state(&genesis, &config);
+        let keystore = Keystore::open(data_dir.as_ref().map(|d| d.join("keystore")))
+            .map_err(NodeError::Local)?;
+        let mut node = Participant {
+            link,
+            config,
+            clock,
+            entropy,
+            keystore,
+            genesis,
+            state,
+            batches: Vec::new(),
+            log: None,
+            submissions: BTreeMap::new(),
+            delegations: BTreeMap::new(),
+            registrations: BTreeMap::new(),
+            root_signatures: BTreeMap::new(),
+            halted: None,
+        };
+        if let Some(dir) = data_dir {
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| NodeError::Local(format!("create {}: {e}", dir.display())))?;
+            let path = dir.join("batches.log");
+            if path.exists() {
+                for batch in read_batches(&path).map_err(NodeError::Local)? {
+                    node.accept(batch)?;
+                }
+            }
+            node.log = Some(BatchLog::open(&path).map_err(NodeError::Local)?);
+        }
+        Ok(node)
+    }
+
+    fn check_running(&self) -> Result<(), NodeError> {
+        match &self.halted {
+            Some(why) => Err(NodeError::Halted(why.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Verify, replay and index one batch. A divergence stops the node for good.
+    fn accept(&mut self, batch: Batch) -> Result<(), NodeError> {
+        let prev: Option<BatchHeader> = self.batches.last().map(|b| b.header.clone());
+        if let Err(d) = verify_and_replay(
+            &mut self.state,
+            prev.as_ref(),
+            &batch,
+            &self.genesis.ordering_pk,
+        ) {
+            self.halted = Some(format!("{d}"));
+            return Err(NodeError::Divergence(d));
+        }
+        self.index(&batch);
+        self.batches.push(batch);
+        Ok(())
+    }
+
+    fn index(&mut self, batch: &Batch) {
+        let height = batch.header.height;
+        for (i, e) in batch.entries.iter().enumerate() {
+            let Some(outcome) = e.outcome() else {
+                continue;
+            };
+            match &e.envelope {
+                Envelope::Submission(s) => {
+                    // The first sequencing of an id is the one a holder waits for.
+                    self.submissions.entry(s.submission_id).or_insert(Located {
+                        record_time: e.record_time,
+                        outcome,
+                        height,
+                        entry: u32::try_from(i).unwrap_or(u32::MAX),
+                    });
+                }
+                Envelope::Delegation(d) => {
+                    self.delegations.entry(delegation_id(d)).or_insert(outcome);
+                }
+                Envelope::PartyRegistration(r) => {
+                    self.registrations
+                        .entry(party_id(r.root_alg, &r.root_pk))
+                        .or_insert(outcome);
+                }
+                Envelope::Revocation(_) | Envelope::QuantumDay(_) => {}
+            }
+        }
+    }
+
+    /// Pull batches from the next height, verify and replay each. Returns how many
+    /// were applied.
+    pub fn sync(&mut self, wait_ms: u64) -> Result<usize, NodeError> {
+        self.check_running()?;
+        let next = self.height() + 1;
+        let batches = self.link.batches(next, wait_ms).map_err(NodeError::Link)?;
+        let mut applied = 0;
+        for batch in batches {
+            if batch.header.height < next + applied as u64 {
+                continue;
+            }
+            self.accept(batch)?;
+            if let (Some(log), Some(last)) = (&mut self.log, self.batches.last()) {
+                log.append(last).map_err(NodeError::Local)?;
+            }
+            applied += 1;
+        }
+        Ok(applied)
+    }
+
+    /// Submit an already built envelope: sealed to the ordering service when
+    /// `submit.sealed`, plain otherwise.
+    pub fn submit_envelope(&mut self, envelope: &Envelope) -> Result<[u8; 16], NodeError> {
+        self.check_running()?;
+        let plain = to_bytes(envelope);
+        if !self.config.submit.sealed {
+            return self.link.submit(&plain, false).map_err(NodeError::Link);
+        }
+        let mut eph_sk = [0u8; 32];
+        let mut kem_rnd = [0u8; 32];
+        let mut nonce = [0u8; 12];
+        (self.entropy)(&mut eph_sk);
+        (self.entropy)(&mut kem_rnd);
+        (self.entropy)(&mut nonce);
+        let sealed = seal()
+            .seal(
+                &self.genesis.seal_x25519_pk,
+                &self.genesis.seal_mlkem_pk,
+                &plain,
+                &eph_sk,
+                &kem_rnd,
+                &nonce,
+            )
+            .ok_or_else(|| NodeError::Local("sealing failed".into()))?;
+        self.link
+            .submit(&to_bytes(&sealed), true)
+            .map_err(NodeError::Link)
+    }
+
+    /// Generate a root key, store it, and submit its `PartyRegistration`.
+    pub fn create_party(&mut self, label: &str) -> Result<PartyId, NodeError> {
+        self.check_running()?;
+        let alg = AlgId::from_name(&self.config.algs.root)
+            .filter(|a| a.is_root())
+            .ok_or_else(|| {
+                NodeError::Local(format!("unknown root algorithm {}", self.config.algs.root))
+            })?;
+        let scheme = root_scheme(alg)
+            .ok_or_else(|| NodeError::Local(format!("no scheme for {}", alg.name())))?;
+        let mut seed = vec![0u8; scheme.seed_len()];
+        (self.entropy)(&mut seed);
+        let keys = scheme
+            .keygen(&seed)
+            .ok_or_else(|| NodeError::Local("root key generation failed".into()))?;
+        let id = party_of(scheme, &keys);
+        self.keystore
+            .put_root(id, alg.to_u8(), seed)
+            .map_err(NodeError::Local)?;
+        let registration = new_registration(scheme, &keys, label);
+        self.count_root_signature(&id);
+        self.submit_envelope(&Envelope::PartyRegistration(registration))?;
+        Ok(id)
+    }
+
+    pub(crate) fn count_root_signature(&mut self, party: &PartyId) {
+        *self.root_signatures.entry(*party).or_insert(0) += 1;
+    }
+
+    pub fn root_signature_count(&self, party: &PartyId) -> u64 {
+        self.root_signatures.get(party).copied().unwrap_or(0)
+    }
+
+    pub fn party_status(&self, id: &PartyId) -> PartyStatus {
+        PartyStatus {
+            registered: self.state.parties.contains_key(id),
+            outcome: self.registrations.get(id).copied(),
+            root_signatures: self.root_signature_count(id),
+        }
+    }
+
+    /// The outcome of a sequenced delegation, if it has been sequenced.
+    pub fn delegation_outcome(&self, id: &DelegationId) -> Option<Outcome> {
+        self.delegations.get(id).copied()
+    }
+
+    /// The height of the last verified batch.
+    pub fn height(&self) -> u64 {
+        self.batches.len() as u64
+    }
+
+    pub fn health(&self) -> (u64, [u8; 32]) {
+        (self.height(), state_digest(&self.state))
+    }
+
+    pub fn submission(&self, id: &SubmissionId) -> SubmissionStatus {
+        match self.submissions.get(id) {
+            Some(l) => SubmissionStatus::Done {
+                record_time: l.record_time,
+                outcome: l.outcome,
+                height: l.height,
+            },
+            None => SubmissionStatus::Pending,
+        }
+    }
+
+    /// Active contracts, optionally filtered by template and by a signatory or
+    /// observer.
+    pub fn contracts(&self, template: Option<&str>, party: Option<PartyId>) -> Vec<Contract> {
+        self.state
+            .contracts
+            .values()
+            .filter(|c| template.is_none_or(|t| c.template == t))
+            .filter(|c| {
+                party.is_none_or(|p| c.signatories.contains(&p) || c.observers.contains(&p))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Evidence for a sequenced submission, from the verified batch copy.
+    pub fn evidence(&self, id: &SubmissionId) -> Option<Evidence> {
+        let l = self.submissions.get(id)?;
+        let batch = self
+            .batches
+            .get(usize::try_from(l.height).ok()?.checked_sub(1)?)?;
+        try_evidence(batch, l.entry)
+    }
+
+    pub fn genesis(&self) -> &Genesis {
+        &self.genesis
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn keystore(&self) -> &Keystore {
+        &self.keystore
+    }
+
+    pub fn now_micros(&self) -> u64 {
+        self.clock.now_micros()
+    }
+}
