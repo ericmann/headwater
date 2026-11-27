@@ -7,3 +7,6 @@ license.workspace = true
 [dependencies]
 hw-types = { path = "../hw-types" }
 hw-crypto = { path = "../hw-crypto" }
+
+[dev-dependencies]
+proptest = "1"

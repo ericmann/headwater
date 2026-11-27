@@ -486,6 +486,7 @@ version = "0.1.0"
 dependencies = [
  "hw-crypto",
  "hw-types",
+ "proptest",
 ]
 
 [[package]]
