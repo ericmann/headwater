@@ -18,6 +18,8 @@ pub const ID: &str = "S7";
 pub const TITLE: &str = "lanes, pipelining and an abandoned submission";
 /// The drop hook: the first lane to sign index 121 (see the file).
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S7.env");
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S7: A submits 400 creates.
 const CREATES: usize = 400;
@@ -34,6 +36,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

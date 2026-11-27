@@ -5,18 +5,85 @@
 //! and the verdict is computed from the recorded expectations and nothing else.
 
 use hw_types::reject::Outcome;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::io::Write;
 use std::path::Path;
 
+/// What one transcript line is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    Event,
+    Outcome,
+    Measured,
+    Note,
+    /// An un-numbered expectation.
+    Check,
+    /// A numbered expectation (it has an assertion id).
+    Assertion,
+    Verdict,
+}
+
+impl EventKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EventKind::Event => "event",
+            EventKind::Outcome => "outcome",
+            EventKind::Measured => "measured",
+            EventKind::Note => "note",
+            EventKind::Check => "check",
+            EventKind::Assertion => "assertion",
+            EventKind::Verdict => "verdict",
+        }
+    }
+}
+
+/// One line of the transcript and the typed values it was written from.
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub seq: usize,
+    pub kind: EventKind,
+    /// The exact text line.
+    pub line: String,
+    pub assertion: Option<String>,
+    pub holds: Option<bool>,
+    pub record_time: Option<u64>,
+    pub outcome: Option<Outcome>,
+    pub expected: Option<Outcome>,
+    pub batch: Option<u64>,
+    pub name: Option<String>,
+    pub value: Option<String>,
+}
+
+impl Event {
+    fn new(kind: EventKind, line: String) -> Event {
+        Event {
+            seq: 0,
+            kind,
+            line,
+            assertion: None,
+            holds: None,
+            record_time: None,
+            outcome: None,
+            expected: None,
+            batch: None,
+            name: None,
+            value: None,
+        }
+    }
+}
+
 pub struct Transcript {
     id: String,
     title: String,
-    lines: Vec<String>,
-    /// The first expectation that did not hold.
-    first_failure: Option<String>,
+    events: Vec<Event>,
+    /// The first expectation that did not hold: its assertion id, if numbered, and text.
+    first_failure: Option<(Option<String>, String)>,
     expectations: usize,
     finished: bool,
+    /// The assertion ids the scenario registered.
+    registered: Vec<String>,
 }
 
 impl Transcript {
@@ -29,22 +96,35 @@ impl Transcript {
         Transcript {
             id: id.to_string(),
             title: title.to_string(),
-            lines: Vec::new(),
+            events: Vec::new(),
             first_failure: None,
             expectations: 0,
             finished: false,
+            registered: Vec::new(),
         }
     }
 
-    fn push(&mut self, line: String) {
-        println!("{line}");
-        self.lines.push(line);
+    /// Record the assertion ids the scenario declares.
+    pub fn register_assertions(&mut self, ids: &[&str]) {
+        self.registered = ids.iter().map(|s| s.to_string()).collect();
+    }
+
+    pub fn registered_assertions(&self) -> &[String] {
+        &self.registered
+    }
+
+    fn push(&mut self, mut event: Event) {
+        println!("{}", event.line);
+        event.seq = self.events.len();
+        self.events.push(event);
     }
 
     /// `[S3] t=<record time> <text>`.
     pub fn event(&mut self, record_time: u64, text: &str) {
         let line = format!("[{}] t={} {}", self.id, record_time, text);
-        self.push(line);
+        let mut e = Event::new(EventKind::Event, line);
+        e.record_time = Some(record_time);
+        self.push(e);
     }
 
     /// `[S3] t=<record time> outcome=<outcome> batch=<height>`.
@@ -53,41 +133,83 @@ impl Transcript {
             "[{}] t={} outcome={} batch={}",
             self.id, record_time, outcome, height
         );
-        self.push(line);
+        let mut e = Event::new(EventKind::Outcome, line);
+        e.record_time = Some(record_time);
+        e.outcome = Some(*outcome);
+        e.batch = Some(height);
+        self.push(e);
     }
 
     /// A measured value, printed as measured.
     pub fn measured(&mut self, name: &str, value: impl Display) {
         let line = format!("[{}] measured {}={}", self.id, name, value);
-        self.push(line);
+        let mut e = Event::new(EventKind::Measured, line);
+        e.name = Some(name.to_string());
+        e.value = Some(value.to_string());
+        self.push(e);
     }
 
     /// A line of context that is not an expectation.
     pub fn verdict_note(&mut self, text: &str) {
         let line = format!("[{}] note {}", self.id, text);
-        self.push(line);
+        self.push(Event::new(EventKind::Note, line));
     }
 
-    /// Record one expectation. The scenario goes on either way; the verdict
-    /// reports the first one that did not hold.
-    pub fn expect(&mut self, holds: bool, what: &str) {
+    fn record(&mut self, id: Option<&str>, holds: bool, what: &str, mut e: Event) {
         self.expectations += 1;
-        let word = if holds { "held" } else { "did not hold" };
-        let line = format!("[{}] expect {}: {}", self.id, word, what);
-        self.push(line);
+        e.holds = Some(holds);
+        e.assertion = id.map(str::to_string);
+        self.push(e);
         if !holds && self.first_failure.is_none() {
-            self.first_failure = Some(what.to_string());
+            self.first_failure = Some((id.map(str::to_string), what.to_string()));
         }
     }
 
-    /// An expectation about an outcome, with both sides printed.
+    /// Record one un-numbered expectation. The scenario goes on either way; the
+    /// verdict reports the first one that did not hold.
+    pub fn expect(&mut self, holds: bool, what: &str) {
+        let word = if holds { "held" } else { "did not hold" };
+        let line = format!("[{}] expect {}: {}", self.id, word, what);
+        self.record(None, holds, what, Event::new(EventKind::Check, line));
+    }
+
+    /// An un-numbered expectation about an outcome, with both sides printed.
     pub fn expect_outcome(&mut self, actual: &Outcome, expected: &Outcome, what: &str) {
         let holds = actual == expected;
         let text = format!("{what} (expected {expected}, got {actual})");
-        self.expect(holds, &text);
+        let word = if holds { "held" } else { "did not hold" };
+        let line = format!("[{}] expect {}: {}", self.id, word, text);
+        let mut e = Event::new(EventKind::Check, line);
+        e.outcome = Some(*actual);
+        e.expected = Some(*expected);
+        self.record(None, holds, &text, e);
     }
 
-    /// How many expectations have been recorded.
+    /// A numbered expectation: `[S3] assert S3-E1 held: <what>`.
+    pub fn assert_that(&mut self, id: &str, holds: bool, what: &str) {
+        let word = if holds { "held" } else { "did not hold" };
+        let line = format!("[{}] assert {} {}: {}", self.id, id, word, what);
+        self.record(
+            Some(id),
+            holds,
+            what,
+            Event::new(EventKind::Assertion, line),
+        );
+    }
+
+    /// A numbered expectation about an outcome, with both sides printed.
+    pub fn assert_outcome(&mut self, id: &str, actual: &Outcome, expected: &Outcome, what: &str) {
+        let holds = actual == expected;
+        let text = format!("{what} (expected {expected}, got {actual})");
+        let word = if holds { "held" } else { "did not hold" };
+        let line = format!("[{}] assert {} {}: {}", self.id, id, word, text);
+        let mut e = Event::new(EventKind::Assertion, line);
+        e.outcome = Some(*actual);
+        e.expected = Some(*expected);
+        self.record(Some(id), holds, &text, e);
+    }
+
+    /// How many expectations (numbered or not) have been recorded.
     pub fn expectation_count(&self) -> usize {
         self.expectations
     }
@@ -105,11 +227,14 @@ impl Transcript {
         }
         self.finished = true;
         let line = match (&self.first_failure, self.expectations) {
-            (Some(first), _) => format!("[{}] FAIL {}", self.id, first),
+            (Some((Some(id), what)), _) => format!("[{}] FAIL {} {}", self.id, id, what),
+            (Some((None, what)), _) => format!("[{}] FAIL {}", self.id, what),
             (None, 0) => format!("[{}] FAIL no expectation was recorded", self.id),
             (None, _) => format!("[{}] PASS {}", self.id, self.title),
         };
-        self.push(line);
+        let mut e = Event::new(EventKind::Verdict, line);
+        e.holds = Some(self.holds());
+        self.push(e);
         self.holds()
     }
 
@@ -119,22 +244,97 @@ impl Transcript {
         self.expect(false, &format!("scenario completed: {why}"));
     }
 
-    pub fn lines(&self) -> &[String] {
-        &self.lines
+    pub fn lines(&self) -> Vec<String> {
+        self.events.iter().map(|e| e.line.clone()).collect()
+    }
+
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    /// The ids of the numbered expectations that did not hold, in order.
+    pub fn failed_assertions(&self) -> Vec<String> {
+        self.events
+            .iter()
+            .filter(|e| e.kind == EventKind::Assertion && e.holds == Some(false))
+            .filter_map(|e| e.assertion.clone())
+            .collect()
+    }
+
+    /// The distinct assertion ids used so far, in first-use order.
+    pub fn assertions_seen(&self) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        for e in &self.events {
+            if let Some(id) = &e.assertion
+                && seen.insert(id.clone())
+            {
+                out.push(id.clone());
+            }
+        }
+        out
     }
 
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    /// Write `<dir>/<id>.txt`.
+    fn event_json(&self, e: &Event) -> Value {
+        let mut o = serde_json::Map::new();
+        o.insert("seq".into(), json!(e.seq));
+        o.insert("kind".into(), json!(e.kind.as_str()));
+        o.insert("scenario".into(), json!(self.id));
+        o.insert("line".into(), json!(e.line));
+        if let Some(a) = &e.assertion {
+            o.insert("assertion".into(), json!(a));
+        }
+        if let Some(h) = e.holds {
+            o.insert("holds".into(), json!(h));
+        }
+        if let Some(t) = e.record_time {
+            o.insert("record_time".into(), json!(t));
+        }
+        if let Some(out) = &e.outcome {
+            o.insert("outcome".into(), json!(out.to_string()));
+            o.insert("outcome_index".into(), json!(out.to_u8()));
+        }
+        if let Some(x) = &e.expected {
+            o.insert("expected".into(), json!(x.to_string()));
+        }
+        if let Some(b) = e.batch {
+            o.insert("batch".into(), json!(b));
+        }
+        if let Some(n) = &e.name {
+            o.insert("name".into(), json!(n));
+        }
+        if let Some(v) = &e.value {
+            o.insert("value".into(), json!(v));
+        }
+        Value::Object(o)
+    }
+
+    /// The whole transcript as one JSON object.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "scenario": self.id,
+            "title": self.title,
+            "passed": self.holds(),
+            "assertions": self.registered,
+            "events": self.events.iter().map(|e| self.event_json(e)).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Write `<dir>/<id>.txt` and `<dir>/<id>.json`.
     pub fn write_to(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let mut f = std::fs::File::create(dir.join(format!("{}.txt", self.id)))?;
-        for l in &self.lines {
-            writeln!(f, "{l}")?;
+        for e in &self.events {
+            writeln!(f, "{}", e.line)?;
         }
-        Ok(())
+        let mut j = std::fs::File::create(dir.join(format!("{}.json", self.id)))?;
+        let text = serde_json::to_string_pretty(&self.to_json())
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        writeln!(j, "{text}")
     }
 }
 

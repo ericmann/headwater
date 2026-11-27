@@ -19,6 +19,8 @@ pub const ID: &str = "S12";
 pub const TITLE: &str = known_gap_title();
 /// S12 alone switches on the debug queue and widens the batch interval.
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S12.env");
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S12, first run: tau is this fraction of the batch interval (one tenth).
 const BELOW_INTERVAL_DIVISOR: u64 = 10;
@@ -41,6 +43,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

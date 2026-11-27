@@ -41,6 +41,8 @@ pub struct Scenario {
     pub title: &'static str,
     /// Appended to the default settings; `KEY=VALUE` lines.
     pub settings: &'static str,
+    /// The ids of the numbered assertions the scenario makes (`S3-E1`, ...).
+    pub assertions: &'static [&'static str],
     pub run: fn(&mut dyn DemoEnv, &mut Transcript),
 }
 
@@ -123,6 +125,7 @@ pub fn run_scenarios_in(
         let mut env = make(sc)?;
         let budget_secs = env.config().demo.max_scenario_secs;
         let mut t = Transcript::with_title(sc.id, sc.title);
+        t.register_assertions(sc.assertions);
         let started = Instant::now();
         let run = sc.run;
         let ran = catch_unwind(AssertUnwindSafe(|| run(env.as_mut(), &mut t)));
@@ -132,6 +135,7 @@ pub fn run_scenarios_in(
         if t.expectation_count() == 0 {
             t.expect(false, "the scenario recorded no expectation");
         }
+        check_assertion_ids(sc, &mut t);
         let elapsed = started.elapsed().as_secs_f64();
         t.measured("elapsed_secs", format!("{elapsed:.3}"));
         t.expect(
@@ -148,6 +152,25 @@ pub fn run_scenarios_in(
         summary.results.push((sc.id.to_string(), passed));
     }
     Ok(summary)
+}
+
+/// A scenario that registers assertion ids must use exactly those: an id used but not
+/// registered, and a registered id that never ran, each fail it.
+fn check_assertion_ids(sc: &Scenario, t: &mut Transcript) {
+    if sc.assertions.is_empty() {
+        return;
+    }
+    for id in t.assertions_seen() {
+        if !sc.assertions.contains(&id.as_str()) {
+            t.expect(false, &format!("assertion {id} is not registered"));
+        }
+    }
+    let seen = t.assertions_seen();
+    for id in sc.assertions {
+        if !seen.iter().any(|s| s == id) {
+            t.expect(false, &format!("registered assertion {id} never ran"));
+        }
+    }
 }
 
 /// Resolve ids (`all` or names) against the registered table and run them. An

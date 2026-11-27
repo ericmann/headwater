@@ -20,6 +20,8 @@ pub const ID: &str = "S11";
 pub const TITLE: &str = "an adversary who has the key";
 /// The adversary needs the escrow, the tap and one unsealed participant (SPEC 6.5).
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S11.env");
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// A holds two Ious of these amounts; scenarios.md S11 forges a transfer of "A's
 /// other Iou".
@@ -39,6 +41,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

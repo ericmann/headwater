@@ -48,6 +48,7 @@ fn sc(
         id,
         title: "a test scenario",
         settings,
+        assertions: &[],
         run,
     }
 }

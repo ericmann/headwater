@@ -14,6 +14,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S9";
 pub const TITLE: &str = "moving the date";
 pub const SETTINGS: &str = "";
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S9: T' honours the notice period by one second.
 const EARLY_MARGIN_MS: u64 = NOTICE_MARGIN_MS;
@@ -31,6 +33,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

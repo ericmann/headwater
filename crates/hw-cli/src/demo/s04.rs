@@ -15,6 +15,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S4";
 pub const TITLE: &str = "revocation and supersession";
 pub const SETTINGS: &str = "";
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S4: A has lanes L1 and L2.
 const INITIAL_LANES: u32 = 2;
@@ -25,6 +27,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

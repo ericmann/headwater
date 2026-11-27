@@ -15,6 +15,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S3";
 pub const TITLE: &str = "record time decides expiry";
 pub const SETTINGS: &str = "";
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S3: a lane with `not_after` two seconds ahead.
 const LANE_SECONDS: u64 = 2;
@@ -30,6 +32,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

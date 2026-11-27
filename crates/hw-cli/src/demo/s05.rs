@@ -13,12 +13,15 @@ use hw_types::reject::Outcome;
 pub const ID: &str = "S5";
 pub const TITLE: &str = "evidence without trusting classical signatures";
 pub const SETTINGS: &str = "";
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 pub fn scenario() -> Scenario {
     Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

@@ -20,6 +20,8 @@ pub const ID: &str = "S2";
 pub const TITLE: &str = "a key is good once";
 /// S2 signs with the first single-use key, which only the escrow (SPEC 6.5) releases.
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S2.env");
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S2: the lane was used once.
 const LANE_USES: u64 = 1;
@@ -34,6 +36,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

@@ -18,6 +18,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S8";
 pub const TITLE: &str = "quantum day";
 pub const SETTINGS: &str = "";
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S8: the effective time is `quantum_day.min_notice_ms` plus one second.
 pub(crate) const NOTICE_MARGIN_MS: u64 = 1_000;
@@ -34,6 +36,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

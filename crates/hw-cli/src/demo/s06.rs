@@ -18,6 +18,8 @@ use std::collections::BTreeSet;
 pub const ID: &str = "S6";
 pub const TITLE: &str = "authority follows the contract";
 pub const SETTINGS: &str = "";
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S6: `Iou { issuer: A, owner: B, amount: 100 }`.
 const IOU_AMOUNT: u64 = 100;
@@ -29,6 +31,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }

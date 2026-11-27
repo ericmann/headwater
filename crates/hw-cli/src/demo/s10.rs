@@ -24,6 +24,8 @@ use std::cell::RefCell;
 pub const ID: &str = "S10";
 pub const TITLE: &str = "two-of-three without threshold signatures";
 pub const SETTINGS: &str = "";
+/// The numbered assertions of this scenario; none are registered yet.
+pub const ASSERTIONS: &[&str] = &[];
 
 /// scenarios.md S10: the treasury needs two approvals out of three members.
 const THRESHOLD: u32 = 2;
@@ -68,6 +70,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }
