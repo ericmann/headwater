@@ -5,7 +5,7 @@ Started: 2026-11-27T03:31:50.938Z
 
 ## Tasks
 
-- [ ] P0-01 Workspace scaffold, toolchain pin, license files
+- [x] P0-01 Workspace scaffold, toolchain pin, license files
 - [ ] P0-02 Header and dependency check scripts with exit-contract tests
 - [ ] P0-03 Spike: the cryptographic crates build together
 - [ ] P0-04 Canonical encoding
@@ -82,3 +82,7 @@ Started: 2026-11-27T03:31:50.938Z
 ## Log
 
 (one entry per task, appended by implement)
+
+### P0-01 — 6e40c14
+
+Scaffold done. Toolchain pinned 1.99.1. Tests: scaffold.rs (2). Interpretation: none.
