@@ -24,13 +24,17 @@ A proof-of-concept ledger: post-quantum root keys, single-use classical keys beh
 - typecheck: `cargo check --workspace --all-targets --locked`
 - lint: `cargo fmt --all -- --check`
 - lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- lint: `./scripts/check-headers.sh` and `./scripts/check-deps.sh` (from P0-02)
+- lint: `./scripts/check-headers.sh` and `./scripts/check-deps.sh`
 - test: `cargo test --workspace --locked`
-- one filter: `bash -o pipefail -c "cargo test --workspace --locked -- <filter> 2>&1 | tee /dev/stderr | grep -Ec 'test result: ok\. [1-9]' >/dev/null"` (cargo exits zero when a filter matches nothing)
-- build: `docker compose -f deploy/compose.yaml build` (from P2-16)
-- scenarios over compose: `./scripts/demo.sh <ids|all>` (extra verify from P2-18 when `deploy/`, `scripts/`, `crates/hw-sequencer/`, `crates/hw-participant/`, `crates/hw-cli/` or `crates/hw-adversary/` is touched; exclusive, up to 30 minutes)
+- one filter: `bash -c 'f=$(mktemp); cargo test --workspace --locked -- <filter> >"$f" 2>&1; s=$?; cat "$f"; [ "$s" -eq 0 ] && grep -Eq "test result: ok\. [1-9]" "$f"'` (cargo exits zero when a filter matches nothing; no `tee`, no pipe)
+- build: `docker compose -f deploy/compose.yaml build`
+- scenarios over compose: `./scripts/demo.sh <ids|all>` (extra verify when `deploy/`, `scripts/`, `crates/hw-sequencer/`, `crates/hw-participant/`, `crates/hw-cli/` or `crates/hw-adversary/` is touched; exclusive, up to 30 minutes)
 - scenarios in process: `cargo run -p hw-cli --bin hw -- demo all --in-process`
-- bench: `./scripts/bench.sh` (about ten minutes, never a verify command); `./scripts/bench.sh --quick` (extra verify for `crates/hw-bench/` from P4-09)
+- bench: `./scripts/bench.sh` (about ten minutes, never a verify command); `./scripts/bench.sh --quick`, then `hw-bench check` on its result (extra verify for `crates/hw-bench/`)
+- restart and smoke over compose: `./scripts/smoke.sh`, `./scripts/recovery.sh` (extra verify, exclusive, for `deploy/`, `crates/hw-sequencer/`, `crates/hw-participant/`)
+- simulation: `./scripts/soak.sh` (extra verify for `crates/hw-sim/`); one seed: `cargo run --release -p hw-sim --bin hw-sim -- run --seed <n>`
+- everything: `./scripts/preflight.sh [--quick] [--full] [--no-docker] [--scenarios "<ids>"] [--bench]` (never a verify command; last line `preflight: PASS` or `preflight: FAIL <step>`); `./scripts/fresh-clone.sh` runs it in a clone of `HEAD`
+- never a verify command: `./scripts/check-vectors.sh` (network; `--offline` also runs as a test), `./scripts/check-docs.sh` (network), `./scripts/mutants.sh`, `./scripts/evidence.sh`, `./scripts/tour.sh`, `./scripts/bless-transcripts.sh`
 
 ## Module map
 
@@ -66,6 +70,15 @@ Checked by `docs/kukulu.json` `constraints` (ids in brackets). The patterns are 
 - Under `crates/hw-sequencer/` only `src/clock.rs` names `SystemTime`, `Instant::now` or `UNIX_EPOCH`. [sequencer-clock-only-in-clock-rs]
 - Nothing under `crates/hw-adversary/` names `hw_participant`, `hw-participant` or `keystore`. [adversary-no-keystore]
 - `HW_DEBUG_QUEUE` is set to `1` only in `deploy/scenarios/S12.env`. [debug-queue-only-in-s12]
+- No `Duration` is built from a numeric literal under `crates/` outside `config.rs`, `tests/` directories, `crates/hw-participant/examples/` and `crates/hw-bench/src/sweeps.rs`. [no-literal-durations]
+- No test file names a URL beyond loopback, the compose service names or `example.invalid`. [no-network-in-tests]
+- Under `crates/hw-sim/src/` no line matches `SystemTime|Instant::|thread_rng|OsRng|getrandom|os_random|SystemClock`. [sim-reproducible]
+- `crates/hw-sim/src/model.rs` and `oracle.rs` name neither `hw_ledger` nor `hw_contracts::interpreter`. [sim-model-independent-of-ledger]
+- `with_applier`, `restore_with_applier`, `build_batch_with` and `verify_and_replay_with` are named only in `crates/hw-ledger/src/batch.rs` and `lib.rs`, `crates/hw-sequencer/src/core.rs`, `crates/hw-participant/src/node.rs`, those three crates' tests and `crates/hw-sim/`. [applier-hook-only-in-sim]
+- In `docs/video/storyboard.toml` every `narration` is one single-line string with no digit. [no-digits-in-narration, narration-on-one-line]
+- No workflow under `.github/workflows/` has a trigger other than `workflow_dispatch`. [workflow-no-automatic-trigger]
+- Nothing under `crates/` or `scripts/` except `scripts/bless-transcripts.sh` writes, copies or moves a file into `docs/transcripts`. [goldens-written-only-by-bless]
+- No heading under `docs/guide/`, `docs/video/`, `docs/testing/`, `docs/CLAIMS.md` or `docs/api.md` contains the working name. [working-name-not-in-new-headings]
 
 Checked by scripts and tests, not by a line pattern:
 
@@ -73,6 +86,11 @@ Checked by scripts and tests, not by a line pattern:
 - Dependency direction and "no cryptographic crate in any `Cargo.toml` outside `crates/hw-crypto/`" (`./scripts/check-deps.sh`, `crates/hw-crypto/tests/dep_direction.rs`); every crate root has `#![forbid(unsafe_code)]` (same test).
 - Every SPEC section 5 key exists in `Config` with its default (`crates/hw-types/tests/config_defaults.rs`).
 - `Reject` strings equal PROTO §6.3 (`crates/hw-types/tests/vocab.rs`); `apply` never panics (`crates/hw-ledger/tests/properties.rs`).
+- Every `scripts/*.sh` starts with `set -euo pipefail`, is executable, fails when it finds nothing to check, and has an exit-contract test against a broken fixture (`crates/hw-crypto/tests/repo_scripts.rs`, `crates/hw-cli/tests/*_script.rs`).
+- Every vector file has a `SOURCE.toml` entry and matches its SHA-256 (`crates/hw-crypto/tests/vector_provenance.rs`; `./scripts/check-vectors.sh` re-fetches and re-extracts).
+- Every `Expect:` line of `docs/scenarios.md` has an assertion id, a negative control and a golden transcript line (`crates/hw-cli/tests/coverage.rs`, `negative_controls.rs`, `golden.rs`).
+- Every claim's evidence exists, and every number in `README.md` carries a claim id (`crates/hw-cli/tests/claims.rs`, `readme.rs`). The guide agrees with the code (`crates/hw-cli/tests/guide.rs`); every Mermaid block parses (`./scripts/check-docs.sh`).
+- The workflow's only check is `./scripts/preflight.sh` (`crates/hw-crypto/tests/repo_docs.rs`).
 
 Reviewer checks by reading (structural, no pattern possible):
 
@@ -82,22 +100,87 @@ Reviewer checks by reading (structural, no pattern possible):
 - `NOTICE` is byte-identical to `docs/NOTICE.txt`; no task after P0-01 edits it.
 - No hand-written cryptographic primitive anywhere.
 - The `PASS`/`FAIL` verdict is computed from the scenario's expectations and nothing else.
+- Every binary runs the canonical ledger: no `Applier` other than `hw_ledger::Canonical` exists outside test code.
+- No test opens a connection beyond loopback, and a check that cannot run fails instead of passing.
+- A file under `docs/transcripts/` changes only through `./scripts/bless-transcripts.sh`, with the reason in the commit body.
+- S12 passes by showing the attack succeed: no task changes that scenario, its verdict line or the ordering model.
+- The README, the guide, the claims ledger and the narration name no network, company or production ledger, cite nothing invented, claim no CPU saving and no novelty for the parts, and state no rule `docs/protocol.md` does not.
+- The working name is in no file name, claim id, config key or `tour.json` key added after 0.1.
 
 ## Task protocols
 
 **Tuning protocol** (tasks titled "Tuning: …"). For each ⚠️ ASSUMPTION key the task names: measure with the default ("before"), measure with the variants the task lists ("after"), apply the task's decision rule, and write the table to the `docs/tuning/` file the task names. The commit body has a `Measurement:` section with before and after numbers, and the `kukulu_task_done` log entry repeats them. Vary a key only through its `HW_*` environment variable or a `Config` value in an example or sweep file; never write the number anywhere else. Change a default only in `crates/hw-types/src/config.rs` together with `crates/hw-types/tests/config_defaults.rs`, and say in the log that SPEC's table now disagrees. A failed measurement run is reported as failed, not dropped.
 
-**Phase-end protocol** (last task of each phase). Run `kukulu_verify` with no files; fix anything red in the crate where the defect lives. Push the branch if the run's policy says push is on and `origin` exists (otherwise log `Push: skipped (policy)` or `Push: no remote configured`). Copy the task's manual-check list into the log entry and add `Manual check: NOT VERIFIED (human)`. Never wait for the human.
+**Phase-end protocol** (last task of each phase). Run `kukulu_verify` with no files; fix anything red in the crate where the defect lives. Push the branch if the run's policy says push is on and `origin` exists (otherwise log `Push: skipped (policy)` or `Push: no remote configured`). When the task names a preflight command, run it under the background-run protocol and require its last line to be `preflight: PASS`. Log the manual-check line the task gives: its list followed by `Manual check: NOT VERIFIED (human)`, or `Manual check: none; covered by ./scripts/preflight.sh`. Never wait for the human.
 
-**Spike protocol** (P0-03). One task is the time box. The written outcome in `docs/spikes/<name>.md` is required and must answer every question the task lists with a measured value or a version number. If a crate cannot be used, record the substitution and why; never write a primitive by hand.
+**Spike protocol** (tasks titled "Spike: …"). One task is the time box. The written outcome in `docs/spikes/<name>.md` is required and must answer every question the task lists with a measured value or a version number. If a crate cannot be used, record the substitution and why; never write a primitive by hand.
 
 **Stream protocol** (tasks with a `Stream:` line). Touch only the task's listed files. Do not edit any `lib.rs` unless the task lists it, any `Cargo.toml`, `Cargo.lock`, or a shared helper such as `tests/common/mod.rs`. If a dependency or module declaration is missing, block the task and say which; do not add it.
 
-**Scenario protocol** (tasks adding `crates/hw-cli/src/demo/s<nn>.rs`). A scenario is `run(env: &mut dyn DemoEnv, t: &mut Transcript)` plus `ID`, `TITLE`, `SETTINGS`; register it in `demo/mod.rs`; add `scenario_s<n>_in_process` to `crates/hw-cli/tests/scenarios.rs`. Every "Expect" in `docs/scenarios.md` is one `t.expect_outcome(…)` or `t.expect(…)` with typed `Outcome`/`Reject` values and measured numbers. Outcomes are read back from the ledger (submission status or batch entry), never assumed. Scenario-specific numbers from scenarios.md are named constants in the scenario file with a comment citing the scenario; `Config` values come from `env.config()`. Environment-variable names live in `crates/hw-cli/src/envnames.rs`. A scenario needing non-default process settings gets `deploy/scenarios/<id>.env`, used by both the in-process environment and `demo.sh`. Scenarios run `p256` lanes.
+**Scenario protocol** (tasks adding `crates/hw-cli/src/demo/s<nn>.rs`). A scenario is `run(env: &mut dyn DemoEnv, t: &mut Transcript)` plus `ID`, `TITLE`, `SETTINGS`; register it in `demo/mod.rs`; add `scenario_s<n>_in_process` to `crates/hw-cli/tests/scenarios.rs`. The k-th `Expect:` line of scenario n in `docs/scenarios.md` is assertion id `S<n>-E<k>`, listed in order in the scenario's `ASSERTIONS`; every check made for it is `t.assert_outcome(id, …)` or `t.assert_that(id, …)` with typed `Outcome`/`Reject` values, and a check that matches no `Expect:` line stays `t.expect(…)`. Each id has a test `negative_s<n>_e<k>` in `crates/hw-cli/tests/negative_controls.rs` that alters, through the `Tamper` decorator of `tests/common/mod.rs`, one value the assertion reads and passes only if exactly that assertion fails. Values that vary between runs go through the typed `measured_*` methods so the normalised transcript is stable; a line that differs between in-process and compose runs is wrapped in `env_dependent` and counted in `crates/hw-cli/tests/golden.rs`. Outcomes are read back from the ledger (submission status or batch entry), never assumed. Scenario-specific numbers from scenarios.md are named constants in the scenario file with a comment citing the scenario; `Config` values come from `env.config()`. Environment-variable names live in `crates/hw-cli/src/envnames.rs`. A scenario needing non-default process settings gets `deploy/scenarios/<id>.env`, used by both the in-process environment and `demo.sh`. Scenarios run `p256` lanes.
 
 **Slow signatures.** One SLH-DSA-SHA2-128s signature costs about 160 ms. Tests use `ml-dsa-65` roots unless SLH-DSA is the point of the test, and never sign with SLH-DSA inside a property test.
 
 **Long commands.** Anything that may exceed ten minutes runs through `kukulu_verify` (it carries the timeouts) or, where a task says so, as a background shell command. Always run `docker compose … down -v` after a manual compose run, also after a failure.
+
+**Script protocol** (tasks adding a file under `scripts/`). Bash, `#!/usr/bin/env bash`, first command `set -euo pipefail`, executable. It finds the repository root from its own path (or takes a root argument when the task says so), calls `cargo`, `docker`, `curl`, `gh` and `npx` from `PATH` and the `hw` binary from `HW_BIN` when set, exits non-zero with a message when it finds nothing to check, and tears compose down (`down -v`) in an exit trap after capturing its status, under a project name derived from the checkout path as `demo.sh` does. Its exit contract is tested in `crates/hw-cli/tests/<name>_script.rs` by running a copy in a throwaway checkout with fake programs first on `PATH` (the pattern of `demo_script.rs`), never against real Docker or the network. When the task adds a preflight step, it adds one row to the step table of `scripts/preflight.sh` and one test to `preflight_script.rs`.
+
+**Background-run protocol** (a command that takes more than ten minutes and is not a verify command). Start it with the Bash tool's background mode, sending output to `out/logs/<task id>-<name>.log`; do not sleep or poll, wait for the completion notice; then read the exit status and the end of the log. Never run two compose-using commands at once. A failed run is fixed at its cause and run again, or reported as failed; it is never dropped or retried until it happens to pass. Put the wall time and the last line in the commit body.
+
+**Defect protocol.** When a new check (simulation, recovery, mutation, golden, guide) exposes a defect in existing code, fix it in the same task in the crate where it lives, even outside the task's listed files; add a regression test named for what found it (`sim_seed_<n>_…` for a simulation seed); say so under Interpretation and pass every changed file to `kukulu_verify`. Simulation defects are also listed in `docs/testing/simulation.md`. If the fix needs more than about 400 lines or would change a rule of `docs/protocol.md`, block the task and describe it. Where code and protocol disagree, the code is fixed if the protocol is right; if the protocol looks wrong, report it in the log entry and change neither. The S12 gap is never a defect.
+
+**Golden protocol.** Files under `docs/transcripts/` are written only by `./scripts/bless-transcripts.sh`. A task whose change alters a normalised transcript runs it, reads the diff it prints, and states under Interpretation why each line changed.
+
+**Guide page protocol** (tasks writing `docs/guide/*.md`). Reference documentation for an engineer who knows what a hash and a signature are and has read nothing else here: complete, plain, ordered for lookup, no selling. A page starts with one `# ` heading and one paragraph saying what it covers and which sections it explains, cited as `PROTO §n`. It states no rule the protocol does not and takes every fact from `docs/protocol.md` and the code as built; a number comes from the code, `docs/bench/thresholds.toml` or `docs/bench/RESULTS.md`, and a measured one cites its claim id (`C-nn`). Rejection codes, tags, config keys, routes (`METHOD /path`), commands (`hw <words>`), file paths and test names are in backticks, spelled as the code has them. A term of art is bold on first use and nothing else is bold. Diagrams are fenced `mermaid` blocks; a required flow is a `sequenceDiagram` directly after `<!-- flow: <id> -->`, its lifelines are names from `## Names used in diagrams` in `02-actors.md`, its HTTP labels are routes of `docs/api.md`. Flow ids: `party-registration`, `chain-delegation`, `submission-end-to-end`, `key-chain-three-submissions`, `pipelining-drop-reanchor`, `revocation-supersession`, `evidence-offline`, `multi-party-authorize`, `treasury-propose-approve-execute`, `quantum-day-cutover`, `moving-the-date`, `adversary-attacks`, `ordering-race-forgery-first`, `ordering-race-honest-first`, `participant-restart-catch-up`. No network, company or production ledger is named ("a production ledger" where one is needed); standards, published papers and the prior-art projects of `15-prior-art.md` may be. Only `14-white-paper-map.md` mentions the white paper; no page mentions the blog. Check the page's diagrams with `./scripts/check-docs.sh <file>` when that script exists.
+
+**CI dispatch protocol.** The workflow is dispatched only by the task that says so, at most three times, with `gh workflow run preflight.yml --ref <branch>` after the branch is pushed; wait with `gh run watch <id> --exit-status` under the background-run protocol and record the run's URL and conclusion in the commit body.
+
+## Flight headwater-0-2 notes
+
+A hardening flight (`docs/SPEC.md` 0.2): no protocol rule, rejection code or canonical encoding changes, and `state_digest` keeps its PROTO §10 definition byte for byte. "0.1 SPEC" and "0.1 SUMMARY" are under `docs/flights/headwater/`. Every task logs `Manual check: none; covered by ./scripts/preflight.sh`.
+
+Principles added by SPEC 3.14 to 3.20:
+
+- [ ] No network in tests: anything that needs the internet is a script `preflight.sh` runs, not a test.
+- [ ] A check that cannot run fails: zero files, scenarios, seeds, claims or diagrams is a failure.
+- [ ] Goldens change only on purpose, through `bless-transcripts.sh`.
+- [ ] Numbers in prose come from `docs/CLAIMS.md`; narration has no digit; README numbers carry `<!-- claim: C-nn -->`.
+- [ ] The simulation takes its randomness from one `u64` seed, reads no clock, and prints the seed and the replay command when it fails.
+- [ ] Local and CI are the same thing: the workflow runs `./scripts/preflight.sh` and nothing else.
+- [ ] The guide cannot drift: every fact it shares with the code is checked by `crates/hw-cli/tests/guide.rs`.
+
+New paths:
+
+| Path | Holds |
+|---|---|
+| `crates/hw-sim/` | lib + bin `hw-sim`: `rng` (`SimRng`), `world`, `model`, `oracle`, `workload`, `faults`, `invariants`, `runner`, `cli`; may import all |
+| `crates/hw-cli/src/` | adds `benchkeys`, `tour/` (`storyboard`, `check`, `build`), `demo/normalize`, `demo/blocks` |
+| `crates/hw-bench/src/` | adds `median`, `thresholds`, `check`, `digest_sweep`, `slots`, `evidence` |
+| `crates/hw-crypto/tests/vectors/` | `extract.py` and one `SOURCE.toml` per scheme directory |
+| `docs/` | `transcripts/<id>.txt`, `CLAIMS.md`, `api.md`, `video/`, `testing/`, `guide/`, `bench/thresholds.toml`, `tuning/` |
+| `out/` | also `preflight/`, `logs/`, `mutants/`, `evidence/`, `tour/` (all git-ignored) |
+
+Facts tasks rely on:
+
+- `preflight.sh` steps, in order: `typecheck`, `fmt`, `clippy`, `headers`, `deps`, `test`, `vectors`, `docs`, `demo`, `smoke`, `recovery`, `soak`, `bench`, `bench-check`, `tour`, `mutants`. `bench`, `bench-check` and `tour` run only with `--bench`; `mutants` only with `--full`; a skipped step is printed as skipped.
+- Repository-rule tests that need no binary crate go in `crates/hw-crypto/tests/` (`repo_docs.rs`, `repo_scripts.rs`); that directory triggers no compose run.
+- The one HTTP timeout function is `hw_sequencer::boot::http_timeout`; other names are re-exports of it.
+- Transcript lines: `event`, `outcome`, `measured`, `note`, `expect` (un-numbered), `assert <id>`, and the verdict `PASS <title>` or `FAIL <id> <what>`. `hw demo` writes `<id>.txt`, `<id>.json` and `<id>.norm.txt`.
+- Benchmark keys are dotted paths over `results.json` (`sizes.<mode>.envelope_bytes`, `e2e.<mode>.tps`, …), resolved by `hw_cli::benchkeys`; `docs/bench/thresholds.toml` has `[sizes]`, `[full]`, `[quick]`, `[timings]`, `[machine]`.
+- `CHANGELOG.md` entries are headed `## [x.y.z]` with one `Breaking: yes|no` line; phase-end tasks extend `## [0.2.0]`.
+- A restarted participant supersedes its open `Chain` lanes and keeps its `Static` lanes (PROTO §6.2).
+- `hw-sim` uses `ml-dsa-65` roots and builds the world with an `Applier`; only its tests install a sabotaged one.
+
+Codebase notes from 0.1:
+
+- `demo.sh` runs the demo container as the host uid; the compose sequencer command makes the demo governance seeds readable (`chmod a+r`), or `schedule_quantum_day` returns `E_MALFORMED`.
+- A participant learns that a quantum day is effective only when it applies a batch at or after it; tests and S10 sequence a throwaway registration after the effective time.
+- Over compose a quantum day is one-shot per ledger, so each scenario gets a fresh environment; `COMPOSE_PROFILES` in a scenario's `.env` starts the `adversary` service.
+- Raising `HW_BATCH_INTERVAL_MS` slows every `HttpEnv::settle`; S12 is the slowest scenario (about 17 s).
+- `RefCell<&mut dyn DemoEnv>` is invariant in its lifetime: build such a cell in its own function, or own a `Box`.
+- `serde_json` needs `float_roundtrip` for an `f64` results file to round-trip exactly.
+- A shell helper that assigns a variable another loop uses silently clobbers it; declare loop variables `local`.
+- Edition 2024 clippy demands let-chains and `is_multiple_of`; run `cargo clippy` before `kukulu_verify`.
 
 ## Commit template
 
