@@ -70,7 +70,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-03 Demo scenario S11
 - [x] P4-04 Demo scenario S12
 - [x] P4-05 Tuning: adversary delay
-- [ ] P4-06 hw-bench: results model, sizes, primitive timings
+- [x] P4-06 hw-bench: results model, sizes, primitive timings
 - [ ] P4-07 hw-bench: in-process throughput and the arithmetic rows
 - [ ] P4-08 hw-bench: report generator
 - [ ] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
@@ -359,3 +359,7 @@ S12 added (demo/s12.rs, S12.env with COMPOSE_PROFILES=adversary, HW_DEBUG_QUEUE=
 ### P4-05 — 131aa1a
 
 Measurement (compose, demo.sh S11 S12, 3 runs per value, all 9 PASS, all expectations held): S11 wall s: tau 200 -> 2.961/2.947/2.966; tau 20 -> 2.053/2.045/2.092; tau 1000 -> 6.922/6.941/6.995. S12 wall ~15.6-16.6 s every run; S12 passes its own tau (100 ms then 2000 ms) against batch interval 1000 ms: forgery won race 1 and honest won race 2 in all nine runs. Decision rule: keep 200 (no failure). No code change; SPEC table still agrees. Failed measurement reported: first attempt's runs 2-3 at 20 and 1000 ran with a clobbered shell variable (exit 1), discarded and repeated. Doc: docs/tuning/adversary-tau.md.
+
+### P4-06 — cdd160e
+
+New crate hw-bench (member; deps hw-types, hw-crypto, hw-contracts, hw-ledger, clap, serde, serde_json; dev tempfile). model.rs: Results with optional sections for ALL nine measurements (sizes, primitives, inprocess, e2e, lane_sweep, derivation, delegations, storage, merkle) plus row types (SizeRow, PrimitiveRow, ThroughputRow, E2eRow, LaneSweepRow, DerivationRow, DelegationRow, StorageRow, MerkleRow) and MODE_* consts, MODES, KIND_ARITHMETIC, Machine; to_json/from_json. machine.rs describe() (cpuinfo, meminfo, osrelease, cgroup v2/v1 limits, HW_GIT_COMMIT). sweeps.rs: Counts{ops,slh_sign_ops,derivations}, FULL (10000/1000/10000), QUICK (20/3/50), counts(quick). sizes.rs measure_sizes (5 modes; p256 core 129 bytes, envelope 351; direct-falcon512 flagged not_wired), measure_delegations. primitives.rs measure_primitives (6 schemes x sign/verify, median+p99), measure_derivation, time_ns/summary/percentile helpers (reusable by later tasks). lib.rs: config_from_env, snapshot, load_results, write_results, run_static (merges into existing). main.rs: hw-bench static [--quick] --out. Interpretation: verify time = repeated verification of one signature; sign uses distinct messages. Tests: tests/static_measurements.rs (10). Manual: quick run writes out/bench/quick/results.json (8 cores Ryzen 5 3400G, no cgroup files). ./scripts/bench.sh --quick extraVerify is inactive until P4-09.
