@@ -19,7 +19,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
 - [x] P0-13 Single-use lane key derivation and commitments {stream: classical}
 - [x] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
-- [ ] P0-15 Falcon-512 baseline wrapper {stream: seal}
+- [x] P0-15 Falcon-512 baseline wrapper {stream: seal}
 - [ ] P0-16 Scheme registry and the sizes report
 - [ ] P0-17 Phase 0 end: push and manual checks
 - [ ] P1-01 hw-ledger crate, State, hashes and state digest
@@ -145,3 +145,7 @@ slhdsa.rs: SlhDsaSha2_128sRoot (seed 48 = skSeed||skPrf||pkSeed, pk 32, sig 7856
 hybrid_seal.rs: HybridSeal implements Seal. Tests: 8 in tests/hybrid_seal.rs (keygen/decap ACVP KATs, roundtrip, determinism, 4 tamper cases, wrong keys, all-zero ephemeral, sizes). Vectors in tests/vectors/mlkem (ACVP tcId 26,27 keygen; 86,88 decap; fetched from usnistgov/ACVP-Server) with SOURCE.md.
 Interpretation: SealKeyPair.mlkem_sk is the 64-byte d||z seed; mlkem_pk 1184 B; seal returns None on non-contributory X25519; KAT tests use #[allow(deprecated)] for ml_kem ExpandedKeyEncoding (only way to load ACVP expanded dk).
 ml-kem 0.3.4 API: DecapsulationKey::from_seed(Seed), EncapsulationKey::new(&Key), encapsulate_deterministic(&B32). chacha20poly1305 0.11: Nonce::from([u8;12]), Key::from([u8;32]).
+
+### P0-15 — 9318587
+
+falcon.rs: Falcon512 (keygen, sign, verify, pk_len=897, sig_len=666 fixed via signature_size(9)); OS-backed fn_dsa RngCore wrapper over os_random. Tests: 4 in tests/falcon.rs. Interpretation: sig_len is the fixed size, doc-commented; verify rejects wrong-length pk/sig up front; sign rejects non-512 keys.
