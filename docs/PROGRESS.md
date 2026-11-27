@@ -71,7 +71,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-04 Demo scenario S12
 - [x] P4-05 Tuning: adversary delay
 - [x] P4-06 hw-bench: results model, sizes, primitive timings
-- [ ] P4-07 hw-bench: in-process throughput and the arithmetic rows
+- [x] P4-07 hw-bench: in-process throughput and the arithmetic rows
 - [ ] P4-08 hw-bench: report generator
 - [ ] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
 - [ ] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
@@ -363,3 +363,7 @@ Measurement (compose, demo.sh S11 S12, 3 runs per value, all 9 PASS, all expecta
 ### P4-06 — cdd160e
 
 New crate hw-bench (member; deps hw-types, hw-crypto, hw-contracts, hw-ledger, clap, serde, serde_json; dev tempfile). model.rs: Results with optional sections for ALL nine measurements (sizes, primitives, inprocess, e2e, lane_sweep, derivation, delegations, storage, merkle) plus row types (SizeRow, PrimitiveRow, ThroughputRow, E2eRow, LaneSweepRow, DerivationRow, DelegationRow, StorageRow, MerkleRow) and MODE_* consts, MODES, KIND_ARITHMETIC, Machine; to_json/from_json. machine.rs describe() (cpuinfo, meminfo, osrelease, cgroup v2/v1 limits, HW_GIT_COMMIT). sweeps.rs: Counts{ops,slh_sign_ops,derivations}, FULL (10000/1000/10000), QUICK (20/3/50), counts(quick). sizes.rs measure_sizes (5 modes; p256 core 129 bytes, envelope 351; direct-falcon512 flagged not_wired), measure_delegations. primitives.rs measure_primitives (6 schemes x sign/verify, median+p99), measure_derivation, time_ns/summary/percentile helpers (reusable by later tasks). lib.rs: config_from_env, snapshot, load_results, write_results, run_static (merges into existing). main.rs: hw-bench static [--quick] --out. Interpretation: verify time = repeated verification of one signature; sign uses distinct messages. Tests: tests/static_measurements.rs (10). Manual: quick run writes out/bench/quick/results.json (8 cores Ryzen 5 3400G, no cgroup files). ./scripts/bench.sh --quick extraVerify is inactive until P4-09.
+
+### P4-07 — 8a956db
+
+inprocess.rs: measure_mode/measure_exact/measure_inprocess, LEDGER_MODES (4 modes, no falcon), mode_config (only direct-ecdsa sets bench.allow_classical_static), setup via hw_ledger::apply (ml-dsa-65 roots, one lane per party, bench.parties), presign round-robin, time only build_batch in batches of batch.max_entries, errors unless all accepted. arithmetic.rs: storage_rows(sizes, target_tps) (bytes/day = envelope*tps*86400, kind arithmetic), merkle_rows (32*log2 N for 2^10,2^16,2^20 = 320/512/640). sweeps.rs: Counts.transactions (FULL 20000, QUICK 200), MERKLE_LOG2_N. lib.rs run_inprocess; main.rs hw-bench inprocess [--quick] --out. Fixed P4-06 flake (outside Files): hw-bench serde_json needs features=[float_roundtrip] or f64 results do not round-trip. Tests: tests/inprocess.rs (7). Quick numbers (200 txs): p256 2400, ed25519 7015, direct-ecdsa 2635, mldsa44 4786 apply/s (quick counts, dominated by batch attestation; full run will differ). Manual: quick run exits 0.
