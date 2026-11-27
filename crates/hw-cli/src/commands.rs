@@ -15,7 +15,6 @@ use hw_participant::{LaneKind, LaneRequest};
 use hw_sequencer::boot::load_config;
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
-use hw_types::config::Config;
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, PartyId, SubmissionId};
 use hw_types::records::Command;
@@ -548,9 +547,7 @@ pub fn evidence_verify(
 }
 
 /// How long one HTTP call may take: the scenario budget.
-pub fn http_timeout(config: &Config) -> Duration {
-    Duration::from_secs(config.demo.max_scenario_secs.max(1))
-}
+pub use hw_sequencer::boot::http_timeout;
 
 /// A participant client whose timeout comes from configuration.
 fn http_participant(url: &str) -> Result<HttpParticipant, CliError> {
