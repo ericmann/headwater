@@ -337,3 +337,41 @@ fn status_prints_height_and_digest() {
         )
     );
 }
+
+#[test]
+fn sequencer_status_timeout_follows_max_scenario_secs() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let router = axum::Router::new().route(
+                "/v1/health",
+                axum::routing::get(|| async {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    axum::Json(serde_json::json!({"height": 7}))
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            tx.send(listener.local_addr().unwrap()).unwrap();
+            axum::serve(listener, router).await.unwrap();
+        });
+    });
+    let url = format!("http://{}", rx.recv().unwrap());
+    let run = |secs: &str| {
+        Command::new(env!("CARGO_BIN_EXE_hw"))
+            .args(["status", "--sequencer", &url])
+            .env("HW_DEMO_MAX_SCENARIO_SECS", secs)
+            .output()
+            .unwrap()
+    };
+    let short = run("1");
+    assert!(!short.status.success());
+    let long = run("5");
+    assert!(
+        long.status.success(),
+        "{}",
+        String::from_utf8_lossy(&long.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&long.stdout);
+    assert!(stdout.contains("height=7"), "{stdout}");
+}
