@@ -17,7 +17,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
 - [~] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
 - [x] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
-- [ ] P0-13 Single-use lane key derivation and commitments {stream: classical}
+- [x] P0-13 Single-use lane key derivation and commitments {stream: classical}
 - [~] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
 - [ ] P0-15 Falcon-512 baseline wrapper {stream: seal}
 - [ ] P0-16 Scheme registry and the sizes report
@@ -129,3 +129,9 @@ Added ecdsa_lane.rs (P256Lane), eddsa_lane.rs (Ed25519Lane), tests/classical_lan
 p256 0.14 / ecdsa 0.17: Signature::normalize_s() returns Signature (not Option); high-S detected via normalize_s() != sig. Signer::try_sign hashes with SHA-256, RFC 6979.
 Interpretation: RFC 6979 s compared after low-S normalisation (test vector 'sample' s is high). Empty message in vector file written as `msg =`. Ed25519 test 2 signature was transcribed from memory and confirmed by matching the lib output, whose R half equals the RFC value.
 No config keys.
+
+### P0-13 — 0e8f304
+
+Added lane_key.rs (derive_lane_key, commit) and tests/lane_key.rs (6 tests).
+Interpretation: the 'different indexes and seeds' test is a deterministic 8x8 sweep rather than proptest, because hw-crypto has no proptest dev-dependency and Cargo.toml is outside Files touched (shared with other streams).
+derive_lane_key loops counter 0..=u32::MAX and returns KeyPair (non-Option).
