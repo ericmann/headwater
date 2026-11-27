@@ -6,11 +6,19 @@ pub mod env;
 pub mod inproc;
 pub mod s01;
 pub mod s02;
+pub mod s03;
+pub mod s04;
+pub mod s05;
+pub mod s06;
 pub mod transcript;
 
+use crate::client::CommandRequest;
 use crate::commands::CliError;
-use env::DemoEnv;
+use env::{DemoEnv, Located, Who, submission_entry};
+use hw_contracts::iou::IouArgs;
 use hw_types::config::Config;
+use hw_types::ids::PartyId;
+use hw_types::records::Command;
 use inproc::InProcEnv;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -38,7 +46,14 @@ pub enum Mode {
 pub const DEFAULT_SETTINGS: &str = include_str!("../../../../deploy/scenarios/default.env");
 
 pub fn registered() -> Vec<Scenario> {
-    vec![s01::scenario(), s02::scenario()]
+    vec![
+        s01::scenario(),
+        s02::scenario(),
+        s03::scenario(),
+        s04::scenario(),
+        s05::scenario(),
+        s06::scenario(),
+    ]
 }
 
 /// `KEY=VALUE` lines; blank lines and `#` comments are skipped.
@@ -181,4 +196,51 @@ pub fn default_config() -> Result<Config, String> {
     c.apply_overrides(parse_settings(DEFAULT_SETTINGS).into_iter())
         .map_err(|e| e.to_string())?;
     Ok(c)
+}
+
+// ---- helpers shared by the scenarios ---------------------------------------------
+
+/// A new party at one participant.
+pub(crate) fn new_party(env: &mut dyn DemoEnv, who: Who, label: &str) -> Result<PartyId, String> {
+    env.participant(who)
+        .create_party(label)
+        .map_err(|e| e.to_string())
+}
+
+/// `Create Iou { issuer, owner, amount }`.
+pub(crate) fn iou_create(issuer: PartyId, owner: PartyId, amount: u64) -> Command {
+    Command::Create {
+        template: "Iou".into(),
+        args: IouArgs {
+            issuer,
+            owner,
+            amount,
+        }
+        .to_bytes(),
+    }
+}
+
+/// The record time of the latest batch in the feed (0 before the first).
+pub(crate) fn latest_record_time(env: &mut dyn DemoEnv) -> u64 {
+    env.batches(1).last().map_or(0, |b| b.header.last_time)
+}
+
+/// Submit through `who`, let the ledger order it, read the entry back from the
+/// batch feed, and print what the ledger produced.
+pub(crate) fn submit_and_read(
+    env: &mut dyn DemoEnv,
+    who: Who,
+    req: &CommandRequest,
+    t: &mut Transcript,
+    what: &str,
+) -> Result<Located, String> {
+    let sid = env
+        .participant(who)
+        .submit_command(req)
+        .map_err(|e| e.to_string())?;
+    env.settle();
+    let loc = submission_entry(env, &sid).ok_or("the submission is not in the batch feed")?;
+    t.event(loc.entry.record_time, what);
+    t.outcome(loc.entry.record_time, &loc.outcome(), loc.height);
+    Ok(loc)
 }

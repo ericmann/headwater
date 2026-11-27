@@ -34,3 +34,23 @@ fn scenario_s1_in_process() {
 fn scenario_s2_in_process() {
     assert_passes("S2", "a key is good once");
 }
+
+#[test]
+fn scenario_s3_in_process() {
+    assert_passes("S3", "record time decides expiry");
+}
+
+#[test]
+fn scenario_s4_in_process() {
+    assert_passes("S4", "revocation and supersession");
+}
+
+#[test]
+fn scenario_s5_in_process() {
+    assert_passes("S5", "evidence without trusting classical signatures");
+}
+
+#[test]
+fn scenario_s6_in_process() {
+    assert_passes("S6", "authority follows the contract");
+}
