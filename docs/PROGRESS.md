@@ -66,7 +66,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-11 Tuning: quantum-day notice period
 - [x] P3-12 Phase 3 end: push and manual checks
 - [x] P4-01 hw-adversary core: observe, wait, recover, forge
-- [ ] P4-02 hw-adversary service: tap, front-runner, control API, compose
+- [x] P4-02 hw-adversary service: tap, front-runner, control API, compose
 - [ ] P4-03 Demo scenario S11
 - [ ] P4-04 Demo scenario S12
 - [ ] P4-05 Tuning: adversary delay
@@ -343,3 +343,7 @@ Manual check: NOT VERIFIED (human). Run ./scripts/demo.sh S8 and read out/transc
 ### P4-01 — dad959e
 
 New crate hw-adversary (workspace member; deps hw-types, hw-crypto, hw-ledger, serde_json; dev hw-contracts). observe.rs: Observed{observe_batch, observe_body(body, sealed, Source, at), first_seen, contains, count_unpublished}, Source{Batch{height},Tap,Queue}, Sighting. escrow.rs: Recovered{pk,sk,lane,index}, EscrowReader{File,Memory}.recover(pk, &Observed, tau_ms, &mut sleep) (None and no sleep if unobserved), resolve_tau(config, override). forge.rs: Victim{domain,party,lane,alg}, reuse_key, backdated, forged_delegation, forged_evidence, authorization_digest. main.rs placeholder (exit 2). Interpretation: explicit sealed flag on observe_body; forged delegation seed = recovered secret. Tests: tests/core.rs (8) incl. ledger apply for CommitmentMismatch/BadRootSignature and evidence EntryNotInBatch. Cargo.lock updated.
+
+### P4-02 — aaaaeee
+
+hw-adversary now a service. upstream.rs: QueueAccess{snapshot, insert_front} (&self), Upstream{submit}, HttpUpstream (404 on /debug/queue -> Err containing "404"), MemoryUpstream(Arc<Mutex<Sequencer>>). tap.rs: Tap::new(upstream_url, Arc<Mutex<Observed>>), router() fallback proxy via ureq in spawn_blocking, recorded() Vec<Recorded{at_micros,sealed,body}>, keys_seen_early() = Observed::count_unpublished. frontrun.rs: Plan{command,alg,submission_id,polls,poll_ms}, front_run(queue, &mut Observed, escrow, plan, tau_ms, clock, sleep)->FrontRun{envelope,honest,honest_id,observed_at,inserted_at}|FrontRunError{QueueUnavailable,NothingToOvertake,NotEscrowed}; forged next commitment all zeros. api.rs: ApiState{config,escrow,observed,upstream,domain,sleeper,height}; routes /v1/health,/v1/observed,/v1/forge/{reuse,backdated,delegation,evidence},/v1/front-run; requests carry pk_hex+party (+command_hex, tau_ms). main.rs: tap on HW_ADVERSARY_TAP_LISTEN (7001), API on HW_LISTEN (7200), follower thread over /v1/batches, HW_SEQUENCER_URL/HW_ESCROW_PATH. observe.rs gained Observed::counts() (outside Files, additive). Compose: service adversary (profile adversary, escrow:ro, healthcheck via hw status --sequencer :7200); participants use ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}; participant-b HW_SUBMIT_SEALED=${HW_B_SUBMIT_SEALED:-${HW_SUBMIT_SEALED:-}}. Dockerfile copies hw-adversary. Smoke-tested live: adversary healthy, tap forwards (hw status via :7001 gives height=0). Tests: tests/service.rs (9).
