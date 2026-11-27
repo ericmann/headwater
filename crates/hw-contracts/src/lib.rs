@@ -5,6 +5,7 @@
 //! Pure: no clock, no randomness, hashing through `hw_types::hash::HashFn`.
 
 pub mod interpreter;
+pub mod iou;
 pub mod registry;
 pub mod template;
 
