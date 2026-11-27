@@ -11,8 +11,10 @@ use hw_ledger::build::{
     new_submission,
 };
 use hw_types::alg::AlgId;
+use hw_types::canon::to_bytes;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
 use hw_types::records::{Authorization, Command, DelegationKind, Envelope, LaneStatus, Scope};
+use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -82,6 +84,54 @@ pub struct LaneLocal {
     /// The index the next signature will use; starts at 1.
     pub next_index: u64,
     pub in_flight: BTreeSet<SubmissionId>,
+    /// The holder rule fired: no new command is signed on this lane.
+    pub stopped: bool,
+    /// A superseding delegation has been submitted for this lane.
+    pub reanchored: bool,
+    /// Record time of the first mismatch (or of the latest record time when a
+    /// submission was abandoned) that stopped the lane.
+    pub first_failure: Option<u64>,
+}
+
+/// A submission this participant signed and has not yet seen sequenced.
+#[derive(Clone, Debug)]
+pub struct Pending {
+    pub party: PartyId,
+    pub command: Command,
+    pub lane: DelegationId,
+    pub max_seq: u64,
+    /// Signed but never sent (the drop hook).
+    pub held: bool,
+    /// May be re-signed on another lane if its lane fails.
+    pub resignable: bool,
+}
+
+/// A failed command waiting for another lane.
+#[derive(Clone, Debug)]
+pub struct Resign {
+    pub original: SubmissionId,
+    pub party: PartyId,
+    pub command: Command,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReanchorLog {
+    pub party: PartyId,
+    pub old: DelegationId,
+    pub new: DelegationId,
+    pub first_failure: Option<u64>,
+}
+
+/// One re-anchoring, with the record time of its superseding delegation once known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReanchorEvent {
+    pub party: PartyId,
+    pub old_lane: DelegationId,
+    pub new_lane: DelegationId,
+    /// Record time of the first mismatch, or of the latest batch when a
+    /// submission was abandoned; `None` for a re-anchor without a failure.
+    pub first_failure_record_time: Option<u64>,
+    pub delegation_record_time: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,6 +266,9 @@ impl Participant {
                     not_after,
                     next_index: 1,
                     in_flight: BTreeSet::new(),
+                    stopped: false,
+                    reanchored: false,
+                    first_failure: None,
                 },
             );
             self.submit_envelope(&Envelope::Delegation(delegation))?;
@@ -230,7 +283,9 @@ impl Participant {
         let now = self.clock.now_micros();
         self.lane_book
             .iter()
-            .filter(|(_, l)| l.party == *party && !l.pinned && l.kind == LaneKind::Chain)
+            .filter(|(_, l)| {
+                l.party == *party && !l.pinned && !l.stopped && l.kind == LaneKind::Chain
+            })
             .filter(|(id, l)| {
                 let Some(ledger) = self.state.lanes.get(id) else {
                     return false;
@@ -254,7 +309,7 @@ impl Participant {
         sid: &SubmissionId,
         max_seq: u64,
         command: &Command,
-    ) -> Result<Authorization, SubmitError> {
+    ) -> Result<(Authorization, u64), SubmitError> {
         let local = self
             .lane_book
             .get(lane)
@@ -290,7 +345,7 @@ impl Participant {
         self.escrow
             .record(lane, local.next_index, &key.pk, &key.sk)
             .map_err(NodeError::Local)?;
-        Ok(auth)
+        Ok((auth, local.next_index))
     }
 
     fn track(&mut self, lane: &DelegationId, sid: SubmissionId) {
@@ -345,12 +400,32 @@ impl Participant {
                 self.default_max_sequencing_time(),
             ),
         };
-        let auth = self.sign_on(&lane_id, &sid, max_seq, &command)?;
+        let (auth, index) = self.sign_on(&lane_id, &sid, max_seq, &command)?;
+        let resignable = co.is_empty() && lane.is_none();
         let mut auths = vec![auth];
         auths.extend(co);
-        let submission = new_submission(self.state.domain, sid, max_seq, command, auths);
-        self.submit_envelope(&Envelope::Submission(submission))?;
+        let submission = new_submission(self.state.domain, sid, max_seq, command.clone(), auths);
+        let envelope = Envelope::Submission(submission);
+        let held = self.hooks.matches(&lane_id, index);
+        if held {
+            // Debug hook: signed, counted as sent for pipelining, never delivered.
+            self.held.push(to_bytes(&envelope));
+            self.hooks.fire();
+        } else {
+            self.submit_envelope(&envelope)?;
+        }
         self.track(&lane_id, sid);
+        self.pending.insert(
+            sid,
+            Pending {
+                party,
+                command,
+                lane: lane_id,
+                max_seq,
+                held,
+                resignable,
+            },
+        );
         Ok(sid)
     }
 
@@ -366,8 +441,20 @@ impl Participant {
             return Err(SubmitError::UnknownParty);
         }
         let lane = self.pick_lane(&party, command).ok_or(SubmitError::Busy)?;
-        let auth = self.sign_on(&lane, &submission_id, max_sequencing_time, command)?;
+        let (auth, _) = self.sign_on(&lane, &submission_id, max_sequencing_time, command)?;
         self.track(&lane, submission_id);
+        self.pending.insert(
+            submission_id,
+            Pending {
+                party,
+                command: command.clone(),
+                lane,
+                max_seq: max_sequencing_time,
+                held: false,
+                // Another process assembles this submission; it cannot be re-signed here.
+                resignable: false,
+            },
+        );
         Ok(auth)
     }
 
@@ -421,11 +508,186 @@ impl Participant {
         Ok(())
     }
 
-    /// Drop in-flight tracking for submissions the ledger has now sequenced.
-    pub(crate) fn reap_in_flight(&mut self) {
-        let sequenced = &self.submissions;
-        for lane in self.lane_book.values_mut() {
-            lane.in_flight.retain(|sid| !sequenced.contains_key(sid));
+    /// After a sync: settle what was sequenced, apply the holder rule, re-anchor
+    /// lanes that are used up or about to expire, and re-sign failed commands.
+    pub(crate) fn process_outcomes(&mut self) {
+        // 1. Submissions the ledger has now sequenced.
+        let sequenced: Vec<SubmissionId> = self
+            .pending
+            .keys()
+            .filter(|sid| self.submissions.contains_key(sid))
+            .copied()
+            .collect();
+        for sid in sequenced {
+            let Some(p) = self.pending.remove(&sid) else {
+                continue;
+            };
+            if let Some(l) = self.lane_book.get_mut(&p.lane) {
+                l.in_flight.remove(&sid);
+            }
+            let Some(loc) = self.submissions.get(&sid).copied() else {
+                continue;
+            };
+            if loc.outcome == Outcome::Rejected(Reject::CommitmentMismatch) {
+                self.lane_failed(p.lane, loc.record_time, vec![(sid, p)]);
+            }
         }
+        // 2. Submissions whose max_sequencing_time passed without being sequenced.
+        let latest = self.latest_record_time;
+        let stale: Vec<SubmissionId> = self
+            .pending
+            .iter()
+            .filter(|(_, p)| p.max_seq < latest)
+            .map(|(sid, _)| *sid)
+            .collect();
+        for sid in stale {
+            let Some(p) = self.pending.remove(&sid) else {
+                continue;
+            };
+            if let Some(l) = self.lane_book.get_mut(&p.lane) {
+                l.in_flight.remove(&sid);
+            }
+            self.lane_failed(p.lane, latest, vec![(sid, p)]);
+        }
+        // 3. Lanes that are used up or about to expire need no failure to be replaced.
+        let margin = self
+            .config
+            .submit
+            .max_sequencing_ms
+            .saturating_mul(MICROS_PER_MS);
+        let worn: Vec<DelegationId> = self
+            .lane_book
+            .iter()
+            .filter(|(_, l)| !l.pinned && !l.stopped)
+            .filter(|(id, l)| {
+                let Some(ledger) = self.state.lanes.get(id) else {
+                    return false;
+                };
+                ledger.state.status == LaneStatus::Open
+                    && (ledger.state.uses >= ledger.delegation.max_uses
+                        || latest.saturating_add(margin) >= l.not_after)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in worn {
+            if let Some(l) = self.lane_book.get_mut(&id) {
+                l.stopped = true;
+            }
+        }
+        // 4. Every stopped, unpinned lane gets a superseding delegation, once.
+        let to_reanchor: Vec<DelegationId> = self
+            .lane_book
+            .iter()
+            .filter(|(_, l)| l.stopped && !l.reanchored && !l.pinned)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in to_reanchor {
+            self.reanchor(id);
+        }
+        // 5. Failed commands move to other lanes as capacity allows.
+        self.pump_resubmissions();
+    }
+
+    /// The holder rule: stop the lane and queue what failed on it.
+    fn lane_failed(
+        &mut self,
+        lane: DelegationId,
+        record_time: u64,
+        failed: Vec<(SubmissionId, Pending)>,
+    ) {
+        let Some(local) = self.lane_book.get_mut(&lane) else {
+            return;
+        };
+        if local.pinned {
+            return;
+        }
+        local.stopped = true;
+        local.first_failure.get_or_insert(record_time);
+        let mut failed = failed;
+        // Anything this participant signed on the lane but never sent is lost too.
+        let held: Vec<SubmissionId> = self
+            .pending
+            .iter()
+            .filter(|(_, p)| p.lane == lane && p.held)
+            .map(|(sid, _)| *sid)
+            .collect();
+        for sid in held {
+            if let Some(p) = self.pending.remove(&sid) {
+                if let Some(l) = self.lane_book.get_mut(&lane) {
+                    l.in_flight.remove(&sid);
+                }
+                failed.push((sid, p));
+            }
+        }
+        for (sid, p) in failed {
+            if p.resignable {
+                self.resign_queue.push(Resign {
+                    original: sid,
+                    party: p.party,
+                    command: p.command,
+                });
+            }
+        }
+    }
+
+    /// Submit a delegation superseding `old`, with the same algorithm and scope.
+    fn reanchor(&mut self, old: DelegationId) {
+        let Some(local) = self.lane_book.get(&old).cloned() else {
+            return;
+        };
+        let request = LaneRequest {
+            count: 1,
+            scope: Some(local.scope.clone()),
+            alg: Some(local.alg),
+            supersedes: Some(old),
+            kind: Some(local.kind),
+            ..LaneRequest::default()
+        };
+        let Ok(ids) = self.create_lanes(local.party, request) else {
+            // The link may be down; the lane stays stopped and is retried next sync.
+            return;
+        };
+        if let Some(l) = self.lane_book.get_mut(&old) {
+            l.reanchored = true;
+        }
+        *self.reanchors.entry(local.party).or_insert(0) += 1;
+        for new in ids {
+            self.reanchor_log.push(ReanchorLog {
+                party: local.party,
+                old,
+                new,
+                first_failure: local.first_failure,
+            });
+        }
+    }
+
+    /// Re-sign queued commands on any lane with capacity; the rest wait.
+    pub fn pump_resubmissions(&mut self) {
+        let queue = std::mem::take(&mut self.resign_queue);
+        let mut waiting = Vec::new();
+        for item in queue {
+            match self.submit_command(item.party, item.command.clone(), vec![], None, None) {
+                Ok(new) => {
+                    self.resubmitted.insert(item.original, new);
+                }
+                Err(_) => waiting.push(item),
+            }
+        }
+        self.resign_queue = waiting;
+    }
+
+    /// Every re-anchoring so far, with the superseding delegation's record time
+    /// once it has been sequenced.
+    pub fn reanchor_events(&self) -> Vec<ReanchorEvent> {
+        self.reanchor_log
+            .iter()
+            .map(|r| ReanchorEvent {
+                party: r.party,
+                old_lane: r.old,
+                new_lane: r.new,
+                first_failure_record_time: r.first_failure,
+                delegation_record_time: self.delegation_record_time(&r.new),
+            })
+            .collect()
     }
 }

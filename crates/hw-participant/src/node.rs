@@ -3,9 +3,10 @@
 //! The participant node: genesis, keystore, submit, and verify-and-replay of every
 //! batch. Validity is decided by `hw_ledger::apply`, never here.
 
+use crate::debug::DebugHooks;
 use crate::escrow::{Escrow, EscrowSink};
 use crate::keystore::Keystore;
-use crate::lanes::LaneLocal;
+use crate::lanes::{LaneLocal, Pending, ReanchorLog, Resign};
 use crate::link::SequencerLink;
 use hw_crypto::registry::{root_scheme, seal};
 use hw_ledger::build::{new_registration, party_of};
@@ -78,10 +79,10 @@ pub struct PartyStatus {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Located {
-    record_time: u64,
-    outcome: Outcome,
-    height: u64,
-    entry: u32,
+    pub(crate) record_time: u64,
+    pub(crate) outcome: Outcome,
+    pub(crate) height: u64,
+    pub(crate) entry: u32,
 }
 
 pub struct Participant {
@@ -102,6 +103,14 @@ pub struct Participant {
     pub(crate) lane_book: BTreeMap<DelegationId, LaneLocal>,
     pub(crate) escrow: Escrow,
     pub(crate) reanchors: BTreeMap<PartyId, u64>,
+    pub(crate) pending: BTreeMap<SubmissionId, Pending>,
+    pub(crate) resign_queue: Vec<Resign>,
+    pub(crate) resubmitted: BTreeMap<SubmissionId, SubmissionId>,
+    pub(crate) reanchor_log: Vec<ReanchorLog>,
+    pub(crate) latest_record_time: u64,
+    pub(crate) hooks: DebugHooks,
+    pub(crate) held: Vec<Vec<u8>>,
+    delegation_times: BTreeMap<DelegationId, u64>,
 }
 
 impl Participant {
@@ -138,6 +147,14 @@ impl Participant {
             lane_book: BTreeMap::new(),
             escrow: Escrow::new(EscrowSink::Off),
             reanchors: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            resign_queue: Vec::new(),
+            resubmitted: BTreeMap::new(),
+            reanchor_log: Vec::new(),
+            latest_record_time: 0,
+            hooks: DebugHooks::none(),
+            held: Vec::new(),
+            delegation_times: BTreeMap::new(),
         };
         node.escrow.set_sink(EscrowSink::for_config(
             node.config.adversary.escrow,
@@ -176,6 +193,7 @@ impl Participant {
             self.halted = Some(format!("{d}"));
             return Err(NodeError::Divergence(d));
         }
+        self.latest_record_time = batch.header.last_time;
         self.index(&batch);
         self.batches.push(batch);
         Ok(())
@@ -198,7 +216,9 @@ impl Participant {
                     });
                 }
                 Envelope::Delegation(d) => {
-                    self.delegations.entry(delegation_id(d)).or_insert(outcome);
+                    let id = delegation_id(d);
+                    self.delegations.entry(id).or_insert(outcome);
+                    self.delegation_times.entry(id).or_insert(e.record_time);
                 }
                 Envelope::PartyRegistration(r) => {
                     self.registrations
@@ -227,7 +247,7 @@ impl Participant {
             }
             applied += 1;
         }
-        self.reap_in_flight();
+        self.process_outcomes();
         Ok(applied)
     }
 
@@ -364,6 +384,31 @@ impl Participant {
     /// Replace the escrow sink (tests and the in-process demo).
     pub fn set_escrow_sink(&mut self, sink: EscrowSink) {
         self.escrow.set_sink(sink);
+    }
+
+    /// Install debug hooks (parsed from `HW_DEBUG_DROP` by the binary).
+    pub fn set_debug_hooks(&mut self, hooks: DebugHooks) {
+        self.hooks = hooks;
+    }
+
+    /// Canonical envelope bytes the drop hook signed but did not send.
+    pub fn held(&self) -> Vec<Vec<u8>> {
+        self.held.clone()
+    }
+
+    /// The command this one was re-signed as after its lane failed.
+    pub fn resubmitted_as(&self, id: &SubmissionId) -> Option<SubmissionId> {
+        self.resubmitted.get(id).copied()
+    }
+
+    /// The record time of the highest batch verified so far.
+    pub fn latest_record_time(&self) -> u64 {
+        self.latest_record_time
+    }
+
+    /// The record time at which a delegation was sequenced.
+    pub fn delegation_record_time(&self, id: &DelegationId) -> Option<u64> {
+        self.delegation_times.get(id).copied()
     }
 
     pub fn keystore(&self) -> &Keystore {
