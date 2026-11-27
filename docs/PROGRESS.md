@@ -47,7 +47,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-10 Participant HTTP API and binary
 - [x] P2-11 Tuning: lane count, lane lifetime and sequencing window
 - [x] P2-12 The hw CLI: client, operator commands, evidence
-- [ ] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
+- [x] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
 - [ ] P2-14 Demo scenarios S3 to S6
 - [ ] P2-15 Demo scenario S7
 - [ ] P2-16 Network demo environment, Dockerfile and compose topology
@@ -261,3 +261,7 @@ Tuning run complete (examples/tune_lanes.rs, release, ~2 min). NO default change
 ### P2-12 — 311be14
 
 hw-cli crate (bin hw, clap 4.6 derive). client.rs: ApiError{Busy,NotFound,BadRequest,Server,Transport}, CommandRequest{party,command,co,fixed,lane}::new, SubmissionView{Pending,Done}, ContractView, LaneView/LaneListing, Health, trait ParticipantApi (create_party, create_lanes(&hw_participant::LaneRequest), lanes, submit_command, authorize, submission, contracts, evidence->Option, revoke, health, held), parse_outcome(str), HttpParticipant::new(url) (ureq, 60s timeout) and LocalParticipant::new(Arc<Mutex<Participant>>) (+ node()). commands.rs: Cli/Cmd (party create, lane create, iou issue/transfer/redeem, evidence fetch/verify, status), CliError, Waiting{pause:&mut dyn FnMut(),polls}, fns party_create/lane_create/wait_outcome/submit_and_wait (retries on Busy)/iou_*/status/evidence_fetch/evidence_verify, run(&Cli, out). --count defaults to config.lane.lanes_per_party via load_config; polls = demo.max_scenario_secs*1000/batch.interval_ms. Rejected outcomes print the line then exit 1. P2-13 adds demo + status --sequencer. Tests: tests/cli.rs (6) incl. built-binary evidence verify.
+
+### P2-13 — 1aae4cf
+
+demo/ module in hw-cli: transcript.rs (Transcript::new/with_title(id,title), event, outcome, measured, verdict_note, expect, expect_outcome, expectation_count, holds, finish(&mut self)->bool, abort, write_to(dir), summary_line(run,passed)); env.rs (Who, trait DemoEnv {participant, settle, wait_ms, now_micros, batches, genesis, submit_raw, escrow_secret, config}, helpers entries/find_entry/find_last_entry/submission_entry/registration_entry, Located{entry,height,index}); inproc.rs InProcEnv::new(&[(String,String)]) (TestClock start 1764612000000000 us, three LocalParticipants, Memory escrow sink when adversary.escrow, HW_DEBUG_DROP hooks on participant A, debug_queue flag); mod.rs (Scenario{id,title,settings,run}, registered(), parse_settings, DEFAULT_SETTINGS, run_scenarios(list,dir), run_selected(ids,mode,dir), cli(), list(), Mode, Summary). Runner: fresh env per scenario, fails a scenario with zero expectations or over config.demo.max_scenario_secs, panics become abort. `hw demo <ids|all> [--transcripts dir] [--in-process] [--list]`; network mode errors until P2-16; last stdout line "N scenarios run, M passed". Env files: deploy/scenarios/default.env (comment), S2.env (HW_ADVERSARY_ESCROW=true). S1 setup() reusable (World). S2 signs sk_1 manually via lane_scheme.sign + hashes::tx_hash. Edited commands.rs (Cmd::Demo). Transcripts verified: both PASS, in-process S1 ~17 s, S2 ~16 s (debug build, slh root). Pattern note: demo/ non-transcript strings may not contain uppercase PASS/FAIL/Accepted/E_xxx. Tests: scenarios.rs (2), demo_runner.rs (7).
