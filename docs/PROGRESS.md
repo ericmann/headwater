@@ -12,7 +12,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-05 Identifiers, algorithm ids, tags, rejection codes
 - [x] P0-06 Identity, command and envelope records
 - [x] P0-07 Genesis, sealed, batch, evidence and contract records
-- [ ] P0-08 Config with every section 5 key
+- [x] P0-08 Config with every section 5 key
 - [ ] P0-09 hw-crypto hash, traits and module skeleton
 - [ ] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
 - [ ] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
@@ -110,3 +110,7 @@ records.rs: PartyRegistration, Delegation(+DelegationKind, Scope), Revocation, L
 ### P0-07 — a725cb1
 
 batch.rs (BatchHeader.canonical_bytes, Entry.outcome()/canonical_bytes, Batch, Evidence, encode_batches/decode_batches(bytes,max_len)), genesis.rs (Genesis.domain_preimage, Sealed, MLKEM_CT_LEN=1088), contract.rs (Contract). lib.rs now has a private `codec!(Type{field: Ty,..})` macro (Encode/Decode/ListItem). Tests: 8 in batch_records.rs. Interpretation: decode_batches max_len bounds each frame and each batch's lengths.
+
+### P0-08 — 13b21ea
+
+Config in hw-types/src/config.rs. Nested structs: cfg.algs.{root,lane,static_lane}(String), batch.{interval_ms u64,max_entries u32}, lane.{pipeline_depth u32,max_uses u64,ttl_secs u64,lanes_per_party u32}, submit.{max_sequencing_ms u64,sealed bool}, governance.{members,threshold u32}, quantum_day (struct QuantumDayCfg).min_notice_ms u64, limits.{max_record_bytes u32,max_authorizations u32}, demo.max_scenario_secs u64, adversary.{tau_ms u64,escrow bool}, bench.{duration_secs,warmup_secs u64,parties u32,lane_sweep Vec<u32>,target_tps u64,allow_classical_static bool}. API: Config::KEYS(25), from_toml_str, get, set, env_name, key_for_env, apply_overrides(iter) -> Result. Tests 8. Deps serde(derive)+toml 0.8. ASSUMPTION keys untuned yet (defaults per SPEC).
