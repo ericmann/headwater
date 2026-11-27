@@ -1,0 +1,20 @@
+# Provenance of the SLH-DSA vectors (parameter set SLH-DSA-SHA2-128s): NIST ACVP-Server, commit 975de31eb83d87039ec88934fdc47d8c312b892d.
+# Regenerate with: python3 -I ../extract.py --regenerate SOURCE.toml --upstream-dir <dir> --out-dir <dir>
+
+[[file]]
+name = "keygen.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/SLH-DSA-keyGen-FIPS205/internalProjection.json"
+upstream_sha256 = "d7c53a1b6450087047b57aae83a5a51a0ac89ecdb23ebe071e83fbb69ae9d920"
+format = "acvp-slhdsa-keygen"
+group = "1"
+ids = [1, 2]
+sha256 = "1b7521be241f793e6b0a645f78b194cbd1464845e780a71f67654b6ad36bc361"
+
+[[file]]
+name = "sigver.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/SLH-DSA-sigVer-FIPS205/internalProjection.json"
+upstream_sha256 = "a013fc2104f4ed4799d96d51141f65b965969b2cf10646626a021b6d456ce792"
+format = "acvp-slhdsa-sigver"
+group = "19"
+ids = [258, 266, 255, 262]
+sha256 = "c87b79381385d5fe40c7d0389275f425d06b6bdf956701e002f790982527b739"

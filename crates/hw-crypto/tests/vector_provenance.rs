@@ -7,7 +7,14 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// The extraction formats `tests/vectors/extract.py` knows.
-const KNOWN_FORMATS: [&str; 2] = ["acvp-mldsa-keygen", "acvp-mldsa-sigver"];
+const KNOWN_FORMATS: [&str; 6] = [
+    "acvp-mldsa-keygen",
+    "acvp-mldsa-sigver",
+    "acvp-slhdsa-keygen",
+    "acvp-slhdsa-sigver",
+    "acvp-mlkem-keygen",
+    "acvp-mlkem-decap",
+];
 
 fn vectors_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/vectors")

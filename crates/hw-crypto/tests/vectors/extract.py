@@ -73,10 +73,74 @@ def mldsa_sigver(doc, group, ids):
     return lines
 
 
+def slhdsa_keygen(doc, group, ids):
+    g, cases = acvp_cases(doc, group, ids)
+    lines = [
+        f"# ACVP SLH-DSA-keyGen-FIPS205 tgId {group} ({g['parameterSet']})",
+        "# seed = skSeed || skPrf || pkSeed",
+        "",
+    ]
+    for t in cases:
+        lines.append(f"# tcId {t['tcId']}")
+        lines.append(f"seed = {hexl(t['skSeed'])}{hexl(t['skPrf'])}{hexl(t['pkSeed'])}")
+        lines.append(f"pk = {hexl(t['pk'])}")
+        lines.append(f"sk = {hexl(t['sk'])}")
+        lines.append("")
+    return lines
+
+
+def slhdsa_sigver(doc, group, ids):
+    g, cases = acvp_cases(doc, group, ids)
+    lines = [
+        f"# ACVP SLH-DSA-sigVer-FIPS205 tgId {group} ({g['parameterSet']}, {g['signatureInterface']}, {g['preHash']})",
+        "# ok=01 must verify, ok=00 must not.",
+        "",
+    ]
+    for t in cases:
+        lines.append(f"# tcId {t['tcId']}: {t['reason']}")
+        lines.append(f"pk = {hexl(t['pk'])}")
+        lines.append(f"msg = {hexl(t['message'])}")
+        lines.append(f"ctx = {hexl(t['context'])}")
+        lines.append(f"sig = {hexl(t['signature'])}")
+        lines.append(f"ok = {'01' if t['testPassed'] else '00'}")
+        lines.append("")
+    return lines
+
+
+def mlkem_keygen(doc, group, ids):
+    g, cases = acvp_cases(doc, group, ids)
+    lines = [f"# ACVP ML-KEM-keyGen-FIPS203 tgId {group} ({g['parameterSet']})", ""]
+    for t in cases:
+        lines.append(f"# tcId {t['tcId']}")
+        for name in ("d", "z", "ek", "dk"):
+            lines.append(f"{name} = {hexl(t[name])}")
+        lines.append("")
+    return lines
+
+
+def mlkem_decap(doc, group, ids):
+    g, cases = acvp_cases(doc, group, ids)
+    lines = [
+        f"# ACVP ML-KEM-encapDecap-FIPS203 tgId {group} ({g['parameterSet']}, {g['function']})",
+        "# dk is the expanded decapsulation key",
+        "",
+    ]
+    for t in cases:
+        lines.append(f"# tcId {t['tcId']}: {t['reason']}")
+        for name in ("dk", "c", "k"):
+            lines.append(f"{name} = {hexl(t[name])}")
+        lines.append("")
+    return lines
+
+
 # format name -> function(document, group, ids) -> lines. Later vector sets add rows.
 FORMATS = {
     "acvp-mldsa-keygen": mldsa_keygen,
     "acvp-mldsa-sigver": mldsa_sigver,
+    "acvp-slhdsa-keygen": slhdsa_keygen,
+    "acvp-slhdsa-sigver": slhdsa_sigver,
+    "acvp-mlkem-keygen": mlkem_keygen,
+    "acvp-mlkem-decap": mlkem_decap,
 }
 
 
