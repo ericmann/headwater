@@ -42,7 +42,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-05 Sequencer persistence and shared boot code
 - [x] P2-06 Sequencer HTTP service
 - [x] P2-07 Participant core: keystore, sequencer link, replay
-- [ ] P2-08 Participant lanes, pipelining and command submission
+- [x] P2-08 Participant lanes, pipelining and command submission
 - [ ] P2-09 Holder rule, re-anchoring and the drop hook
 - [ ] P2-10 Participant HTTP API and binary
 - [ ] P2-11 Tuning: lane count, lane lifetime and sequencing window
@@ -241,3 +241,7 @@ http.rs: AppState{seq,log,notify,debug_queue}::new(seq,log,debug)/tick() (append
 ### P2-07 — 5dac3e3
 
 hw-participant crate. link.rs: SequencerLink trait + InMemoryLink(Arc<Mutex<Sequencer>>; wait_ms ignored, caller ticks). keystore.rs: Keystore::open(Option<dir>) (dir = the keystore dir itself), put_root/root/parties/put_lane/lane, file = alg byte||seed, mode 0600, reloads on open. node.rs: Participant::new(link, config, data_dir, clock, entropy: Entropy) (Entropy = Box<dyn FnMut(&mut [u8])+Send>); pub(crate) fields link/config/clock/entropy/keystore/genesis/state + count_root_signature + submit_envelope (pub; seals when submit.sealed) for P2-08. sync(wait_ms), create_party, party_status, root_signature_count, delegation_outcome(id), height, health()->(height,digest), submission(id)->Pending|Done, contracts(template,party), evidence(sid), genesis/state/config/keystore accessors. NodeError{Link,Divergence,Halted,Local}; divergence halts node for good. First sequencing of a submission id is the indexed one. Batches kept in memory; restart replays data_dir/batches.log. Tests use root alg ml-dsa-65 for speed. Tests: tests/node.rs (10). clippy: use Entropy alias (type_complexity).
+
+### P2-08 — b11b5dc
+
+lanes.rs: LaneRequest{count,scope,alg,not_before,not_after,supersedes,kind (Option<LaneKind>)}, LaneKind, LaneInfo, PartyLanes{lanes,root_signatures,reanchors}, SubmitError{Busy,UnknownParty,UnknownLane,Unsupported,Node}. Participant methods: create_lanes, submit_command(party,command,co,fixed,lane), authorize, lanes(party), revoke. LaneLocal in node.lane_book (pinned if explicit not_before/not_after; in_flight set; next_index). pick_lane filters: not pinned, accepted+Open in ledger state, in_flight<pipeline_depth, clock inside [not_before,not_after], scope admits (command_scope; unplaceable commands admitted), ordered by (in_flight, uses, id). sync now calls reap_in_flight. escrow.rs: EscrowSink{Off,Memory,File}, Escrow::record once per (lane,index) at first signing; for_config reads HW_ESCROW_PATH else data_dir/escrow/escrow.jsonl; nothing created when off. node.rs has pub set_escrow_sink and pub(crate) lane_book/escrow/reanchors (P2-09 increments reanchors). Limitation: lane next_index/in_flight are not rebuilt after a participant restart. Tests: tests/lanes.rs (16).
