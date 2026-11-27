@@ -138,6 +138,7 @@ pub struct ReanchorEvent {
 pub struct LaneInfo {
     pub id: DelegationId,
     pub kind: LaneKind,
+    pub alg: AlgId,
     /// The ledger's status; `Open` until the delegation has been sequenced.
     pub status: LaneStatus,
     /// The delegation has been sequenced and accepted.
@@ -469,6 +470,7 @@ impl Participant {
                 LaneInfo {
                     id: *id,
                     kind: l.kind,
+                    alg: l.alg,
                     status: ledger.map_or(LaneStatus::Open, |x| x.state.status),
                     accepted: ledger.is_some(),
                     pinned: l.pinned,

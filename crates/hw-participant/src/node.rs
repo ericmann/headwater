@@ -236,6 +236,14 @@ impl Participant {
         self.check_running()?;
         let next = self.height() + 1;
         let batches = self.link.batches(next, wait_ms).map_err(NodeError::Link)?;
+        self.apply_batches(batches)
+    }
+
+    /// Verify and replay batches fetched elsewhere (a background poller that does
+    /// not hold the node while it waits). Batches below the next height are skipped.
+    pub fn apply_batches(&mut self, batches: Vec<Batch>) -> Result<usize, NodeError> {
+        self.check_running()?;
+        let next = self.height() + 1;
         let mut applied = 0;
         for batch in batches {
             if batch.header.height < next + applied as u64 {
