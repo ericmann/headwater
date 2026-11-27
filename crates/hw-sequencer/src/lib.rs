@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+#![forbid(unsafe_code)]
+
+//! The ordering service: orders envelopes, assigns record time, builds and attests
+//! batches. It decides no validity itself; `hw_ledger::apply` does.
+
+pub mod clock;
+pub mod core;
+
+pub use clock::{Clock, SystemClock, TestClock};
+pub use core::{Sequencer, make_genesis};

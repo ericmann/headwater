@@ -5,6 +5,7 @@ members = [
     "crates/hw-crypto",
     "crates/hw-contracts",
     "crates/hw-ledger",
+    "crates/hw-sequencer",
 ]
 
 [workspace.package]

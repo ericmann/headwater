@@ -498,6 +498,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-sequencer"
+version = "0.1.0"
+dependencies = [
+ "hw-contracts",
+ "hw-crypto",
+ "hw-ledger",
+ "hw-types",
+]
+
+[[package]]
 name = "hw-types"
 version = "0.1.0"
 dependencies = [
