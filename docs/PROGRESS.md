@@ -6,7 +6,7 @@ Started: 2026-11-27T03:31:50.938Z
 ## Tasks
 
 - [x] P0-01 Workspace scaffold, toolchain pin, license files
-- [ ] P0-02 Header and dependency check scripts with exit-contract tests
+- [x] P0-02 Header and dependency check scripts with exit-contract tests
 - [ ] P0-03 Spike: the cryptographic crates build together
 - [ ] P0-04 Canonical encoding
 - [ ] P0-05 Identifiers, algorithm ids, tags, rejection codes
@@ -86,3 +86,7 @@ Started: 2026-11-27T03:31:50.938Z
 ### P0-01 — 6e40c14
 
 Scaffold done. Toolchain pinned 1.99.1. Tests: scaffold.rs (2). Interpretation: none.
+
+### P0-02 — 402d3cb
+
+Scripts + 10 tests. dev-deps toml 0.8, tempfile 3 in hw-crypto. Note: edition 2024 clippy demands let-chains for collapsible ifs; run cargo clippy locally before kukulu_verify. Interpretation: root manifest checked for crypto crates too.
