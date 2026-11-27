@@ -117,8 +117,13 @@ fn race(
         .adversary()
         .ok_or("this environment has no adversary")?
         .front_run(iou, ADVERSARY_PARTY, Some(tau_ms))?;
-    t.measured_time("honest_observed_at", front.observed_at);
-    t.measured_time("forgery_inserted_at", front.inserted_at);
+    // The adversary reads its own clock: in process it is the sequencer's test clock,
+    // over compose a different machine's, so these never line up with record times in
+    // the same way.
+    t.env_dependent(|t| {
+        t.measured_time("honest_observed_at", front.observed_at);
+        t.measured_time("forgery_inserted_at", front.inserted_at);
+    });
     if front.honest_submission_id != honest {
         return Err("the adversary overtook a different submission".to_string());
     }

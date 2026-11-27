@@ -21,6 +21,8 @@ compose_file="deploy/compose.yaml"
 scenario_dir="deploy/scenarios"
 transcripts="out/transcripts"
 container_transcripts="/work/out/transcripts"
+# The golden normalised transcripts each scenario's compose run is compared with.
+golden_dir="${HW_GOLDEN_DIR:-docs/transcripts}"
 
 if [ "$#" -eq 0 ]; then
   echo "usage: demo.sh <scenario-id>... | all" >&2
@@ -99,6 +101,8 @@ for id in "${selected[@]}"; do
     echo "demo: $id: the environment did not become healthy" >&2
     exit 1
   fi
+  # A stale normalised transcript from an earlier run must not be compared.
+  rm -f "$transcripts/$id.norm.txt"
   # Capture the demo's own status before any cleanup can change it.
   set +e
   compose "$id" run --rm -T \
@@ -109,6 +113,20 @@ for id in "${selected[@]}"; do
   set -e
   compose "$id" down -v >&2 || true
   active_cycle=""
+  if [ "$status" -eq 0 ]; then
+    # The scenario passed its own expectations; its normalised transcript must also
+    # equal the golden.
+    norm="$transcripts/$id.norm.txt"
+    golden="$golden_dir/$id.txt"
+    if [ ! -f "$golden" ]; then
+      echo "demo: $id: transcript differs from the golden (there is no golden $golden)" >&2
+      status=1
+    elif [ ! -f "$norm" ] || ! cmp -s "$norm" "$golden"; then
+      echo "demo: $id: transcript differs from the golden" >&2
+      diff -u "$golden" "$norm" >&2 || true
+      status=1
+    fi
+  fi
   if [ "$status" -eq 0 ]; then
     passed=$((passed + 1))
   elif [ "$first_failure" -eq 0 ]; then

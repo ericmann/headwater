@@ -183,15 +183,21 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
             _ => false,
         })
         .collect();
-    t.measured_count("later_submissions_on_the_lane", later.len() as u64);
+    // How many submissions followed the dropped one on its lane depends on how the
+    // batches fell in time, so the lines about them differ between environments.
+    t.env_dependent(|t| {
+        t.measured_count("later_submissions_on_the_lane", later.len() as u64);
+    });
     t.expect(
         !later.is_empty(),
         "submissions followed the dropped one on its lane",
     );
-    for l in &later {
-        t.event(l.entry.record_time, "Iou.Transfer after the dropped index");
-        t.outcome(l.entry.record_time, &l.outcome(), l.height);
-    }
+    t.env_dependent(|t| {
+        for l in &later {
+            t.event(l.entry.record_time, "Iou.Transfer after the dropped index");
+            t.outcome(l.entry.record_time, &l.outcome(), l.height);
+        }
+    });
     t.assert_that(
         "S7-E2",
         later
@@ -266,7 +272,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .filter(|s| outcome_of(env, *s) == Some(Outcome::Rejected(Reject::CommitmentMismatch)))
         .collect();
     failed.push(held_sid);
-    t.measured_count("failed_commands", failed.len() as u64);
+    // One command per later submission, plus the dropped one.
+    t.env_dependent(|t| t.measured_count("failed_commands", failed.len() as u64));
     let mut resigned = 0usize;
     let mut resigned_ok = 0usize;
     for sid in &failed {
@@ -283,7 +290,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
             resigned_ok += usize::from(outcome_of(env, new) == Some(Outcome::Accepted));
         }
     }
-    t.measured_text("resigned", &format!("{resigned} of {}", failed.len()));
+    t.env_dependent(|t| {
+        t.measured_text("resigned", &format!("{resigned} of {}", failed.len()));
+    });
     t.assert_that(
         "S7-E5",
         resigned == failed.len(),

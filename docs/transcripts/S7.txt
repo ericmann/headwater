@@ -11,26 +11,17 @@
 [S7] measured transfers_sent=104
 [S7] expect held: the hook held back exactly one submission
 [S7] measured held_index=121
-[S7] measured later_submissions_on_the_lane=3
 [S7] expect held: submissions followed the dropped one on its lane
-[S7] t=<t0> Iou.Transfer after the dropped index
-[S7] t=<t0> outcome=E_COMMITMENT_MISMATCH batch=<batch>
-[S7] t=<t1> Iou.Transfer after the dropped index
-[S7] t=<t1> outcome=E_COMMITMENT_MISMATCH batch=<batch>
-[S7] t=<t2> Iou.Transfer after the dropped index
-[S7] t=<t2> outcome=E_COMMITMENT_MISMATCH batch=<batch>
 [S7] assert S7-E2 held: every later submission on that lane is a commitment mismatch
-[S7] t=<t3> Delegation party=A supersedes the failed lane
-[S7] t=<t3> outcome=Accepted batch=<batch>
+[S7] t=<t0> Delegation party=A supersedes the failed lane
+[S7] t=<t0> outcome=Accepted batch=<batch>
 [S7] assert S7-E3 held: the superseding delegation (expected Accepted, got Accepted)
 [S7] measured first_mismatch_to_supersession_micros=<dur>
 [S7] expect held: the superseding delegation follows the first mismatch
 [S7] assert S7-E3 held: the failed lane is revoked
-[S7] t=<t4> Iou.Transfer late delivery of the dropped submission
-[S7] t=<t4> outcome=E_REVOKED batch=<batch>
+[S7] t=<t1> Iou.Transfer late delivery of the dropped submission
+[S7] t=<t1> outcome=E_REVOKED batch=<batch>
 [S7] assert S7-E4 held: the late delivery (expected E_REVOKED, got E_REVOKED)
-[S7] measured failed_commands=4
-[S7] measured resigned=4 of 4
 [S7] assert S7-E5 held: every failed command was re-signed
 [S7] assert S7-E5 held: every re-signed command was accepted
 [S7] measured active_contracts=400

@@ -7,6 +7,9 @@
 #   FAKE_UP_STATUS        exit status of `compose up` (default 0)
 #   FAKE_DEMO_STATUS      exit status of a demo run (default 0)
 #   FAKE_DEMO_STATUS_<ID> exit status of the demo run for one scenario id
+#   FAKE_NORM_<ID>        text of the normalised transcript a demo run writes into the
+#                         mounted transcript directory (default: "[<ID>] normalised");
+#                         FAKE_NORM_NONE=1 writes no file
 echo "docker $*" >> "${FAKE_DOCKER_LOG:?}"
 
 args=("$@")
@@ -47,6 +50,17 @@ case "$sub" in
         id="${args[$((i + 2))]:-}"
       fi
     done
+    # The host side of the `-v host:container` mount is where `hw demo` writes.
+    host=""
+    for i in "${!args[@]}"; do
+      if [ "${args[$i]}" = "-v" ]; then
+        host="${args[$((i + 1))]%%:*}"
+      fi
+    done
+    if [ -n "$host" ] && [ -n "$id" ] && [ -z "${FAKE_NORM_NONE:-}" ]; then
+      norm="FAKE_NORM_${id}"
+      printf '%s\n' "${!norm:-[$id] normalised}" > "$host/$id.norm.txt"
+    fi
     var="FAKE_DEMO_STATUS_${id}"
     exit "${!var:-${FAKE_DEMO_STATUS:-0}}"
     ;;

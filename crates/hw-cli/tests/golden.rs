@@ -18,12 +18,15 @@ const ENV_DEPENDENT_LINES: [(&str, usize); 12] = [
     // The batch height of the evidence bundle depends on how many batches preceded it.
     ("S5", 1),
     ("S6", 0),
-    ("S7", 0),
+    // The submissions that followed the dropped one on its lane (three event and outcome pairs),
+    // their count, the failed commands and the re-signed ones: nine lines.
+    ("S7", 9),
     ("S8", 0),
     ("S9", 0),
     ("S10", 0),
     ("S11", 0),
-    ("S12", 0),
+    // The adversary's own clock readings, two per race.
+    ("S12", 4),
 ];
 
 fn golden_dir() -> PathBuf {
