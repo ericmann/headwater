@@ -5,6 +5,9 @@
 //! process. Outcome text is `Outcome`'s `Display`, never a literal here.
 
 use crate::client::{ApiError, CommandRequest, HttpParticipant, ParticipantApi, SubmissionView};
+use crate::demo::env::DemoEnv;
+use crate::demo::http_env::HttpEnv;
+use crate::{envnames, governance};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_ledger::evidence::{EvidenceError, verify_evidence};
@@ -62,6 +65,16 @@ pub enum Cmd {
         #[arg(long)]
         list: bool,
     },
+    /// Governance keys
+    Governance {
+        #[command(subcommand)]
+        cmd: GovernanceCmd,
+    },
+    /// Quantum day records
+    QuantumDay {
+        #[command(subcommand)]
+        cmd: QuantumDayCmd,
+    },
     /// Height and state digest of a participant
     Status {
         #[arg(
@@ -73,6 +86,44 @@ pub enum Cmd {
         /// Print the sequencer's height instead.
         #[arg(long)]
         sequencer: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum GovernanceCmd {
+    /// Write member key pairs and the threshold.
+    Init {
+        /// Defaults to `governance.members`.
+        #[arg(long)]
+        members: Option<u32>,
+        /// Defaults to `governance.threshold`.
+        #[arg(long)]
+        threshold: Option<u32>,
+        /// Defaults to `HW_GOVERNANCE_DIR`.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Do nothing when the key files already exist.
+        #[arg(long)]
+        if_missing: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum QuantumDayCmd {
+    /// Sign and submit a `QuantumDay` record and print its outcome.
+    Schedule {
+        /// A record time in microseconds, or `+<ms>` from now.
+        #[arg(long)]
+        at: String,
+        /// Member indexes whose approvals to attach.
+        #[arg(long, num_args = 1.., required = true)]
+        sign: Vec<u32>,
+        /// Defaults to `HW_SEQUENCER_URL`.
+        #[arg(long)]
+        sequencer: Option<String>,
+        /// Defaults to `HW_GOVERNANCE_DIR`.
+        #[arg(long)]
+        governance: Option<PathBuf>,
     },
 }
 
@@ -455,6 +506,56 @@ fn http_waiting() -> Result<(u64, Duration), CliError> {
     Ok((polls, pause))
 }
 
+fn governance_dir(given: &Option<PathBuf>) -> PathBuf {
+    match given {
+        Some(d) => d.clone(),
+        None => PathBuf::from(envnames::var_or(
+            envnames::GOVERNANCE_DIR,
+            envnames::DEFAULT_GOVERNANCE_DIR,
+        )),
+    }
+}
+
+/// `hw quantum-day schedule`: sign, submit, wait in the batch feed, print the outcome.
+pub fn quantum_day_schedule(
+    env: &mut dyn DemoEnv,
+    keys: &[hw_crypto::traits::KeyPair],
+    at: &str,
+    signers: &[u32],
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let effective = governance::parse_at(at, env.now_micros())?;
+    let mut nonce = [0u8; 16];
+    hw_crypto::random::os_random(&mut nonce);
+    let envelope = governance::quantum_day_envelope(env, keys, effective, signers, nonce)?;
+    env.submit_raw(&to_bytes(&envelope)).map_err(CliError::Io)?;
+    let pause = Duration::from_millis(env.config().batch.interval_ms.max(1));
+    let polls = env
+        .config()
+        .demo
+        .max_scenario_secs
+        .saturating_mul(1000)
+        .checked_div(env.config().batch.interval_ms.max(1))
+        .unwrap_or(0);
+    for _ in 0..polls {
+        if let Some((outcome, height, record_time)) = governance::quantum_day_outcome(env, nonce) {
+            write_line(
+                out,
+                format!(
+                    "{outcome} record_time={record_time} height={height} effective={effective}"
+                ),
+            )?;
+            return if outcome.is_accepted() {
+                Ok(())
+            } else {
+                Err(CliError::Rejected(outcome))
+            };
+        }
+        std::thread::sleep(pause);
+    }
+    Err(CliError::TimedOut)
+}
+
 /// Run a parsed command line against real participants.
 pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
     match &cli.command {
@@ -549,6 +650,44 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             ),
             EvidenceCmd::Verify { file, ordering_pk } => evidence_verify(file, ordering_pk, out),
         },
+        Cmd::Governance {
+            cmd:
+                GovernanceCmd::Init {
+                    members,
+                    threshold,
+                    out: dir,
+                    if_missing,
+                },
+        } => {
+            let config = load_config().map_err(CliError::Usage)?;
+            governance::init(
+                &config,
+                *members,
+                *threshold,
+                &governance_dir(dir),
+                *if_missing,
+                &mut |b: &mut [u8]| hw_crypto::random::os_random(b),
+                out,
+            )
+        }
+        Cmd::QuantumDay {
+            cmd:
+                QuantumDayCmd::Schedule {
+                    at,
+                    sign,
+                    sequencer,
+                    governance: gov_dir,
+                },
+        } => {
+            let config = load_config().map_err(CliError::Usage)?;
+            let keys = governance::load_members(&governance_dir(gov_dir))?;
+            let url = match sequencer {
+                Some(u) => u.clone(),
+                None => envnames::var_or(envnames::SEQUENCER_URL, envnames::DEFAULT_SEQUENCER_URL),
+            };
+            let mut env = HttpEnv::new(config, [url.clone(), url.clone(), url.clone()], url, None);
+            quantum_day_schedule(&mut env, &keys, at, sign, out)
+        }
         Cmd::Demo {
             ids,
             transcripts,

@@ -5,15 +5,17 @@
 
 use super::env::{DemoEnv, Who};
 use crate::client::{LocalParticipant, ParticipantApi};
+use crate::governance;
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::random::os_random;
 use hw_crypto::registry::seal;
-use hw_crypto::traits::Attestor;
+use hw_crypto::traits::{Attestor, KeyPair};
 use hw_participant::{DebugHooks, EscrowSink, InMemoryLink, Participant};
 use hw_sequencer::{Clock, Sequencer, TestClock, make_genesis};
 use hw_types::batch::Batch;
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
+use hw_types::reject::Outcome;
 use std::sync::{Arc, Mutex};
 
 /// Microseconds at which the in-process clock starts (2025-12-01, UTC).
@@ -27,6 +29,7 @@ pub struct InProcEnv {
     nodes: [Arc<Mutex<Participant>>; 3],
     apis: [LocalParticipant; 3],
     escrow: Arc<Mutex<Vec<String>>>,
+    governance: Vec<KeyPair>,
     /// `HW_DEBUG_QUEUE` was set in the settings.
     pub debug_queue: bool,
 }
@@ -49,11 +52,19 @@ impl InProcEnv {
             .map_err(|e| e.to_string())?;
         let attestor = MlDsa65Attestor::from_seed(&seed(1));
         let seal_keys = seal().keygen(&seed96(2));
+        let governance: Vec<KeyPair> =
+            governance::generate_members(config.governance.members, &mut |b: &mut [u8]| {
+                os_random(b)
+            })
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|(_, keys)| keys)
+            .collect();
         let genesis = make_genesis(
             &config,
             &attestor.public_key(),
             &seal_keys,
-            vec![],
+            governance.iter().map(|k| k.pk.clone()).collect(),
             START_MICROS,
         );
         let clock = Arc::new(TestClock::new(START_MICROS));
@@ -98,6 +109,7 @@ impl InProcEnv {
             nodes,
             apis,
             escrow,
+            governance,
             debug_queue: setting(settings, "HW_DEBUG_QUEUE") == Some("1"),
         })
     }
@@ -206,5 +218,15 @@ impl DemoEnv for InProcEnv {
 
     fn config(&self) -> &Config {
         &self.config
+    }
+
+    fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome {
+        let mut nonce = [0u8; 16];
+        os_random(&mut nonce);
+        let keys = self.governance.clone();
+        // The sequencer only orders on a tick: settle ticks it and syncs the nodes.
+        governance::schedule(self, &keys, effective, signers, nonce, &mut |env| {
+            env.settle();
+        })
     }
 }

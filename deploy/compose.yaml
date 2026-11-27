@@ -54,7 +54,11 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     image: ${HW_IMAGE:-headwater:local}
-    command: ["hw-sequencer"]
+    # Governance keys are made once, in the volume the demo also mounts.
+    command:
+      - sh
+      - -c
+      - hw governance init --if-missing --out /governance && exec hw-sequencer
     networks: [headwater]
     stop_grace_period: 2s
     environment:

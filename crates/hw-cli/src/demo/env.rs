@@ -35,6 +35,9 @@ pub trait DemoEnv {
     /// The private key for a public key a participant escrowed, if any.
     fn escrow_secret(&mut self, pk: &[u8]) -> Option<Vec<u8>>;
     fn config(&self) -> &Config;
+    /// Schedule a quantum day at record time `effective`, approved by the governance
+    /// members in `signers`, and return the outcome the ledger gave it.
+    fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome;
 }
 
 /// A batch entry with where it sits.

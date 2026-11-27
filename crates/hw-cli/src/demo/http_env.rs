@@ -5,10 +5,12 @@
 use super::env::{DemoEnv, Who};
 use crate::client::{HttpParticipant, ParticipantApi};
 use crate::envnames;
+use crate::governance;
 use hw_types::batch::{Batch, decode_batches};
 use hw_types::canon::from_bytes;
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
+use hw_types::reject::{Outcome, Reject};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -18,6 +20,7 @@ pub struct HttpEnv {
     sequencer: String,
     agent: ureq::Agent,
     escrow_path: Option<PathBuf>,
+    governance_dir: Option<PathBuf>,
 }
 
 fn json_height(body: &[u8]) -> Option<u64> {
@@ -50,13 +53,20 @@ impl HttpEnv {
             sequencer: sequencer.trim_end_matches('/').to_string(),
             agent,
             escrow_path,
+            governance_dir: None,
         }
     }
 
+    /// Read governance member keys (`member-<i>.key`) from `dir`.
+    pub fn with_governance_dir(mut self, dir: PathBuf) -> HttpEnv {
+        self.governance_dir = Some(dir);
+        self
+    }
+
     /// From the process environment: `HW_PARTICIPANT_{A,B,C}_URL`, `HW_SEQUENCER_URL`,
-    /// `HW_ESCROW_PATH`.
+    /// `HW_ESCROW_PATH`, `HW_GOVERNANCE_DIR`.
     pub fn from_process_env(config: Config) -> HttpEnv {
-        HttpEnv::new(
+        let env = HttpEnv::new(
             config,
             [
                 envnames::var_or(
@@ -74,7 +84,11 @@ impl HttpEnv {
             ],
             envnames::var_or(envnames::SEQUENCER_URL, envnames::DEFAULT_SEQUENCER_URL),
             envnames::var(envnames::ESCROW_PATH).map(PathBuf::from),
-        )
+        );
+        match envnames::var(envnames::GOVERNANCE_DIR) {
+            Some(dir) => env.with_governance_dir(PathBuf::from(dir)),
+            None => env,
+        }
     }
 
     fn get(&self, path: &str) -> Result<(u16, Vec<u8>), String> {
@@ -200,5 +214,21 @@ impl DemoEnv for HttpEnv {
 
     fn config(&self) -> &Config {
         &self.config
+    }
+
+    fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome {
+        let Some(dir) = self.governance_dir.clone() else {
+            return Outcome::Rejected(Reject::Malformed);
+        };
+        let Ok(keys) = governance::load_members(&dir) else {
+            return Outcome::Rejected(Reject::Malformed);
+        };
+        let mut nonce = [0u8; 16];
+        hw_crypto::random::os_random(&mut nonce);
+        let pause = self.pause();
+        // The sequencer batches on its own timer; wait one interval between polls.
+        governance::schedule(self, &keys, effective, signers, nonce, &mut |_| {
+            std::thread::sleep(pause);
+        })
     }
 }

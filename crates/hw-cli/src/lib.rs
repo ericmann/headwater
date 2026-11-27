@@ -7,5 +7,6 @@ pub mod client;
 pub mod commands;
 pub mod demo;
 pub mod envnames;
+pub mod governance;
 
 pub use client::{ApiError, HttpParticipant, LocalParticipant, ParticipantApi};
