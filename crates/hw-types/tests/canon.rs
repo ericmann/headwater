@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use hw_types::canon::{CanonError, Writer, from_bytes, to_bytes};
+use hw_types::batch::decode_batches;
+use hw_types::canon::{CanonError, Decode, ListItem, Reader, Writer, from_bytes, to_bytes};
 use proptest::prelude::*;
 use std::collections::BTreeSet;
 
@@ -141,4 +142,34 @@ proptest! {
         let _ = from_bytes::<Vec<Option<u32>>>(&bytes, max);
         let _ = from_bytes::<BTreeSet<u64>>(&bytes, max);
     }
+}
+
+#[test]
+fn length_prefix_above_max_is_too_long_even_when_input_fits() {
+    // Total input is 14 bytes (within max_len 14); the prefix says 20.
+    let mut input = vec![0, 0, 0, 20];
+    input.extend([0u8; 10]);
+    assert_eq!(input.len(), 14);
+    assert_eq!(from_bytes::<Vec<u8>>(&input, 14), Err(CanonError::TooLong));
+
+    // A frame prefix above max_len inside a buffer longer than max_len.
+    let mut framed = vec![0, 0, 0, 20];
+    framed.extend([0u8; 20]);
+    assert_eq!(decode_batches(&framed, 14).err(), Some(CanonError::TooLong));
+}
+
+struct ZeroWidth;
+
+impl Decode for ZeroWidth {
+    fn decode(_r: &mut Reader) -> Result<Self, CanonError> {
+        Ok(ZeroWidth)
+    }
+}
+
+impl ListItem for ZeroWidth {}
+
+#[test]
+fn list_count_above_remaining_input_is_overrun() {
+    let r = from_bytes::<Vec<ZeroWidth>>(&[0, 0, 0, 5], LIMIT);
+    assert_eq!(r.err(), Some(CanonError::Overrun));
 }
