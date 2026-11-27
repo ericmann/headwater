@@ -53,3 +53,52 @@ fn sizes_match_protocol_table() {
         1088,
     );
 }
+
+#[test]
+fn protocol_section_3_table_matches_hw_crypto() {
+    let proto = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/protocol.md"),
+    )
+    .unwrap();
+    let section = proto
+        .split("## 3. Algorithms")
+        .nth(1)
+        .unwrap()
+        .split("\n## ")
+        .next()
+        .unwrap();
+    let mut checked = 0;
+    for line in section.lines().filter(|l| l.starts_with('|')) {
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        let (role, ident, notes) = (cols[1], cols[2], cols[4]);
+        // Notes "<n> B [compressed|public] key, <n> B signature".
+        let words: Vec<&str> = notes.split_whitespace().collect();
+        if !notes.ends_with("signature") || !notes.contains("key") {
+            continue;
+        }
+        let sizes: Vec<usize> = words
+            .windows(2)
+            .filter(|w| w[1] == "B")
+            .map(|w| w[0].replace(',', "").parse().unwrap())
+            .collect();
+        assert_eq!(sizes.len(), 2, "{notes}");
+        let name = ident.split_whitespace().next().unwrap().trim_matches('`');
+        let alg = AlgId::from_name(name).unwrap_or_else(|| panic!("unknown {name}"));
+        let msg = b"table";
+        if role == "Party root" {
+            let s = root_scheme(alg).unwrap();
+            assert_eq!((s.pk_len(), s.sig_len()), (sizes[0], sizes[1]), "{name}");
+            let kp = s.keygen(&vec![7u8; s.seed_len()]).unwrap();
+            let sig = s.sign(&kp.sk, msg).unwrap();
+            assert_eq!((kp.pk.len(), sig.len()), (sizes[0], sizes[1]), "{name}");
+        } else {
+            let s = lane_scheme(alg).unwrap();
+            assert_eq!((s.pk_len(), s.sig_len()), (sizes[0], sizes[1]), "{name}");
+            let kp = s.keypair_from_bytes(&[9u8; 32]).unwrap();
+            let sig = s.sign(&kp.sk, msg).unwrap();
+            assert_eq!((kp.pk.len(), sig.len()), (sizes[0], sizes[1]), "{name}");
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 5);
+}
