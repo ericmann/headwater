@@ -10,7 +10,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P0-03 Automated replacements for three 0.1 manual checks
 - [x] P0-04 scripts/preflight.sh with the steps that exist
 - [x] P0-05 Workflow reduced to one preflight step
-- [ ] P0-06 Phase 0 end: preflight green, push
+- [x] P0-06 Phase 0 end: preflight green, push
 - [ ] P1-01 Vector extractor, SOURCE.toml and re-extracted ML-DSA vectors
 - [ ] P1-02 Re-extracted SLH-DSA and ML-KEM vectors
 - [ ] P1-03 Classical vectors from the RFC texts
@@ -109,3 +109,9 @@ scripts/preflight.sh with a step table (name|command|flags late/docker/bench); l
 ### P0-05 — 0762b62
 
 Workflow now: checkout, rustup show, cache, one Preflight step assembling --scenarios/--bench from inputs, artifact upload. 3 workflow tests in repo_docs.rs (line-based parsing, run: text extraction incl. block scalars). Input descriptions reworded (no demo.sh/bench.sh text). Not dispatched.
+
+### P0-06 — d4a01e4
+
+Phase 0 end. CHANGELOG 0.2.0 extended with four bullets. kukulu_verify (no files) green. ./scripts/preflight.sh --bench: typecheck/fmt/clippy/headers/deps PASS, test 30s, demo 148s, bench 78s, last line preflight: PASS. Push: pushed to origin.
+Manual check: none; covered by ./scripts/preflight.sh
+Manual check: NOT VERIFIED (human)
