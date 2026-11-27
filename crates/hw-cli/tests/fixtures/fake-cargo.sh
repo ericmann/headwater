@@ -1,9 +1,69 @@
 #!/usr/bin/env bash
-# A stand-in `cargo` for the preflight tests: logs its arguments and fails when the
-# subcommand (check, fmt, clippy, test) is the value of FAKE_CARGO_FAIL.
+# A stand-in `cargo` for the preflight and mutants tests: logs its arguments and fails
+# when the subcommand (check, fmt, clippy, test) is the value of FAKE_CARGO_FAIL.
 #   FAKE_STEP_LOG     file every call is appended to
 #   FAKE_CARGO_FAIL   the cargo subcommand that exits 1
+# It also plays `cargo mutants` and `cargo install`:
+#   FAKE_MUTANTS_VERSION   what `cargo mutants --version` reports (unset: not installed)
+#   FAKE_MUTANTS_CAUGHT    how many mutants a run writes to caught.txt (default 3)
+#   FAKE_MUTANTS_MISSED    how many it writes to missed.txt (default 0)
+#   FAKE_MUTANTS_MISS_RE   a run whose -F regex contains this text misses its mutant
+#   FAKE_MUTANTS_LIST      how many lines `--list` prints (default 5)
 echo "cargo $*" >> "${FAKE_STEP_LOG:?}"
+if [ "${1:-}" = "install" ]; then
+  exit 0
+fi
+if [ "${1:-}" = "mutants" ]; then
+  shift
+  out=""
+  re=""
+  list=0
+  for ((i = 1; i <= $#; i++)); do
+    case "${!i}" in
+      --version)
+        if [ -n "${FAKE_MUTANTS_VERSION:-}" ]; then
+          echo "cargo-mutants $FAKE_MUTANTS_VERSION"
+          exit 0
+        fi
+        exit 1
+        ;;
+      --list) list=1 ;;
+      -o)
+        j=$((i + 1))
+        out="${!j}"
+        ;;
+      -F)
+        j=$((i + 1))
+        re="${!j}"
+        ;;
+    esac
+  done
+  if [ "$list" -eq 1 ]; then
+    for ((n = 1; n <= ${FAKE_MUTANTS_LIST:-5}; n++)); do echo "crates/x/src/y.rs:$n:1: replace f with g"; done
+    exit 0
+  fi
+  dir="$out/mutants.out"
+  mkdir -p "$dir"
+  : > "$dir/caught.txt"
+  : > "$dir/missed.txt"
+  : > "$dir/timeout.txt"
+  : > "$dir/unviable.txt"
+  caught="${FAKE_MUTANTS_CAUGHT:-3}"
+  missed="${FAKE_MUTANTS_MISSED:-0}"
+  if [ -n "$re" ]; then
+    # A targeted run is one mutant, caught unless the test says it is missed.
+    caught=1
+    missed=0
+    if [ -n "${FAKE_MUTANTS_MISS_RE:-}" ] && [[ "$re" == *"$FAKE_MUTANTS_MISS_RE"* ]]; then
+      caught=0
+      missed=1
+    fi
+  fi
+  for ((n = 1; n <= caught; n++)); do echo "mutant $n" >> "$dir/caught.txt"; done
+  for ((n = 1; n <= missed; n++)); do echo "mutant $n" >> "$dir/missed.txt"; done
+  if [ "$missed" -gt 0 ]; then exit 2; fi
+  exit 0
+fi
 if [ "${1:-}" = "${FAKE_CARGO_FAIL:-}" ]; then
   echo "fake cargo: $1 failed" >&2
   exit 1
