@@ -2,6 +2,7 @@
 
 //! `hw demo`: the scenario table, the in-process runner and the exit contract.
 
+pub mod adversary_api;
 pub mod env;
 pub mod http_env;
 pub mod inproc;
@@ -15,6 +16,7 @@ pub mod s07;
 pub mod s08;
 pub mod s09;
 pub mod s10;
+pub mod s11;
 pub mod transcript;
 
 use crate::client::CommandRequest;
@@ -62,6 +64,7 @@ pub fn registered() -> Vec<Scenario> {
         s08::scenario(),
         s09::scenario(),
         s10::scenario(),
+        s11::scenario(),
     ]
 }
 

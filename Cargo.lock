@@ -728,6 +728,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "hw-adversary",
  "hw-contracts",
  "hw-crypto",
  "hw-ledger",

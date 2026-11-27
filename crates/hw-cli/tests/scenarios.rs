@@ -74,3 +74,8 @@ fn scenario_s9_in_process() {
 fn scenario_s10_in_process() {
     assert_passes("S10", "two-of-three without threshold signatures");
 }
+
+#[test]
+fn scenario_s11_in_process() {
+    assert_passes("S11", "an adversary who has the key");
+}

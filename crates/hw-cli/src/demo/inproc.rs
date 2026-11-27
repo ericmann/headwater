@@ -3,14 +3,16 @@
 //! The in-process environment: an in-memory sequencer, a `TestClock` and three
 //! participants, all in this process.
 
+use super::adversary_api::{AdversaryApi, LocalAdversary};
 use super::env::{DemoEnv, Who};
 use crate::client::{LocalParticipant, ParticipantApi};
 use crate::governance;
+use hw_adversary::{EscrowReader, Observed, Source};
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::random::os_random;
 use hw_crypto::registry::seal;
 use hw_crypto::traits::{Attestor, KeyPair};
-use hw_participant::{DebugHooks, EscrowSink, InMemoryLink, Participant};
+use hw_participant::{DebugHooks, EscrowSink, InMemoryLink, Participant, SequencerLink};
 use hw_sequencer::{Clock, Sequencer, TestClock, make_genesis};
 use hw_types::batch::Batch;
 use hw_types::config::Config;
@@ -22,6 +24,31 @@ use std::sync::{Arc, Mutex};
 const START_MICROS: u64 = 1_764_612_000_000_000;
 const MICROS_PER_MS: u64 = 1_000;
 
+/// A participant's link with the adversary's tap in front of it: every submit body
+/// that passes is noted before it reaches the sequencer.
+struct TapLink {
+    inner: InMemoryLink,
+    observed: Arc<Mutex<Observed>>,
+    clock: Arc<TestClock>,
+}
+
+impl SequencerLink for TapLink {
+    fn genesis(&mut self) -> Result<Vec<u8>, String> {
+        self.inner.genesis()
+    }
+
+    fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String> {
+        if let Ok(mut o) = self.observed.lock() {
+            o.observe_body(body, sealed, Source::Tap, self.clock.now_micros());
+        }
+        self.inner.submit(body, sealed)
+    }
+
+    fn batches(&mut self, from: u64, wait_ms: u64) -> Result<Vec<Batch>, String> {
+        self.inner.batches(from, wait_ms)
+    }
+}
+
 pub struct InProcEnv {
     config: Config,
     seq: Arc<Mutex<Sequencer>>,
@@ -30,6 +57,7 @@ pub struct InProcEnv {
     apis: [LocalParticipant; 3],
     escrow: Arc<Mutex<Vec<String>>>,
     governance: Vec<KeyPair>,
+    adversary: Option<LocalAdversary>,
     /// `HW_DEBUG_QUEUE` was set in the settings.
     pub debug_queue: bool,
 }
@@ -77,13 +105,34 @@ impl InProcEnv {
         )));
         let escrow = Arc::new(Mutex::new(Vec::new()));
         let hooks = DebugHooks::parse(setting(settings, "HW_DEBUG_DROP"))?;
+        let observed = Arc::new(Mutex::new(Observed::new()));
+        // Participants go through the adversary's tap when the settings route them there.
+        let tapped = setting(settings, "HW_PARTICIPANT_SEQUENCER_URL").is_some();
         let make = |i: usize| -> Result<Arc<Mutex<Participant>>, String> {
-            let clock: Arc<dyn Clock> = clock.clone();
+            let clock_dyn: Arc<dyn Clock> = clock.clone();
+            let mut node_config = config.clone();
+            // Participant b may submit unsealed while the others stay sealed.
+            if i == 1
+                && let Some(v) = setting(settings, "HW_B_SUBMIT_SEALED")
+            {
+                node_config
+                    .set("submit.sealed", v)
+                    .map_err(|e| e.to_string())?;
+            }
+            let link: Box<dyn SequencerLink> = if tapped {
+                Box::new(TapLink {
+                    inner: InMemoryLink::new(seq.clone()),
+                    observed: observed.clone(),
+                    clock: clock.clone(),
+                })
+            } else {
+                Box::new(InMemoryLink::new(seq.clone()))
+            };
             let mut p = Participant::new(
-                Box::new(InMemoryLink::new(seq.clone())),
-                config.clone(),
+                link,
+                node_config,
                 None,
-                clock,
+                clock_dyn,
                 Box::new(|b: &mut [u8]| os_random(b)),
             )
             .map_err(|e| e.to_string())?;
@@ -102,6 +151,15 @@ impl InProcEnv {
             LocalParticipant::new(nodes[1].clone()),
             LocalParticipant::new(nodes[2].clone()),
         ];
+        let adversary = config.adversary.escrow.then(|| {
+            LocalAdversary::new(
+                config.clone(),
+                EscrowReader::in_memory(escrow.clone()),
+                observed.clone(),
+                seq.clone(),
+                clock.clone(),
+            )
+        });
         Ok(InProcEnv {
             config,
             seq,
@@ -110,6 +168,7 @@ impl InProcEnv {
             apis,
             escrow,
             governance,
+            adversary,
             debug_queue: setting(settings, "HW_DEBUG_QUEUE") == Some("1"),
         })
     }
@@ -218,6 +277,10 @@ impl DemoEnv for InProcEnv {
 
     fn config(&self) -> &Config {
         &self.config
+    }
+
+    fn adversary(&mut self) -> Option<&mut dyn AdversaryApi> {
+        self.adversary.as_mut().map(|a| a as &mut dyn AdversaryApi)
     }
 
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome {

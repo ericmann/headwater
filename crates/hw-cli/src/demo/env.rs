@@ -2,6 +2,7 @@
 
 //! What a scenario needs from its environment, in process or over the network.
 
+use super::adversary_api::AdversaryApi;
 use crate::client::{ParticipantApi, SubmissionView};
 use hw_types::batch::{Batch, Entry};
 use hw_types::config::Config;
@@ -38,6 +39,25 @@ pub trait DemoEnv {
     /// Schedule a quantum day at record time `effective`, approved by the governance
     /// members in `signers`, and return the outcome the ledger gave it.
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome;
+    /// The simulated quantum adversary, when this environment has one.
+    fn adversary(&mut self) -> Option<&mut dyn AdversaryApi>;
+
+    /// Where the batch feed sequenced exactly these canonical envelope bytes:
+    /// `(record time, outcome, height)`. The last such entry wins.
+    fn outcome_of(&mut self, envelope_bytes: &[u8]) -> Option<(u64, Outcome, u64)> {
+        let mut found = None;
+        for batch in self.batches(1) {
+            let height = batch.header.height;
+            for entry in &batch.entries {
+                if hw_types::canon::to_bytes(&entry.envelope) == envelope_bytes
+                    && let Some(outcome) = entry.outcome()
+                {
+                    found = Some((entry.record_time, outcome, height));
+                }
+            }
+        }
+        found
+    }
 }
 
 /// A batch entry with where it sits.

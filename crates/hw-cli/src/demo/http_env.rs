@@ -2,6 +2,7 @@
 
 //! The network environment: three participants and a sequencer reached over HTTP.
 
+use super::adversary_api::{AdversaryApi, HttpAdversary};
 use super::env::{DemoEnv, Who};
 use crate::client::{HttpParticipant, ParticipantApi};
 use crate::envnames;
@@ -21,6 +22,7 @@ pub struct HttpEnv {
     agent: ureq::Agent,
     escrow_path: Option<PathBuf>,
     governance_dir: Option<PathBuf>,
+    adversary: HttpAdversary,
 }
 
 fn json_height(body: &[u8]) -> Option<u64> {
@@ -54,6 +56,10 @@ impl HttpEnv {
             agent,
             escrow_path,
             governance_dir: None,
+            adversary: HttpAdversary::new(&envnames::var_or(
+                envnames::ADVERSARY_URL,
+                envnames::DEFAULT_ADVERSARY_URL,
+            )),
         }
     }
 
@@ -214,6 +220,10 @@ impl DemoEnv for HttpEnv {
 
     fn config(&self) -> &Config {
         &self.config
+    }
+
+    fn adversary(&mut self) -> Option<&mut dyn AdversaryApi> {
+        Some(&mut self.adversary)
     }
 
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome {
