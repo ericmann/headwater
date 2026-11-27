@@ -9,7 +9,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-02 Header and dependency check scripts with exit-contract tests
 - [x] P0-03 Spike: the cryptographic crates build together
 - [x] P0-04 Canonical encoding
-- [ ] P0-05 Identifiers, algorithm ids, tags, rejection codes
+- [x] P0-05 Identifiers, algorithm ids, tags, rejection codes
 - [ ] P0-06 Identity, command and envelope records
 - [ ] P0-07 Genesis, sealed, batch, evidence and contract records
 - [ ] P0-08 Config with every section 5 key
@@ -98,3 +98,7 @@ Spike done; docs/spikes/P0-crypto-crates.md has versions + exact API calls (copy
 ### P0-04 — ee70b6b
 
 canon: Writer (u8/u32/u64/array/raw/bytes/str/count/variant/option/put), Reader (max_len; take,u8..,count,bytes,str,variant(count),option,get,finish), Encode/Decode, to_bytes/from_bytes. IMPORTANT for later tasks: Vec<T> Encode/Decode requires `impl hw_types::canon::ListItem for T` (marker keeps Vec<u8> a byte string); implemented for u32,u64,String,[u8;N],Option<T>,Vec<T>. Interpretation: BTreeSet decode accepts unsorted/dup input (no variant for it); count saturates at u32::MAX. Tests: 11 in tests/canon.rs. proptest dev-dep.
+
+### P0-05 — d675314
+
+Added ids (PartyId, DelegationId, ContractId, DomainId 32B; SubmissionId 16B; to_hex/from_hex/Display; ListItem impl'd), alg (AlgId; names: slh-dsa-sha2-128s, ml-dsa-65, p256, ed25519, ml-dsa-44, ordering-ml-dsa-65, governance-ml-dsa-65, x25519+ml-kem-768, fn-dsa-512), tags (16 consts + ALL), hexfmt, hash::HashFn, reject (Reject::ALL/as_str/index/from_index/from_code, Outcome with Encode/Decode). Tests: 7 in vocab.rs. Interpretation: unique names for ordering/governance/seal rows. Footgun: clippy manual_is_multiple_of; run clippy before verify.
