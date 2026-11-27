@@ -45,7 +45,8 @@ Each rule is checkable by a pattern or a test. Paths are relative to the reposit
 9. **Dependency direction.** `hw-types` imports no workspace crate. `hw-crypto` imports `hw-types` only. `hw-contracts` imports `hw-types` only. `hw-ledger` imports `hw-types`, `hw-crypto`, `hw-contracts`. Binaries import anything. A test parses each `Cargo.toml` and asserts this.
 10. **Every validation rule has a killing test.** For each numbered rule in PROTO §6.1, §4.2, §4.3 and §9 there is a test named after it that fails if the rule is deleted.
 11. **License hygiene.** Every `.rs` file starts with `// SPDX-License-Identifier: Apache-2.0`. `scripts/check-headers.sh` exits non-zero otherwise. `NOTICE` exists and is not edited by any task after the scaffold task.
-12. **Honest output.** Scenario transcripts print the rejection code or measured value the ledger actually produced. No transcript line is a hard-coded success string except the final `PASS`/`FAIL` verdict computed from assertions.
+12. **Honest output.** Scenario transcripts print the rejection code or measured value the ledger actually produced. Every transcript line is written by `crates/hw-cli/src/demo/transcript.rs`, whose functions take `Outcome`, `Reject` and measured values as typed arguments. No line under `crates/hw-cli/src/demo/` outside that file matches `"[^"]*(PASS|FAIL|Accepted|E_[A-Z_]+)`. The `PASS`/`FAIL` verdict is computed from the scenario's assertions and nothing else.
+13. **No skipped tests.** No line in `crates/` matches `#\[ignore`. A test that cannot run is deleted or fixed, never ignored.
 
 ## 4. Architecture
 
@@ -100,6 +101,7 @@ Compose topology: `sequencer`, `participant-a`, `participant-b`, `participant-c`
 | `quantum_day.min_notice_ms` | 3000 | ⚠️ ASSUMPTION. Short so the drill fits a demo |
 | `limits.max_record_bytes` | 65536 | |
 | `limits.max_authorizations` | 8 | |
+| `demo.max_scenario_secs` | 60 | ⚠️ ASSUMPTION. Wall-time budget per scenario; used by open question 2 |
 | `adversary.tau_ms` | 200 | ⚠️ ASSUMPTION. Delay before the adversary is handed a key |
 | `adversary.escrow` | false | Section 6.5. Must be `false` unless a scenario sets it |
 | `bench.duration_secs` | 30 | |
@@ -221,12 +223,21 @@ The report states plainly that this is one machine, one ordering node and Rust r
 - lint: `./scripts/check-headers.sh`
 - lint: `./scripts/check-deps.sh`
 - test: `cargo test --workspace --locked`
-- test, one filter: `cargo test --workspace --locked -- {filter}`
-- build: `docker compose -f deploy/compose.yaml build`
+- test, one filter: `cargo test --workspace --locked -- {filter}`. Cargo exits zero when a filter matches nothing, so a task's targeted verify command must pair it with a count check: `bash -o pipefail -c "cargo test --workspace --locked -- {filter} 2>&1 | tee /dev/stderr | grep -Eq 'test result: ok\. [1-9]'"`. The `pipefail` keeps a failing test run from being masked by another test binary's passing line.
+- build: `docker compose -f deploy/compose.yaml build`. `deploy/compose.yaml` is created in Phase 2; the planner gives this command a `from` naming the task that creates it.
 - extra, when `deploy/`, `scripts/`, `crates/hw-sequencer/`, `crates/hw-participant/`, `crates/hw-cli/` or `crates/hw-adversary/` is touched: `./scripts/demo.sh all`. This starts a compose environment: mark it `exclusive`, give it `timeoutMs` 1800000, and keep every task that triggers it out of parallel waves.
 - not in verify: `./scripts/bench.sh` (runs measurement 1 to 9; about ten minutes at defaults).
 
 `./scripts/demo.sh <ids|all>` runs `docker compose up -d --wait`, runs `hw demo` in the `demo` service, copies transcripts to `out/transcripts/`, runs `docker compose down -v` in a trap, and exits with the demo's status. It uses a compose project name derived from the checkout path so two checkouts do not collide.
+
+Exit contracts, each covered by a test that runs the script against a deliberately broken fixture:
+
+- `./scripts/check-headers.sh` exits non-zero if any `.rs` file under `crates/` lacks the header, and non-zero if it finds no `.rs` files at all.
+- `./scripts/check-deps.sh` enforces principle 9 and the `Cargo.toml` half of principle 1. It exits non-zero on any violation, and non-zero if it finds fewer `Cargo.toml` files than the workspace lists members.
+- `./scripts/demo.sh` starts with `set -euo pipefail`, captures the demo's exit status before its cleanup trap runs and exits with that status, exits non-zero if `up --wait` fails, exits non-zero for an unknown scenario id, and exits non-zero if zero scenarios ran.
+- `hw demo` exits non-zero for an unknown scenario id and prints the count of scenarios run and passed as its last line.
+
+The `timeoutMs` above is a Kūkulu verify-command option, not an application setting, so it is not a `Config` key.
 
 `./scripts/check-headers.sh`, `./scripts/check-deps.sh` and `./scripts/demo.sh` are created by tasks. The planner gives each lint or extra command that depends on one of them a `from` naming the task that creates it. `./scripts/demo.sh all` becomes active from the last task of Phase 2; before that, each phase's scenarios run as in-process tests under `cargo test`.
 
@@ -240,7 +251,7 @@ The flight must run on a host where `docker compose` works for the user running 
 
 Workspace, toolchain pin, `LICENSE` (Apache-2.0), `NOTICE` (copied from `docs/NOTICE.txt` unchanged), header and dependency checks, `hw-types` with `canon` and round-trip property tests, `hw-crypto` with every scheme behind its trait and known-answer tests from the published FIPS 204, FIPS 205 and FIPS 203 vectors (a small committed subset; record the source file and vector ids), lane key derivation, `Config`.
 
-The first task after the workspace exists is a spike, time-boxed to one task: confirm that the `ml-dsa`, `slh-dsa`, `ml-kem`, `p256`, `ed25519-dalek`, `x25519-dalek`, `fn-dsa` and `chacha20poly1305` crates at their current releases build together on the pinned toolchain and pass one sign/verify (or encapsulate/decapsulate) round trip each; write the chosen versions and any substitution to `docs/spikes/P0-crypto-crates.md`. If a crate's stable release cannot be used, a release candidate is acceptable and is recorded there. No hand-written implementation of any primitive is acceptable.
+The first task after the workspace exists is a spike, time-boxed to one task: confirm that the `ml-dsa`, `slh-dsa`, `ml-kem`, `p256`, `ed25519-dalek`, `x25519-dalek`, `fn-dsa` and `chacha20poly1305` crates at their current releases build together on the pinned toolchain and pass one sign/verify (or encapsulate/decapsulate) round trip each; write the chosen versions and any substitution to `docs/spikes/P0-crypto-crates.md`. If a crate's stable release cannot be used, a release candidate is acceptable and is recorded there. No hand-written implementation of any primitive is acceptable. Known going in (preflight, 2026-11-26, rustc 1.99.1): stable `slh-dsa` 0.1.0 does not build without pinning `signature` to a pre-release, and `slh-dsa` 0.2.0-rc.5 builds cleanly beside `ml-dsa` 0.1.2, `ml-kem` 0.3.4 and `p256` 0.14.0 on `signature` 3.0.0. Use the release candidate, pinned exactly (`=0.2.0-rc.5`), unless a stable 0.2 exists when the task runs. Do not pin `signature` backwards. Two `sha3` versions in the tree are acceptable. One SLH-DSA-SHA2-128s signature measured about 160 ms.
 
 Ends with: `cargo test` green. Manual check: read `docs/spikes/P0-crypto-crates.md` and the printed signature and key sizes from `cargo test -- sizes --nocapture`; they should match PROTO §3.
 
@@ -264,7 +275,7 @@ Ends with: manual check: run `./scripts/demo.sh S8` and read the transcript. It 
 
 ### Phase 4: adversary, benchmarks, documentation
 
-`hw-adversary` and the escrow, scenarios S11 and S12. `hw-bench`, `scripts/bench.sh`, the tuning tasks, `docs/bench/RESULTS.md`. `README.md`: what this is, the five-minute run, each scenario in one line with its expected verdict, the limitations of PROTO §13 verbatim in substance, how to cite.
+`hw-adversary` and the escrow, scenarios S11 and S12. `hw-bench`, `scripts/bench.sh`, the tuning tasks, `docs/bench/RESULTS.md`. `README.md` (replacing any file of that name already present): what this is, the five-minute run, each scenario in one line with its expected verdict, the limitations of PROTO §13 verbatim in substance, how to cite.
 
 Ends with: manual check: run `./scripts/bench.sh` on the target machine and read `docs/bench/RESULTS.md`; run `./scripts/demo.sh all` from a fresh clone on a second machine.
 
@@ -275,7 +286,7 @@ Two domains with reassignment carrying the source domain's attestation; root pre
 ## 9. Open questions
 
 1. **Does the existing multisig prototype change the `Treasury`/`Proposal` shape?** If `docs/prior/multisig/` exists when the plan is made, the planner reads it and maps its template and choice names onto PROTO §10, recording every difference under Decisions. If the directory is absent, PROTO §10 stands as written. The planner does not ask.
-2. **SLH-DSA parameter set.** Default `slh-dsa-sha2-128s` (small signatures, slow signing). Decide in the Phase 0 spike whether signing time (expected hundreds of milliseconds) makes the demo scenarios uncomfortably slow; if a scenario's wall time exceeds 60 seconds because of it, switch the demo default to `ml-dsa-65` roots through config, keep SLH-DSA in the test suite and the benchmark, and record the measurement.
+2. **SLH-DSA parameter set.** Default `slh-dsa-sha2-128s` (small signatures, slow signing). Decide in the Phase 0 spike whether signing time (about 160 ms measured in preflight) makes the demo scenarios uncomfortably slow; if a scenario's wall time exceeds `demo.max_scenario_secs` because of it, switch the demo default to `ml-dsa-65` roots through config, keep SLH-DSA in the test suite and the benchmark, and record the measurement.
 3. **Batch log format versus a database.** Default: the append-only file in section 5. Do not add a database.
 4. **HTTP framework.** Default `axum` on `tokio`. The planner may choose otherwise only if the spike finds a build conflict.
 5. **Ed25519 lanes.** Built and tested in Phase 0 and Phase 1; included in the benchmark. Scenarios run with `p256` only.
