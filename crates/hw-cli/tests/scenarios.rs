@@ -35,6 +35,20 @@ fn scenario_s1_in_process() {
 }
 
 #[test]
+fn scenario_s1_numbers_its_assertions() {
+    let dir = tempfile::tempdir().unwrap();
+    run_selected(&["S1".to_string()], Mode::InProcess, Some(dir.path())).unwrap();
+    let text = std::fs::read_to_string(dir.path().join("S1.txt")).unwrap();
+    for id in hw_cli::demo::s01::ASSERTIONS {
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with(&format!("[S1] assert {id} held:"))),
+            "no passing line for {id}"
+        );
+    }
+}
+
+#[test]
 fn scenario_s2_in_process() {
     assert_passes("S2", "a key is good once");
 }
