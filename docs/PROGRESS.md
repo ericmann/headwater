@@ -76,7 +76,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
 - [x] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
 - [x] P4-11 Full benchmark run and the committed report
-- [ ] P4-12 README and the pipelining note
+- [x] P4-12 README and the pipelining note
 - [ ] P4-13 Phase 4 end: push and manual checks
 
 ## Log
@@ -383,3 +383,7 @@ Measurement (bench.sh --quick, HW_BENCH_DURATION_SECS=10, 3 participants, 8-core
 ### P4-11 — a8d0d38
 
 ./scripts/bench.sh (full, defaults) ran in the background, exit 0; docs/bench/RESULTS.md committed exactly as generated (commit f1836cb, AMD Ryzen 5 3400G, 8 cores, no cgroup limits). Headline rows. Bytes per transaction (authorization / envelope): headwater-p256 209 / 351 (129-byte key+sig+commitment core), headwater-ed25519 208 / 350, direct-ecdsa 176 / 318, direct-mldsa44 2532 / 2674, direct-falcon512 778 / 920 (not wired into ledger). End-to-end tps (p50/p99 ms), 3 parties, 30 s: headwater-p256 305.5 (35.8/99.7), headwater-ed25519 181.4 (48.5/104.9), direct-ecdsa 69.2 (97.3/119.6), direct-mldsa44 61.3 (98.6/118.8). In-process apply/s: p256 2657.5, ed25519 10532.0, direct-ecdsa 2764.1, mldsa44 4923.0. Lane sweep p256 per-party tps 20.2/19.1/18.0/15.3/17.6 for 1/2/4/8/16 lanes, 0 re-anchors. Note for reviewer: e2e throughput falls across the run (quick runs gave ~418 tps for p256 as first mode) because the ledger accumulates contracts and each batch recomputes state_digest over all of them; the report is as measured. grep -c '^## ' gives 11 (nine '## Measurement' plus 'Machine and run' and 'What this report is'); not edited by hand. Manual check: NOT VERIFIED (human) for plausibility of the machine description.
+
+### P4-12 — 6362a32
+
+README.md written (what it is, five-minute run with the three commands, S1-S12 one line each with expected verdict, S12 = known-gap sentence, limitations = PROTO 13 five items plus the pipelining residual window and the dishonest-operator gap, How to cite, License). docs/spikes/pipelining.md: question, measured data (S7 supersession ~250 ms after first mismatch; lanes.md; batching.md depth 1 = 239.2 tps vs 419.8 at depth 8; no re-anchors in benchmark runs), four ideas all marked NOT BUILT; idea 1 (detect when i arrives because commit(pk_{i+1}) == c_{i+1}) is the promising one and contradicts the protocol's claim only at the time i+1 arrives. NOTICE untouched. Tests: crates/hw-cli/tests/readme.rs (4). verify green incl. demo.sh all 12/12. Interpretation: README entry titles are checked against hw demo --list titles. Manual check: NOT VERIFIED (human): run ./scripts/demo.sh all from a fresh clone on a second machine and read the README.
