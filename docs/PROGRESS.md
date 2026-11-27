@@ -61,7 +61,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-06 Participant Static lanes and the automatic switch
 - [x] P3-07 Governance keys and quantum-day scheduling in the CLI
 - [x] P3-08 Treasury commands and multi-party submissions in the CLI
-- [ ] P3-09 Demo scenarios S8 and S9
+- [x] P3-09 Demo scenarios S8 and S9
 - [ ] P3-10 Demo scenario S10
 - [ ] P3-11 Tuning: quantum-day notice period
 - [ ] P3-12 Phase 3 end: push and manual checks
@@ -321,3 +321,7 @@ New hw-cli/src/governance.rs: init (member-i.key seed 0600, member-i.pub, thresh
 ### P3-08 — 78f3d63
 
 New multiparty.rs: submit_multi_party (authorize on each co participant with same sid/time/command, then lead submit_command with fixed), treasury_create(lead, members, &TreasuryTerms{threshold,label}, config, now, waiting, out), treasury_propose, proposal_choice(Approve|Execute|Expire), parse_member/parse_issue_iou/parse_expires_at, wall_clock_micros. commands.rs: Cmd::Treasury + TreasuryCmd + ProposalTarget, run_treasury. Interpretation: TreasuryTerms struct (clippy arg limit); no Busy retry during co-authorization (would double-consume links). Tests: tests/treasury_cli.rs (6). verify green incl. demo.sh all.
+
+### P3-09 — 3d61ae4
+
+demo/s08.rs and s09.rs registered in mod.rs; tests scenario_s8_in_process / scenario_s9_in_process; demo.sh all = 9/9 pass. Interpretation: D1 = header digest of last batch with last_time < effective; D2 = digest of the later rejection batch. Constants cite scenarios.md. S9 offsets: T' = notice+1s, T = notice+6s, later = notice+5s. Gotcha/edit outside Files: deploy/compose.yaml sequencer command now chmod a+r /governance/member-*.key because scripts/demo.sh runs the demo container as the host uid, which cannot read 0600 seeds owned by uid 10001 (symptom: E_MALFORMED from DemoEnv::schedule_quantum_day). Over a shared ledger S8 and S9 cannot run together (one pending day); demo.sh uses a fresh env each.
