@@ -10,7 +10,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-03 Spike: the cryptographic crates build together
 - [x] P0-04 Canonical encoding
 - [x] P0-05 Identifiers, algorithm ids, tags, rejection codes
-- [ ] P0-06 Identity, command and envelope records
+- [x] P0-06 Identity, command and envelope records
 - [ ] P0-07 Genesis, sealed, batch, evidence and contract records
 - [ ] P0-08 Config with every section 5 key
 - [ ] P0-09 hw-crypto hash, traits and module skeleton
@@ -102,3 +102,7 @@ canon: Writer (u8/u32/u64/array/raw/bytes/str/count/variant/option/put), Reader 
 ### P0-05 — d675314
 
 Added ids (PartyId, DelegationId, ContractId, DomainId 32B; SubmissionId 16B; to_hex/from_hex/Display; ListItem impl'd), alg (AlgId; names: slh-dsa-sha2-128s, ml-dsa-65, p256, ed25519, ml-dsa-44, ordering-ml-dsa-65, governance-ml-dsa-65, x25519+ml-kem-768, fn-dsa-512), tags (16 consts + ALL), hexfmt, hash::HashFn, reject (Reject::ALL/as_str/index/from_index/from_code, Outcome with Encode/Decode). Tests: 7 in vocab.rs. Interpretation: unique names for ordering/governance/seal rows. Footgun: clippy manual_is_multiple_of; run clippy before verify.
+
+### P0-06 — bd8c357
+
+records.rs: PartyRegistration, Delegation(+DelegationKind, Scope), Revocation, LaneStatus, LaneState, Command (canonical_bytes()), Authorization, Submission, Approval, QuantumDay, Envelope. A `record!` macro gives Encode/Decode/ListItem for structs. Preimage fns: signing_preimage on PartyRegistration/Delegation/Revocation/QuantumDay/Authorization(domain,sid,max_seq,command_hash), party_id_preimage(alg,pk), commit_preimage(alg,pk). Interpretation: bytes fields in preimages (root_pk, pk) are length-prefixed per canon; QuantumDay.affected is Vec<u8>. Tests: 8 in tests/records.rs.
