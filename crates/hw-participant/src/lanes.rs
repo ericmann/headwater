@@ -293,6 +293,10 @@ impl Participant {
                 };
                 ledger.state.status == LaneStatus::Open
                     && l.in_flight.len() < self.config.lane.pipeline_depth as usize
+                    // Commands already in flight will use up links too; past max_uses the
+                    // ledger would reject them (rule 10).
+                    && ledger.state.uses.saturating_add(l.in_flight.len() as u64)
+                        < ledger.delegation.max_uses
                     && l.not_before <= now
                     && now <= l.not_after
                     && admits(&l.scope, &registry, &self.state.contracts, command)

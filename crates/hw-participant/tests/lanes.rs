@@ -539,3 +539,28 @@ fn supersedes_is_carried_into_the_delegation() {
     assert_eq!(a.state().lanes[&new].delegation.supersedes, Some(ids[0]));
     assert_eq!(a.state().lanes[&ids[0]].state.status, LaneStatus::Revoked);
 }
+
+#[test]
+fn lane_is_not_loaded_past_max_uses() {
+    let mut cfg = Config::default();
+    cfg.lane.max_uses = 3;
+    let e = env_with(cfg);
+    let mut a = node(&e, 1);
+    let (p, _) = party_with_lanes(&e, &mut a, 1);
+    let o = PartyId([3; 32]);
+    for n in 0..3 {
+        a.submit_command(p, iou(p, o, n + 1), vec![], None, None)
+            .unwrap();
+    }
+    // Three in flight already use up the lane's three links.
+    assert_eq!(
+        a.submit_command(p, iou(p, o, 9), vec![], None, None),
+        Err(SubmitError::Busy)
+    );
+    settle(&e, &mut [&mut a]);
+    for sid in a.state().lanes.values().map(|l| l.state.uses) {
+        assert_eq!(sid, 3);
+    }
+    let accepted = a.contracts(Some("Iou"), None).len();
+    assert_eq!(accepted, 3, "none was rejected for max_uses");
+}
