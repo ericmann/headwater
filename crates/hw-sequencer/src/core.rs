@@ -7,9 +7,9 @@ use crate::clock::Clock;
 use hw_crypto::registry::seal;
 use hw_crypto::traits::{Attestor, SealKeyPair};
 use hw_ledger::state::genesis_state;
-use hw_ledger::{State, build_batch};
+use hw_ledger::{State, build_batch, verify_and_replay};
 use hw_types::alg::AlgId;
-use hw_types::batch::Batch;
+use hw_types::batch::{Batch, BatchHeader};
 use hw_types::canon::from_bytes;
 use hw_types::config::Config;
 use hw_types::genesis::{Genesis, MLKEM_CT_LEN, Sealed};
@@ -76,6 +76,29 @@ impl Sequencer {
             last_record_time: 0,
             receipts: 0,
         }
+    }
+
+    /// Rebuild a sequencer from a verified batch log: every batch is replayed through
+    /// `verify_and_replay`, and record time continues above the last logged one.
+    pub fn restore(
+        genesis: Genesis,
+        config: Config,
+        attestor: Box<dyn Attestor + Send>,
+        seal_keys: SealKeyPair,
+        clock: Arc<dyn Clock>,
+        batches: Vec<Batch>,
+    ) -> Result<Self, String> {
+        let mut seq = Sequencer::new(genesis, config, attestor, seal_keys, clock);
+        let pk = seq.attestor.public_key();
+        let mut prev: Option<BatchHeader> = None;
+        for batch in &batches {
+            verify_and_replay(&mut seq.state, prev.as_ref(), batch, &pk)
+                .map_err(|e| format!("batch {} does not replay: {e}", batch.header.height))?;
+            prev = Some(batch.header.clone());
+        }
+        seq.last_record_time = prev.map_or(0, |h| h.last_time);
+        seq.batches = batches;
+        Ok(seq)
     }
 
     pub fn genesis(&self) -> &Genesis {

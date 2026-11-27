@@ -505,6 +505,7 @@ dependencies = [
  "hw-crypto",
  "hw-ledger",
  "hw-types",
+ "tempfile",
 ]
 
 [[package]]
