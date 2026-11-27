@@ -12,7 +12,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P0-05 Workflow reduced to one preflight step
 - [x] P0-06 Phase 0 end: preflight green, push
 - [x] P1-01 Vector extractor, SOURCE.toml and re-extracted ML-DSA vectors
-- [ ] P1-02 Re-extracted SLH-DSA and ML-KEM vectors
+- [x] P1-02 Re-extracted SLH-DSA and ML-KEM vectors
 - [ ] P1-03 Classical vectors from the RFC texts
 - [ ] P1-04 scripts/check-vectors.sh
 - [ ] P1-05 Structured transcript events, assertion ids and the JSON sink
@@ -119,3 +119,7 @@ Manual check: NOT VERIFIED (human)
 ### P1-01 — 2594243
 
 tests/vectors/extract.py (stdlib only, python3 -I; FORMATS dict: add a row per format; --format and --regenerate modes), mldsa/SOURCE.toml (4 [[file]] entries with url, upstream_sha256, format, group, ids, sha256), SOURCE.md deleted. vector_provenance.rs: KNOWN_FORMATS const must be extended by later vector tasks; test covers every dir with a SOURCE.toml. sha2 0.11 added as hw-crypto dev-dep. Regenerated values identical to old files (only formatting). Upstream ACVP files at commit 975de31e: keyGen sha256 e67ee654..., sigVer 47cdd631.... regenerate twice: git diff stat unchanged. Regenerate mode expects upstream files named by their sha256 in --upstream-dir. mldsa_kat.rs needed no change.
+
+### P1-02 — f30c2ec
+
+extract.py gained acvp-slhdsa-keygen/-sigver and acvp-mlkem-keygen/-decap. SOURCE.toml added in slhdsa/ and mlkem/, SOURCE.md deleted. Groups: SLH keyGen 1, sigVer 19, ML-KEM keyGen 2 (ML-KEM-768), encapDecap 5 (ML-KEM-768 decapsulation; old SOURCE.md named no group). Re-extracted values identical to the old files (formatting only). Edited vector_provenance.rs KNOWN_FORMATS (not in the task's file list) - later format additions must do the same. Upstream files (SLH sigVer is 30 MB) downloaded to scratchpad, named by sha256.
