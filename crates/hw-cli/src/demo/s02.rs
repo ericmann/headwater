@@ -5,7 +5,7 @@
 use super::Scenario;
 use super::env::{DemoEnv, Located, Who, submission_entry};
 use super::s01;
-use super::transcript::Transcript;
+use super::transcript::{IdKind, Transcript};
 use hw_contracts::iou::IouArgs;
 use hw_crypto::registry::lane_scheme;
 use hw_ledger::build::new_submission;
@@ -20,8 +20,8 @@ pub const ID: &str = "S2";
 pub const TITLE: &str = "a key is good once";
 /// S2 signs with the first single-use key, which only the escrow (SPEC 6.5) releases.
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S2.env");
-/// The numbered assertions of this scenario; none are registered yet.
-pub const ASSERTIONS: &[&str] = &[];
+/// One assertion per `Expect:` line of scenarios.md S2, in order.
+pub const ASSERTIONS: &[&str] = &["S2-E1", "S2-E2"];
 
 /// scenarios.md S2: the lane was used once.
 const LANE_USES: u64 = 1;
@@ -63,7 +63,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         again.height > first_height,
         "the resubmission was sequenced in a later batch",
     );
-    t.expect_outcome(
+    t.assert_outcome(
+        "S2-E1",
         &again.outcome(),
         &Outcome::Rejected(Reject::CommitmentMismatch),
         "the resubmitted create",
@@ -112,7 +113,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         "Iou.Create new command signed with sk_1",
     );
     t.outcome(reuse.entry.record_time, &reuse.outcome(), reuse.height);
-    t.expect_outcome(
+    t.assert_outcome(
+        "S2-E1",
         &reuse.outcome(),
         &Outcome::Rejected(Reject::CommitmentMismatch),
         "the new command under the spent key",
@@ -128,9 +130,14 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .iter()
         .find(|l| l.id == w.lane)
         .ok_or("the lane is missing from the listing")?;
-    t.measured("lane_uses", lane.uses);
-    t.expect(lane.uses == LANE_USES, "the lane's uses is still 1");
-    t.expect(lane.status == "open", "the lane is still open");
+    t.measured_id("lane", IdKind::Lane, &w.lane.0);
+    t.measured_count("lane_uses", lane.uses);
+    t.assert_that(
+        "S2-E2",
+        lane.uses == LANE_USES,
+        "the lane's uses is still 1",
+    );
+    t.assert_that("S2-E2", lane.status == "open", "the lane is still open");
     Ok(())
 }
 

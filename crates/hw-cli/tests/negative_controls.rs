@@ -86,3 +86,113 @@ fn negative_s1_e4() {
         .push(Box::new(|_, listing| listing.root_signatures += 1));
     assert_control("S1", "S1-E4", rules);
 }
+
+fn code(r: Reject) -> u8 {
+    Outcome::Rejected(r).to_u8()
+}
+
+/// Report every entry sequenced with `from` as accepted.
+fn accept_all_with(from: Reject) -> Rules {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(move |batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if e.outcome == code(from) {
+                    e.outcome = Outcome::Accepted.to_u8();
+                }
+            }
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s2_e1() {
+    // Report the byte-for-byte resubmission as accepted: any submission envelope
+    // that was already in an earlier entry.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if matches!(e.envelope, Envelope::Submission(_)) {
+                    let bytes = hw_types::canon::to_bytes(&e.envelope);
+                    if seen.contains(&bytes) {
+                        e.outcome = Outcome::Accepted.to_u8();
+                    }
+                    seen.push(bytes);
+                }
+            }
+        }
+    }));
+    assert_control("S2", "S2-E1", rules);
+}
+
+#[test]
+fn negative_s2_e2() {
+    let mut rules = Rules::default();
+    rules.lanes.push(Box::new(|_, listing| {
+        for lane in listing.lanes.iter_mut() {
+            lane.uses += 1;
+        }
+    }));
+    assert_control("S2", "S2-E2", rules);
+}
+
+#[test]
+fn negative_s3_e1() {
+    assert_control("S3", "S3-E1", accept_all_with(Reject::Expired));
+}
+
+#[test]
+fn negative_s3_e2() {
+    let mut rules = Rules::default();
+    rules.lanes.push(Box::new(|_, listing| {
+        for lane in listing.lanes.iter_mut() {
+            lane.uses = lane.uses.saturating_sub(1);
+        }
+    }));
+    assert_control("S3", "S3-E2", rules);
+}
+
+#[test]
+fn negative_s3_e3() {
+    assert_control("S3", "S3-E3", accept_all_with(Reject::NotYetValid));
+}
+
+#[test]
+fn negative_s4_e1() {
+    // Only the first revoked submission is the one on L1.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let mut done = false;
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if !done
+                    && matches!(e.envelope, Envelope::Submission(_))
+                    && e.outcome == code(Reject::Revoked)
+                {
+                    e.outcome = Outcome::Accepted.to_u8();
+                    done = true;
+                }
+            }
+        }
+    }));
+    assert_control("S4", "S4-E1", rules);
+}
+
+#[test]
+fn negative_s4_e2() {
+    // Report L3's accepted submission as revoked: the only accepted submission.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if matches!(e.envelope, Envelope::Submission(_)) && e.outcome == 0 {
+                    e.outcome = code(Reject::Revoked);
+                }
+            }
+        }
+    }));
+    assert_control("S4", "S4-E2", rules);
+}
