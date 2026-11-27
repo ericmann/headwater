@@ -52,7 +52,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-15 Demo scenario S7
 - [x] P2-16 Network demo environment, Dockerfile and compose topology
 - [x] P2-17 scripts/demo.sh and its exit-contract tests
-- [ ] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
+- [x] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
 - [ ] P3-01 QuantumDay records in the ledger {stream: quantum-day}
 - [ ] P3-02 Rule 11, the Chain-delegation ban and ledger scenarios S8 and S9 {stream: quantum-day}
 - [ ] P3-03 The Proposal template {stream: treasury}
@@ -281,3 +281,7 @@ http_env.rs: HttpEnv::new(config, [urls;3], sequencer, escrow_path)/from_process
 ### P2-17 — 296fa1c
 
 scripts/demo.sh: set -euo pipefail first; project hw-<12 hex of sha256(checkout path)>, HW_IMAGE=headwater:<project>, HW_*_PORT exported empty unless set; builds once, lists scenarios via `compose run --rm -T --no-deps demo hw demo --list` (first tab column), rejects unknown ids before starting anything ("all" = every listed id), per scenario: up -d --wait (failure exit 1), `run --rm -T --user uid:gid -v $root/out/transcripts:/work/out/transcripts demo hw demo <id> --transcripts /work/out/transcripts` with status captured, down -v; EXIT trap tears down the active cycle without changing the status; prints "N scenarios run, M passed"; exit 1 if zero ran, else first failing demo status. Compose env files: default.env then <id>.env if present (host env wins). Transcripts arrive via bind mount (no separate copy step). fake-docker.sh logs to FAKE_DOCKER_LOG and obeys FAKE_SCENARIOS/BUILD_STATUS/UP_STATUS/DEMO_STATUS[_<ID>]. VERIFIED LIVE: ./scripts/demo.sh S1 S2 -> both pass over compose in ~18 s, out/transcripts/S1.txt and S2.txt written, no compose project left running. Tests: tests/demo_script.rs (9).
+
+### P2-18 — 897418b
+
+./scripts/demo.sh all passed S1 to S7 over compose on the first run (7 scenarios run, 7 passed; ~67 s for the whole script including a fresh environment per scenario); kukulu_verify with the files ran it again, green. No deploy/script/library defect found, so none of the listed files changed except docs/tuning/demo-budget.md. Measurement, wall seconds per scenario (before; slh-dsa-sha2-128s root): S1 0.795, S2 1.047, S3 4.168, S4 1.660, S5 0.807, S6 1.760, S7 4.485 (slowest = 7.5% of demo.max_scenario_secs 60). After: unchanged, no HW_ALGS_ROOT override added, budget default kept. Over the network S7 prints first-mismatch-to-supersession = ~250 ms (record-time microseconds). Push: pushed build/2026-11-27 to origin. Human checks for Phase 2: (1) docker compose -f deploy/compose.yaml up, then via `docker compose -f deploy/compose.yaml run --rm demo hw ...` issue an Iou A to B, transfer to C, and watch `hw status --participant http://participant-a:7100` (and b, c) report the same state_digest; (2) read out/transcripts/S1..S7.txt after ./scripts/demo.sh all. Manual check: NOT VERIFIED (human)
