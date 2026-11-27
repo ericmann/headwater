@@ -1,0 +1,91 @@
+# Preflight: the full verification of one ref, run on demand only.
+#
+# There is deliberately no `push` or `pull_request` trigger, so commits cost no
+# CI minutes. Run it against a branch before merging its pull request:
+#
+#   gh workflow run preflight.yml --ref <branch>
+#   gh run watch
+#
+# A dispatched run reports its check on the ref's head commit, so it shows up on
+# the branch's open pull request.
+name: preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: "Scenario ids for ./scripts/demo.sh (space separated), or all"
+        required: false
+        default: "all"
+      bench:
+        description: "Also run ./scripts/bench.sh --quick"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preflight-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
+      - name: Typecheck
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: License headers and dependency direction
+        run: |
+          ./scripts/check-headers.sh
+          ./scripts/check-deps.sh
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: Scenarios over compose
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: |
+          read -r -a ids <<< "$SCENARIOS"
+          ./scripts/demo.sh "${ids[@]}"
+
+      - name: Quick benchmark
+        if: ${{ inputs.bench }}
+        run: ./scripts/bench.sh --quick
+
+      - name: Upload transcripts and benchmark output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: preflight-out
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 14
