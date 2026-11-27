@@ -7,8 +7,8 @@ use hw_contracts::{Registry, command_scope};
 use hw_crypto::lane_key::derive_lane_key;
 use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_ledger::build::{
-    ChainSigner, DelegationParams, first_commitment, id_of, new_delegation, new_revocation,
-    new_submission,
+    ChainSigner, DelegationParams, StaticSigner, first_commitment, id_of, new_delegation,
+    new_revocation, new_submission,
 };
 use hw_types::alg::AlgId;
 use hw_types::canon::to_bytes;
@@ -189,9 +189,7 @@ impl Participant {
         party: PartyId,
         req: LaneRequest,
     ) -> Result<Vec<DelegationId>, SubmitError> {
-        if req.kind == Some(LaneKind::Static) {
-            return Err(SubmitError::Unsupported("static lanes".into()));
-        }
+        let kind = req.kind.unwrap_or(LaneKind::Chain);
         let root = self
             .keystore
             .root(&party)
@@ -204,18 +202,28 @@ impl Participant {
         let keys = scheme
             .keygen(&root.seed)
             .ok_or_else(|| NodeError::Local("root key regeneration failed".into()))?;
+        let default_alg = match kind {
+            LaneKind::Chain => &self.config.algs.lane,
+            LaneKind::Static => &self.config.algs.static_lane,
+        };
         let alg = match req.alg {
             Some(a) => a,
-            None => AlgId::from_name(&self.config.algs.lane).ok_or_else(|| {
-                NodeError::Local(format!("unknown lane algorithm {}", self.config.algs.lane))
-            })?,
+            None => AlgId::from_name(default_alg)
+                .ok_or_else(|| NodeError::Local(format!("unknown lane algorithm {default_alg}")))?,
         };
-        if !alg.is_chain_lane() {
+        if kind == LaneKind::Chain && !alg.is_chain_lane() {
             return Err(SubmitError::Unsupported(format!(
                 "{} is not a chain lane algorithm",
                 alg.name()
             )));
         }
+        let static_scheme = if kind == LaneKind::Static {
+            Some(lane_scheme(alg).ok_or_else(|| {
+                SubmitError::Unsupported(format!("{} is not a lane algorithm", alg.name()))
+            })?)
+        } else {
+            None
+        };
         let pinned = req.not_before.is_some() || req.not_after.is_some();
         let mut ids = Vec::new();
         for _ in 0..req.count {
@@ -238,9 +246,15 @@ impl Participant {
                 DelegationParams {
                     party,
                     domain: self.state.domain,
-                    kind: DelegationKind::Chain {
-                        alg: alg.to_u8(),
-                        c1: first_commitment(alg, &seed),
+                    kind: match static_scheme {
+                        Some(sc) => DelegationKind::Static {
+                            alg: alg.to_u8(),
+                            pk: derive_lane_key(sc, &seed, 0).pk,
+                        },
+                        None => DelegationKind::Chain {
+                            alg: alg.to_u8(),
+                            c1: first_commitment(alg, &seed),
+                        },
                     },
                     scope: scope.clone(),
                     not_before,
@@ -260,7 +274,7 @@ impl Participant {
                 LaneLocal {
                     party,
                     alg,
-                    kind: LaneKind::Chain,
+                    kind,
                     scope,
                     pinned,
                     not_before,
@@ -282,10 +296,15 @@ impl Participant {
     fn pick_lane(&self, party: &PartyId, command: &Command) -> Option<DelegationId> {
         let registry = Registry::builtin();
         let now = self.clock.now_micros();
+        let cutover = self.cutover_effective();
         self.lane_book
             .iter()
             .filter(|(_, l)| {
-                l.party == *party && !l.pinned && !l.stopped && l.kind == LaneKind::Chain
+                l.party == *party
+                    && !l.pinned
+                    && !l.stopped
+                    // Once the quantum day is effective only Static lanes can authorize.
+                    && (l.kind == LaneKind::Static || !cutover)
             })
             .filter(|(id, l)| {
                 let Some(ledger) = self.state.lanes.get(id) else {
@@ -303,7 +322,8 @@ impl Participant {
             })
             .min_by_key(|(id, l)| {
                 let uses = self.state.lanes.get(id).map_or(0, |x| x.state.uses);
-                (l.in_flight.len(), uses, **id)
+                // Chain lanes first until the cutover; a Static lane only if nothing else fits.
+                (l.kind == LaneKind::Static, l.in_flight.len(), uses, **id)
             })
             .map(|(id, _)| *id)
     }
@@ -330,6 +350,20 @@ impl Participant {
             .as_slice()
             .try_into()
             .map_err(|_| NodeError::Local("lane seed has the wrong length".into()))?;
+        if local.kind == LaneKind::Static {
+            // The escrow never sees a Static key: it is not single-use.
+            let scheme = Self::lane_scheme_for(local.alg)?;
+            let signer = StaticSigner {
+                alg: local.alg,
+                keys: derive_lane_key(scheme, &seed, 0),
+                party: local.party,
+                delegation_id: *lane,
+            };
+            return Ok((
+                signer.authorize(&self.state.domain, sid, max_seq, command),
+                0,
+            ));
+        }
         let signer = ChainSigner {
             alg: local.alg,
             seed,
@@ -358,6 +392,13 @@ impl Participant {
             l.next_index += 1;
             l.in_flight.insert(sid);
         }
+    }
+
+    /// A quantum day is effective at the latest record time this node has verified.
+    pub(crate) fn cutover_effective(&self) -> bool {
+        self.state
+            .quantum_day
+            .is_some_and(|day| day <= self.latest_record_time)
     }
 
     fn fresh_submission_id(&mut self) -> SubmissionId {
@@ -536,6 +577,14 @@ impl Participant {
             };
             if loc.outcome == Outcome::Rejected(Reject::CommitmentMismatch) {
                 self.lane_failed(p.lane, loc.record_time, vec![(sid, p)]);
+            } else if loc.outcome == Outcome::Rejected(Reject::QuantumDay) && p.resignable {
+                // The lane is fine; classical keys no longer count. Sign it again on a
+                // Static lane.
+                self.resign_queue.push(Resign {
+                    original: sid,
+                    party: p.party,
+                    command: p.command,
+                });
             }
         }
         // 2. Submissions whose max_sequencing_time passed without being sequenced.
@@ -561,10 +610,13 @@ impl Participant {
             .submit
             .max_sequencing_ms
             .saturating_mul(MICROS_PER_MS);
+        let cutover = self.cutover_effective();
         let worn: Vec<DelegationId> = self
             .lane_book
             .iter()
             .filter(|(_, l)| !l.pinned && !l.stopped)
+            // A classical lane is never re-anchored once the quantum day is effective.
+            .filter(|(_, l)| l.kind == LaneKind::Static || !cutover)
             .filter(|(id, l)| {
                 let Some(ledger) = self.state.lanes.get(id) else {
                     return false;
@@ -585,13 +637,41 @@ impl Participant {
             .lane_book
             .iter()
             .filter(|(_, l)| l.stopped && !l.reanchored && !l.pinned)
+            .filter(|(_, l)| l.kind == LaneKind::Static || !cutover)
             .map(|(id, _)| *id)
             .collect();
         for id in to_reanchor {
             self.reanchor(id);
         }
+        // 4b. After the cutover every registered local party needs a Static lane.
+        if cutover {
+            self.ensure_static_lanes();
+        }
         // 5. Failed commands move to other lanes as capacity allows.
         self.pump_resubmissions();
+    }
+
+    /// Create one Static lane for each local, registered party that has no usable one.
+    fn ensure_static_lanes(&mut self) {
+        for party in self.keystore.parties() {
+            if !self.state.parties.contains_key(&party) {
+                continue;
+            }
+            let has = self
+                .lane_book
+                .values()
+                .any(|l| l.party == party && l.kind == LaneKind::Static && !l.stopped);
+            if has {
+                continue;
+            }
+            let request = LaneRequest {
+                count: 1,
+                kind: Some(LaneKind::Static),
+                ..LaneRequest::default()
+            };
+            // The link may be down; the lane book keeps the attempt, so it is not repeated.
+            let _ = self.create_lanes(party, request);
+        }
     }
 
     /// The holder rule: stop the lane and queue what failed on it.
