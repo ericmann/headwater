@@ -73,7 +73,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-06 hw-bench: results model, sizes, primitive timings
 - [x] P4-07 hw-bench: in-process throughput and the arithmetic rows
 - [x] P4-08 hw-bench: report generator
-- [ ] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
+- [x] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
 - [ ] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
 - [ ] P4-11 Full benchmark run and the committed report
 - [ ] P4-12 README and the pipelining note
@@ -371,3 +371,7 @@ inprocess.rs: measure_mode/measure_exact/measure_inprocess, LEDGER_MODES (4 mode
 ### P4-08 — b1559bc
 
 report.rs: render(&Results)->String (pure, deterministic): header, Machine and run table (cpu, cores, memory bytes, kernel, container limits, commit, quick/full), Configuration table, nine "## Measurement N:" sections each with a "*Machine: ...; N cores; commit X.*" line and either a table or "Status: not measured in this run." (also for an empty vec), arithmetic rows carry kind column "arithmetic" and prose says arithmetic, closing "What this report is" paragraph (one machine, one ordering node, Rust reference implementations; ends "optimised implementations."). CLI hw-bench report --in <results.json> --out <RESULTS.md> (creates parent dir). Interpretation: numbers use Rust Display (same text as serde_json), units only in column headers, prose has no digits (so test can check every number against the JSON text). Fixture tests/fixtures/results.json (all sections). Tests: tests/report.rs (8).
+
+### P4-09 — c6ef81c
+
+e2e.rs: BatchFeed trait {height, batches}, HttpFeed, Rig{participants: Vec<Box<dyn ParticipantApi+Send>>, feed}, Timing (from bench.warmup_secs/duration_secs), run_mode/run_e2e (4 modes via mode_lane: p256 chain, ed25519 chain, direct-ecdsa static p256, direct-mldsa44 static), run_lane_sweep (headwater-p256, bench.lane_sweep, tps per party + reanchors from lanes() listing). Closed loop: one worker thread per participant; follower thread stamps batch arrival; join by submission id after the run; window = warmup..warmup+duration; p50/p99 ms from submit call to batch publication. sweeps.rs gained FEED_WAIT_MS etc. lib.rs run_e2e_measurements; main.rs hw-bench e2e [--quick] --out (HttpParticipant x3 from HW_PARTICIPANT_{A,B,C}_URL, HttpFeed from HW_SEQUENCER_URL). deploy/compose.bench.yaml (bench service, profile bench, HW_GIT_COMMIT, HW_BENCH_ALLOW_CLASSICAL_STATIC=true on sequencer, participants and bench; Config key list repeated since anchors do not cross files), Dockerfile copies hw-bench, scripts/bench.sh (strict mode, project hw-<12hex>-bench, steps static/inprocess/e2e/report in the bench service, --quick -> out/bench/quick with short HW_BENCH_* and sweep 1,2 and no docs write, full -> copies RESULTS.md to docs/bench/, EXIT trap down -v keeps status). VERIFIED: bench.sh --quick live (1m41s): all nine sections present; e2e quick p256 451 tps p50 35.9 ms. extraVerify ./scripts/bench.sh --quick now active and green. Tests: tests/e2e.rs (3), tests/bench_script.rs (4) + fixtures/fake-docker.sh. hw-bench deps: hw-cli, hw-participant, ureq (dev: hw-sequencer).
