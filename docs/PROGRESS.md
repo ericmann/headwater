@@ -49,7 +49,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-12 The hw CLI: client, operator commands, evidence
 - [x] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
 - [x] P2-14 Demo scenarios S3 to S6
-- [ ] P2-15 Demo scenario S7
+- [x] P2-15 Demo scenario S7
 - [ ] P2-16 Network demo environment, Dockerfile and compose topology
 - [ ] P2-17 scripts/demo.sh and its exit-contract tests
 - [ ] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
@@ -269,3 +269,7 @@ demo/ module in hw-cli: transcript.rs (Transcript::new/with_title(id,title), eve
 ### P2-14 — 261e215
 
 s03.rs (pinned short lane, wait_ms past not_after, lane named in submit -> E_EXPIRED + uses 1; pinned future lane -> E_NOT_YET_VALID), s04.rs (revoke L1, supersedes L2 via L3, named lanes; statuses revoked/revoked/open), s05.rs (S1 setup, evidence via participant API, three tamperings -> EntryNotInBatch/BadAttestation/RecordTimeOutsideBatch, pairwise distinct), s06.rs (A,B,C parties+lanes; C transfer and B greedy create -> E_AUTHORIZATION, B transfer accepted, authorizing=B, new signatory=A, 17 secret patterns scanned over contracts, 0 leaks). Shared helpers in demo/mod.rs: new_party, iou_create, latest_record_time, submit_and_read. Registered table now S1..S6. IMPORTANT: added [profile.dev.package.hw-crypto] opt-level=3 to root Cargo.toml (outside the listed files): debug-built SLH-DSA made S6 33 s of a 60 s budget; all six scenarios now run in 1.7 s and the whole test suite is much faster. Tests: scenarios.rs (6 total).
+
+### P2-15 — 93aea4d
+
+s07.rs + deploy/scenarios/S7.env (HW_DEBUG_DROP=*:121). Step 1: 400 creates over 4 lanes (100 each), all accepted, no duplicate (lane,index). Step 2: transfers A->B (Transfer) until held() non-empty, +24 more (SENDS_AFTER_HOLD) so later submissions pile on the lane: 104 transfers sent, held index 121, 3 later submissions all E_COMMITMENT_MISMATCH, superseding delegation Accepted (12 record-time microseconds after the first mismatch in process: TestClock advances 1 us per entry), failed lane revoked, late delivery of held bytes via submit_raw -> E_REVOKED, 4 of 4 failed commands re-signed and accepted, active contracts 400. Scenario consts (CREATES=400 etc.) named with comments. Registered table now S1..S7. elapsed ~3 s in process. Tests: scenarios.rs scenario_s7_in_process.
