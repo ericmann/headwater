@@ -7,7 +7,7 @@ Started: 2026-11-27T21:17:35.623Z
 
 - [x] P0-01 Workspace version 0.2.0 and CHANGELOG.md
 - [x] P0-02 One HTTP timeout function and the adversary retry survivor
-- [ ] P0-03 Automated replacements for three 0.1 manual checks
+- [x] P0-03 Automated replacements for three 0.1 manual checks
 - [ ] P0-04 scripts/preflight.sh with the steps that exist
 - [ ] P0-05 Workflow reduced to one preflight step
 - [ ] P0-06 Phase 0 end: preflight green, push
@@ -97,3 +97,7 @@ Added repo_docs.rs with the 4 changelog tests; CHANGELOG.md with 0.2.0 and 0.1.0
 ### P0-02 — c4fa73a
 
 hw_sequencer::boot::http_timeout is the single formula; hw-cli commands and adversary_api re-export it; http_env.rs and upstream.rs call it. Tests added in hw-sequencer/tests/boot.rs and hw-cli/tests/http_env.rs. Mutant `attempt <= retries` applied by hand: last_attempt test failed; restored. Retry loop code unchanged (Interpretation). Note: kukulu_verify runs demo.sh all (~minutes) whenever hw-cli/adversary/sequencer touched.
+
+### P0-03 — 9621d2b
+
+Added spike_versions_match_cargo_lock (14 pairs), protocol_section_3_table_matches_hw_crypto (5 rows), and the README limitation table (keys equal the 5 parsed PROTO 13 items; phrases checked inside the Limitations section). No document needed fixing. Note: Question 4 heading itself names the crates, so the test skips the heading line.
