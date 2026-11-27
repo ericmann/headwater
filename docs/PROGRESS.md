@@ -20,7 +20,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-07 Negative-control harness; S1 assertions and controls
 - [x] P1-08 S2, S3 and S4 assertions and controls
 - [x] P1-09 S5 and S6 assertions and controls
-- [ ] P1-10 S7 assertions and controls
+- [x] P1-10 S7 assertions and controls
 - [ ] P1-11 S8 and S9 assertions and controls
 - [ ] P1-12 S10 assertions and controls
 - [ ] P1-13 S11 and S12 assertions and controls
@@ -151,3 +151,7 @@ S2 (E1,E2), S3 (E1-E3), S4 (E1,E2) have ASSERTIONS and numbered checks; Expect l
 ### P1-09 — af04d57
 
 S5 (E1,E2) and S6 (E1-E3) numbered; 5 controls added. Interpretation: S5 fetches evidence twice (tamperings from the 2nd fetch), picks the "other batch" by feed position not height; batch_height printed in env_dependent closure (varies by run history); parties/contract ids via measured_id. S6-E3 control learns A's root pk from the batches rule and appends it to A's contract args; S6-E2 uses a stand-in signatory [0xBB;32]. Stateful rules (call counter, Rc<Cell> shared between rules) work with the existing Rules; common/mod.rs unchanged.
+
+### P1-10 — c8a7985
+
+S7 ASSERTIONS S7-E1..E5; checks under one Expect line share the id; counts typed (measured_count/text/duration; the supersession gap is measured_duration with empty unit). 5 controls: E1 first submission() view rejected, E2 first mismatch entry accepted, E3 superseding delegation rejected, E4 Revoked entries accepted, E5 A's 2nd contracts() listing pops one. common/mod.rs unchanged. Counts that depend on scheduling (lane_uses, transfers_sent, later_submissions..., failed_commands) remain measured_count for P1-15 to classify.
