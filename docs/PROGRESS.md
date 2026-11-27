@@ -14,7 +14,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-01 Vector extractor, SOURCE.toml and re-extracted ML-DSA vectors
 - [x] P1-02 Re-extracted SLH-DSA and ML-KEM vectors
 - [x] P1-03 Classical vectors from the RFC texts
-- [ ] P1-04 scripts/check-vectors.sh
+- [x] P1-04 scripts/check-vectors.sh
 - [ ] P1-05 Structured transcript events, assertion ids and the JSON sink
 - [ ] P1-06 Transcript normaliser and typed measured values
 - [ ] P1-07 Negative-control harness; S1 assertions and controls
@@ -127,3 +127,7 @@ extract.py gained acvp-slhdsa-keygen/-sigver and acvp-mlkem-keygen/-decap. SOURC
 ### P1-03 — 878d4d9
 
 Formats rfc6979-p256-sha256 (group A.2.5, ids sample/test) and rfc8032-ed25519 (group 7.1, ids 1-3) added; FORMATS functions now take raw bytes (acvp ones wrap json.loads). Page breaks/headers stripped; message length cross-checked against the RFC's declared length. Old classical values all matched the RFC (the old Ed25519 test 2 signature equals the published one); TEST 3 added to the file and test. classical/SOURCE.md deleted; every vector dir has SOURCE.toml; tests no_vector_directory_lacks_a_source_toml, no_source_md_remains. Extractor rstrips lines, so sigver files with empty ctx changed whitespace only and their SOURCE.toml hashes were refreshed. Idempotent regenerate confirmed.
+
+### P1-04 — 332d123
+
+scripts/check-vectors.sh [--offline] [<root>]; extract.py --check/--list-urls hold the comparison logic. Step `vectors` added to preflight.sh after test (offline under --quick, so --quick now stops after vectors; preflight tests re-indexed to 9 steps). Fixture tests use fake-curl.sh and a tiny fake ACVP keyGen upstream (example.invalid). Real run: ./scripts/check-vectors.sh against the live sources printed ok (4 sources). Added two extra tests (empty SOURCE.toml, orphan directory).
