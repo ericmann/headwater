@@ -50,7 +50,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
 - [x] P2-14 Demo scenarios S3 to S6
 - [x] P2-15 Demo scenario S7
-- [ ] P2-16 Network demo environment, Dockerfile and compose topology
+- [x] P2-16 Network demo environment, Dockerfile and compose topology
 - [ ] P2-17 scripts/demo.sh and its exit-contract tests
 - [ ] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
 - [ ] P3-01 QuantumDay records in the ledger {stream: quantum-day}
@@ -273,3 +273,7 @@ s03.rs (pinned short lane, wait_ms past not_after, lane named in submit -> E_EXP
 ### P2-15 — 93aea4d
 
 s07.rs + deploy/scenarios/S7.env (HW_DEBUG_DROP=*:121). Step 1: 400 creates over 4 lanes (100 each), all accepted, no duplicate (lane,index). Step 2: transfers A->B (Transfer) until held() non-empty, +24 more (SENDS_AFTER_HOLD) so later submissions pile on the lane: 104 transfers sent, held index 121, 3 later submissions all E_COMMITMENT_MISMATCH, superseding delegation Accepted (12 record-time microseconds after the first mismatch in process: TestClock advances 1 us per entry), failed lane revoked, late delivery of held bytes via submit_raw -> E_REVOKED, 4 of 4 failed commands re-signed and accepted, active contracts 400. Scenario consts (CREATES=400 etc.) named with comments. Registered table now S1..S7. elapsed ~3 s in process. Tests: scenarios.rs scenario_s7_in_process.
+
+### P2-16 — 282fe7a
+
+http_env.rs: HttpEnv::new(config, [urls;3], sequencer, escrow_path)/from_process_env(config) implements DemoEnv (settle = poll until sequencer height seen on all three and unchanged for one batch interval; batches/genesis/submit_raw over ureq; escrow_secret reads HW_ESCROW_PATH file; now_micros = system time). envnames.rs holds env names (PARTICIPANT_{A,B,C}_URL, SEQUENCER_URL, ESCROW_PATH, GOVERNANCE_DIR + defaults + var/var_or). mod.rs: EnvFactory type, run_scenarios_in(list,dir,make), run_selected Network mode builds HttpEnv from load_config (settings come from the compose environment); network_config(). commands.rs: Status {participant|sequencer} and sequencer_status. deploy/Dockerfile (rust:1.99.1-bookworm builder with cache mounts, copies crates + deploy/scenarios, debian:stable-slim runtime, user headwater uid 10001, /data /governance /escrow /work/out owned by it), deploy/compose.yaml (x-hw-env forwards all 25 Config keys + HW_DEBUG_DROP/QUEUE as ${VAR:-}; services sequencer, participant-a/b/c, demo (profile demo); volumes incl. governance, escrow, transcripts; ports 127.0.0.1:${HW_SEQ_PORT-7000}, HW_PA/PB/PC_PORT-7101/2/3; healthchecks via hw status; no HW_LISTEN line, defaults match), .dockerignore. VERIFIED LIVE: docker compose -p hwp216 up -d --wait, run --rm demo hw demo S1 -> PASS, exit 0 ("1 scenarios run, 1 passed"), down -v done. NOTE for later tasks: over the network scenarios share one ledger, so S7's final count should filter by party (contracts(Some("Iou"), Some(a))) if it ever runs after other scenarios in the same environment; demo.sh runs each scenario in a fresh environment per its env file. hw-cli Cargo.toml gained axum/tokio dev-deps. Tests: tests/http_env.rs (4).
