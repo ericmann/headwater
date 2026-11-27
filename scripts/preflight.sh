@@ -2,7 +2,7 @@
 # The single verification entry point: runs every check, in order, stopping at the first
 # failure, and prints one summary line per step.
 #   ./scripts/preflight.sh [--quick] [--full] [--no-docker] [--scenarios "<ids>"] [--bench]
-#     --quick       nothing after the test step
+#     --quick       nothing after the vectors step, which then checks offline
 #     --full        accepted; adds the slower checks as they join the table
 #     --no-docker   skip every step that needs compose
 #     --scenarios   scenario ids for the demo step (default: all)
@@ -44,6 +44,13 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
+# The vectors step compares against the published sources, which needs the network;
+# --quick checks the committed files only.
+vectors_cmd="./scripts/check-vectors.sh"
+if [ "$quick" -eq 1 ]; then
+  vectors_cmd="./scripts/check-vectors.sh --offline"
+fi
+
 # The step table: name | command | flags. Flags: `late` (skipped by --quick),
 # `docker` (skipped by --no-docker), `bench` (runs only with --bench). Add a row here
 # when a new check joins.
@@ -54,6 +61,7 @@ steps=(
   "headers|./scripts/check-headers.sh|"
   "deps|./scripts/check-deps.sh|"
   "test|cargo test --workspace --locked|"
+  "vectors|${vectors_cmd}|"
   "demo|./scripts/demo.sh ${scenarios}|late docker"
   "bench|./scripts/bench.sh --quick|late docker bench"
 )

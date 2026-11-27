@@ -37,7 +37,13 @@ fn checkout() -> Checkout {
     )
     .unwrap();
     // Stubs: log "<name> <args>" and fail when FAKE_FAIL names them.
-    for name in ["check-headers", "check-deps", "demo", "bench"] {
+    for name in [
+        "check-headers",
+        "check-deps",
+        "check-vectors",
+        "demo",
+        "bench",
+    ] {
         executable(
             &root.join(format!("scripts/{name}.sh")),
             &format!(
@@ -96,15 +102,16 @@ fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).to_string()
 }
 
-/// The summary lines: `preflight: <step> <verdict...>` for the eight steps.
+/// The summary lines: `preflight: <step> <verdict...>` for the nine steps.
 fn summary(out: &str) -> Vec<String> {
-    const NAMES: [&str; 8] = [
+    const NAMES: [&str; 9] = [
         "typecheck",
         "fmt",
         "clippy",
         "headers",
         "deps",
         "test",
+        "vectors",
         "demo",
         "bench",
     ];
@@ -160,7 +167,7 @@ fn steps_after_a_failure_are_printed_as_skipped() {
     let s = summary(&stdout(&o));
     assert!(s[0].contains(" PASS "));
     assert!(s[1].contains(" FAIL "));
-    for line in &s[2..7] {
+    for line in &s[2..8] {
         assert!(line.ends_with("SKIPPED (after failure)"), "{line}");
     }
 }
@@ -173,8 +180,9 @@ fn quick_runs_nothing_after_test() {
     assert!(o.status.success(), "{out}");
     let s = summary(&out);
     assert!(s[5].contains(" PASS "));
-    assert!(s[6].ends_with("SKIPPED (--quick)"), "{}", s[6]);
+    assert!(s[6].contains(" PASS "), "{}", s[6]);
     assert!(s[7].ends_with("SKIPPED (--quick)"), "{}", s[7]);
+    assert!(s[8].ends_with("SKIPPED (--quick)"), "{}", s[8]);
     assert!(!c.calls().iter().any(|l| l.starts_with("demo")));
     assert!(!c.calls().iter().any(|l| l.starts_with("bench")));
     assert_eq!(out.lines().last(), Some("preflight: PASS"));
@@ -187,8 +195,8 @@ fn no_docker_skips_compose_steps_and_says_so() {
     let out = stdout(&o);
     assert!(o.status.success(), "{out}");
     let s = summary(&out);
-    assert!(s[6].ends_with("SKIPPED (--no-docker)"), "{}", s[6]);
     assert!(s[7].ends_with("SKIPPED (--no-docker)"), "{}", s[7]);
+    assert!(s[8].ends_with("SKIPPED (--no-docker)"), "{}", s[8]);
     assert!(!c.calls().iter().any(|l| l.starts_with("demo")));
 }
 
@@ -197,8 +205,8 @@ fn bench_step_runs_only_with_the_bench_flag() {
     let c = checkout();
     let o = c.run(&[], &[]);
     let s = summary(&stdout(&o));
-    assert!(s[6].contains(" PASS "), "{}", s[6]);
-    assert!(s[7].ends_with("SKIPPED (no --bench)"), "{}", s[7]);
+    assert!(s[7].contains(" PASS "), "{}", s[7]);
+    assert!(s[8].ends_with("SKIPPED (no --bench)"), "{}", s[8]);
     assert!(!c.calls().iter().any(|l| l.starts_with("bench")));
 
     let c = checkout();
@@ -234,8 +242,8 @@ fn a_skipped_step_is_never_printed_as_passed() {
         }
     }
     let s = summary(&out);
-    assert!(s[6].contains("SKIPPED") && !s[6].contains("PASS"));
     assert!(s[7].contains("SKIPPED") && !s[7].contains("PASS"));
+    assert!(s[8].contains("SKIPPED") && !s[8].contains("PASS"));
 }
 
 #[test]
@@ -253,7 +261,7 @@ fn prints_one_line_per_step_with_a_duration() {
     let o = c.run(&["--bench"], &[]);
     let out = stdout(&o);
     let s = summary(&out);
-    assert_eq!(s.len(), 8);
+    assert_eq!(s.len(), 9);
     for line in &s {
         let last = line.split_whitespace().last().unwrap();
         assert!(
@@ -261,4 +269,33 @@ fn prints_one_line_per_step_with_a_duration() {
             "{line}"
         );
     }
+}
+
+#[test]
+fn vectors_step_runs_offline_under_quick() {
+    let c = checkout();
+    let o = c.run(&["--quick"], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    assert!(
+        c.calls().iter().any(|l| l == "check-vectors --offline"),
+        "{:?}",
+        c.calls()
+    );
+    assert!(!c.calls().iter().any(|l| l == "check-vectors "));
+    let s = summary(&stdout(&o));
+    assert!(s[6].contains(" PASS "), "{}", s[6]);
+}
+
+#[test]
+fn vectors_step_runs_online_in_a_full_run() {
+    let c = checkout();
+    let o = c.run(&[], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    // The stub logs "check-vectors " followed by its (empty) arguments.
+    assert!(
+        c.calls().iter().any(|l| l.trim_end() == "check-vectors"),
+        "{:?}",
+        c.calls()
+    );
+    assert!(!c.calls().iter().any(|l| l.contains("--offline")));
 }

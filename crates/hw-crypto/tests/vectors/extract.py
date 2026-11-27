@@ -6,6 +6,13 @@ Standard library only; always run as `python3 -I`.
   extract.py --format <name> --input <upstream file> --group <tgId> --ids <a,b,...>
       print one extract to standard output
 
+  extract.py --check <SOURCE.toml> [--offline] [--upstream-dir <dir>]
+      verify one SOURCE.toml: offline, every file beside it has an entry and matches
+      its sha256; otherwise also regenerate from the upstream files in <dir> and
+      compare byte for byte. Prints one line per problem, exits 1 if there is any
+  extract.py --list-urls <SOURCE.toml>
+      print "<upstream_sha256> <url>" per entry
+
   extract.py --regenerate <SOURCE.toml> --upstream-dir <dir> --out-dir <dir>
       write every file of one SOURCE.toml from upstream files already downloaded
       into <dir> under the names <upstream_sha256>; exit non-zero if one is missing
@@ -295,6 +302,58 @@ def regenerate(source, upstream_dir, out_dir):
             f.write(text)
 
 
+def load_entries(source):
+    with open(source, "rb") as f:
+        return tomllib.load(f).get("file", [])
+
+
+def check(source, offline, upstream_dir):
+    """Return a list of "<file>: <reason>" problems for one SOURCE.toml."""
+    import tempfile
+
+    problems = []
+    entries = load_entries(source)
+    here = os.path.dirname(os.path.abspath(source))
+    if not entries:
+        return [f"{source}: lists no file"]
+    listed = {e["name"] for e in entries}
+    for name in sorted(os.listdir(here)):
+        if name != "SOURCE.toml" and name not in listed:
+            problems.append(f"{os.path.join(here, name)}: has no entry in SOURCE.toml")
+    for e in entries:
+        path = os.path.join(here, e["name"])
+        if not os.path.isfile(path):
+            problems.append(f"{path}: listed in SOURCE.toml but missing")
+            continue
+        with open(path, "rb") as f:
+            committed = f.read()
+        if sha256_hex(committed) != e["sha256"]:
+            problems.append(f"{path}: sha256 differs from SOURCE.toml")
+    if offline:
+        return problems
+    with tempfile.TemporaryDirectory() as out:
+        for e in entries:
+            up = os.path.join(upstream_dir, e["upstream_sha256"])
+            if not os.path.isfile(up):
+                problems.append(f"{e['name']}: upstream file missing")
+                continue
+            with open(up, "rb") as f:
+                if sha256_hex(f.read()) != e["upstream_sha256"]:
+                    problems.append(f"{e['name']}: upstream sha256 differs from SOURCE.toml")
+                    continue
+            try:
+                text = render(
+                    e["format"], open(up, "rb").read(), e["group"], e["ids"]
+                )
+            except SystemExit as exc:
+                problems.append(f"{e['name']}: re-extraction failed: {exc}")
+                continue
+            path = os.path.join(here, e["name"])
+            if os.path.isfile(path) and open(path, "rb").read() != text.encode("utf-8"):
+                problems.append(f"{path}: differs from its re-extraction")
+    return problems
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--format")
@@ -302,9 +361,29 @@ def main():
     p.add_argument("--group")
     p.add_argument("--ids")
     p.add_argument("--regenerate")
+    p.add_argument("--check")
+    p.add_argument("--list-urls")
+    p.add_argument("--offline", action="store_true")
     p.add_argument("--upstream-dir")
     p.add_argument("--out-dir")
     a = p.parse_args()
+    if a.list_urls:
+        entries = load_entries(a.list_urls)
+        if not entries:
+            raise SystemExit(f"{a.list_urls}: lists no file")
+        seen = set()
+        for e in entries:
+            if e["upstream_sha256"] not in seen:
+                seen.add(e["upstream_sha256"])
+                print(e["upstream_sha256"], e["url"])
+        return 0
+    if a.check:
+        if not a.offline and not a.upstream_dir:
+            p.error("--check needs --offline or --upstream-dir")
+        problems = check(a.check, a.offline, a.upstream_dir)
+        for line in problems:
+            print(line)
+        return 1 if problems else 0
     if a.regenerate:
         if not (a.upstream_dir and a.out_dir):
             p.error("--regenerate needs --upstream-dir and --out-dir")
