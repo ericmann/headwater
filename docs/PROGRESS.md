@@ -48,7 +48,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-11 Tuning: lane count, lane lifetime and sequencing window
 - [x] P2-12 The hw CLI: client, operator commands, evidence
 - [x] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
-- [ ] P2-14 Demo scenarios S3 to S6
+- [x] P2-14 Demo scenarios S3 to S6
 - [ ] P2-15 Demo scenario S7
 - [ ] P2-16 Network demo environment, Dockerfile and compose topology
 - [ ] P2-17 scripts/demo.sh and its exit-contract tests
@@ -265,3 +265,7 @@ hw-cli crate (bin hw, clap 4.6 derive). client.rs: ApiError{Busy,NotFound,BadReq
 ### P2-13 — 1aae4cf
 
 demo/ module in hw-cli: transcript.rs (Transcript::new/with_title(id,title), event, outcome, measured, verdict_note, expect, expect_outcome, expectation_count, holds, finish(&mut self)->bool, abort, write_to(dir), summary_line(run,passed)); env.rs (Who, trait DemoEnv {participant, settle, wait_ms, now_micros, batches, genesis, submit_raw, escrow_secret, config}, helpers entries/find_entry/find_last_entry/submission_entry/registration_entry, Located{entry,height,index}); inproc.rs InProcEnv::new(&[(String,String)]) (TestClock start 1764612000000000 us, three LocalParticipants, Memory escrow sink when adversary.escrow, HW_DEBUG_DROP hooks on participant A, debug_queue flag); mod.rs (Scenario{id,title,settings,run}, registered(), parse_settings, DEFAULT_SETTINGS, run_scenarios(list,dir), run_selected(ids,mode,dir), cli(), list(), Mode, Summary). Runner: fresh env per scenario, fails a scenario with zero expectations or over config.demo.max_scenario_secs, panics become abort. `hw demo <ids|all> [--transcripts dir] [--in-process] [--list]`; network mode errors until P2-16; last stdout line "N scenarios run, M passed". Env files: deploy/scenarios/default.env (comment), S2.env (HW_ADVERSARY_ESCROW=true). S1 setup() reusable (World). S2 signs sk_1 manually via lane_scheme.sign + hashes::tx_hash. Edited commands.rs (Cmd::Demo). Transcripts verified: both PASS, in-process S1 ~17 s, S2 ~16 s (debug build, slh root). Pattern note: demo/ non-transcript strings may not contain uppercase PASS/FAIL/Accepted/E_xxx. Tests: scenarios.rs (2), demo_runner.rs (7).
+
+### P2-14 — 261e215
+
+s03.rs (pinned short lane, wait_ms past not_after, lane named in submit -> E_EXPIRED + uses 1; pinned future lane -> E_NOT_YET_VALID), s04.rs (revoke L1, supersedes L2 via L3, named lanes; statuses revoked/revoked/open), s05.rs (S1 setup, evidence via participant API, three tamperings -> EntryNotInBatch/BadAttestation/RecordTimeOutsideBatch, pairwise distinct), s06.rs (A,B,C parties+lanes; C transfer and B greedy create -> E_AUTHORIZATION, B transfer accepted, authorizing=B, new signatory=A, 17 secret patterns scanned over contracts, 0 leaks). Shared helpers in demo/mod.rs: new_party, iou_create, latest_record_time, submit_and_read. Registered table now S1..S6. IMPORTANT: added [profile.dev.package.hw-crypto] opt-level=3 to root Cargo.toml (outside the listed files): debug-built SLH-DSA made S6 33 s of a 60 s budget; all six scenarios now run in 1.7 s and the whole test suite is much faster. Tests: scenarios.rs (6 total).
