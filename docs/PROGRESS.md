@@ -24,7 +24,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-11 S8 and S9 assertions and controls
 - [x] P1-12 S10 assertions and controls
 - [x] P1-13 S11 and S12 assertions and controls
-- [ ] P1-14 Expectation coverage, golden transcripts and bless-transcripts.sh
+- [x] P1-14 Expectation coverage, golden transcripts and bless-transcripts.sh
 - [ ] P1-15 demo.sh compares compose transcripts with the goldens
 - [ ] P1-16 scripts/mutants.sh
 - [ ] P1-17 Mutation pass: run and record
@@ -167,3 +167,7 @@ S10 numbered E1-E7 (all seven Expect lines); DemoEnv::dependency_names default m
 ### P1-13 — e3503e3
 
 S11 (E1-E6) and S12 (E1,E2) numbered; S12 verdict line byte-identical in the compose run (PASS known gap demonstrated...). 8 controls using flip_nth_submission(n, from, to) and observed_call(n, early) helpers plus Rc-shared state between rules (genuine evidence; forged envelope bytes; honest submission id). common/mod.rs and scenarios.rs unchanged. All 12 scenarios now have ASSERTIONS and a control per id (S1:4, S2:2, S3:3, S4:2, S5:2, S6:3, S7:5, S8:6, S9:2, S10:7, S11:6, S12:2 = 44).
+
+### P1-14 — 699b261
+
+scripts/bless-transcripts.sh [<root>] (the only writer of docs/transcripts); 12 new goldens committed from its run. coverage.rs: scenarios.md Expect counts == registered ASSERTIONS (44), every id appears with holds:true in a passing run, negative_s<n>_e<k> exists for each. golden.rs: normalised == golden, stable across two runs, ENV_DEPENDENT_LINES (S5 = 1: batch_height; others 0), S8/S10 named assertions present. bless_script.rs with an inline fake cargo. Each in-process full run takes ~17s (S12 is wall-clock); golden.rs runs it 4 times in parallel. P1-15 must decide env_dependent for lines that differ over compose (S7 counts, S12 batch heights are normalised already).
