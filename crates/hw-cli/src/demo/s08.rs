@@ -95,7 +95,7 @@ fn authorization_bytes(loc: &Located) -> Result<usize, String> {
 
 /// Submit through `who` once the participant has a lane that can sign, then read
 /// the outcome from the batch feed.
-fn submit_when_ready(
+pub(crate) fn submit_when_ready(
     env: &mut dyn DemoEnv,
     who: Who,
     req: &CommandRequest,

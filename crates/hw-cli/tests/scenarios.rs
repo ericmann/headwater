@@ -69,3 +69,8 @@ fn scenario_s8_in_process() {
 fn scenario_s9_in_process() {
     assert_passes("S9", "moving the date");
 }
+
+#[test]
+fn scenario_s10_in_process() {
+    assert_passes("S10", "two-of-three without threshold signatures");
+}
