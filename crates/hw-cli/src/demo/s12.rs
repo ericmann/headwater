@@ -19,8 +19,8 @@ pub const ID: &str = "S12";
 pub const TITLE: &str = known_gap_title();
 /// S12 alone switches on the debug queue and widens the batch interval.
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S12.env");
-/// The numbered assertions of this scenario; none are registered yet.
-pub const ASSERTIONS: &[&str] = &[];
+/// One assertion per `Expect:` line of scenarios.md S12, in order.
+pub const ASSERTIONS: &[&str] = &["S12-E1", "S12-E2"];
 
 /// scenarios.md S12, first run: tau is this fraction of the batch interval (one tenth).
 const BELOW_INTERVAL_DIVISOR: u64 = 10;
@@ -117,8 +117,8 @@ fn race(
         .adversary()
         .ok_or("this environment has no adversary")?
         .front_run(iou, ADVERSARY_PARTY, Some(tau_ms))?;
-    t.measured("honest_observed_at", front.observed_at);
-    t.measured("forgery_inserted_at", front.inserted_at);
+    t.measured_time("honest_observed_at", front.observed_at);
+    t.measured_time("forgery_inserted_at", front.inserted_at);
     if front.honest_submission_id != honest {
         return Err("the adversary overtook a different submission".to_string());
     }
@@ -173,15 +173,17 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let second = find_iou(env, a, SECOND_AMOUNT)?;
 
     // Run 1: tau below the batch interval. The forgery goes in ahead of the honest one.
-    t.measured("run1_tau_ms", below);
-    t.measured("run1_batch_interval_ms", interval);
+    t.measured_count("run1_tau_ms", below);
+    t.measured_count("run1_batch_interval_ms", interval);
     let one = race(env, t, a, first, below, WARM_UP_AMOUNT)?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S12-E1",
         &one.forged,
         &Outcome::Accepted,
         "tau below the batch interval: the forged submission",
     );
-    t.expect_outcome(
+    t.assert_outcome(
+        "S12-E1",
         &one.honest,
         &Outcome::Rejected(Reject::CommitmentMismatch),
         "tau below the batch interval: the honest submission",
@@ -191,15 +193,17 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     env.settle();
 
     // Run 2: tau above the batch interval. The honest submission is sequenced first.
-    t.measured("run2_tau_ms", above);
-    t.measured("run2_batch_interval_ms", interval);
+    t.measured_count("run2_tau_ms", above);
+    t.measured_count("run2_batch_interval_ms", interval);
     let two = race(env, t, a, second, above, WARM_UP_AMOUNT + 1)?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S12-E2",
         &two.honest,
         &Outcome::Accepted,
         "tau above the batch interval: the honest submission",
     );
-    t.expect_outcome(
+    t.assert_outcome(
+        "S12-E2",
         &two.forged,
         &Outcome::Rejected(Reject::CommitmentMismatch),
         "tau above the batch interval: the forged submission",

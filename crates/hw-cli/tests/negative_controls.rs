@@ -632,3 +632,145 @@ fn negative_s10_e7() {
         .push(Box::new(|names| names.push("frost-core".to_string())));
     assert_control("S10", "S10-E7", rules);
 }
+
+/// Report the `n`-th (0-based) submission entry with outcome `from` as `to`.
+fn flip_nth_submission(n: usize, from: Reject, to: Outcome) -> Rules {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(move |batches| {
+        let hit = batches
+            .iter_mut()
+            .flat_map(|b| b.entries.iter_mut())
+            .filter(|e| matches!(e.envelope, Envelope::Submission(_)) && e.outcome == code(from))
+            .nth(n);
+        if let Some(e) = hit {
+            e.outcome = to.to_u8();
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s11_e1() {
+    // The first forgery, the first commitment mismatch, is reported accepted.
+    assert_control(
+        "S11",
+        "S11-E1",
+        flip_nth_submission(0, Reject::CommitmentMismatch, Outcome::Accepted),
+    );
+}
+
+#[test]
+fn negative_s11_e2() {
+    // The second forgery, the backdated one, is reported accepted.
+    assert_control(
+        "S11",
+        "S11-E2",
+        flip_nth_submission(1, Reject::CommitmentMismatch, Outcome::Accepted),
+    );
+}
+
+#[test]
+fn negative_s11_e3() {
+    // The forged delegation is reported accepted.
+    assert_control("S11", "S11-E3", accept_all_with(Reject::BadRootSignature));
+}
+
+#[test]
+fn negative_s11_e4() {
+    // The adversary hands back the genuine bundle, which the participant fetched, as
+    // its forgery.
+    let genuine: Rc<RefCell<Option<hw_types::batch::Evidence>>> = Rc::new(RefCell::new(None));
+    let mut rules = Rules::default();
+    let seen = genuine.clone();
+    rules.evidence.push(Box::new(move |_, ev| {
+        if let Some(bundle) = ev {
+            *seen.borrow_mut() = Some(bundle.clone());
+        }
+    }));
+    rules.adversary_evidence.push(Box::new(move |reply| {
+        if let Some(bundle) = genuine.borrow().as_ref() {
+            *reply = Ok(bundle.clone());
+        }
+    }));
+    assert_control("S11", "S11-E4", rules);
+}
+
+/// The adversary's `n`-th (0-based) `observed()` reply shows `early` keys seen early.
+fn observed_call(n: usize, early: u64) -> Rules {
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    rules.adversary_observed.push(Box::new(move |reply| {
+        if calls == n
+            && let Ok(view) = reply
+        {
+            view.keys_seen_early = early;
+        }
+        calls += 1;
+    }));
+    rules
+}
+
+#[test]
+fn negative_s11_e5() {
+    // The first read, with sealed submissions, shows one key seen early.
+    assert_control("S11", "S11-E5", observed_call(0, 1));
+}
+
+#[test]
+fn negative_s11_e6() {
+    // The second read, with unsealed submissions, shows none seen early.
+    assert_control("S11", "S11-E6", observed_call(1, 0));
+}
+
+#[test]
+fn negative_s12_e1() {
+    // The first forged submission, the one inserted ahead of the honest one, is
+    // reported rejected.
+    let forged: Rc<RefCell<Option<Vec<u8>>>> = Rc::new(RefCell::new(None));
+    let mut rules = Rules::default();
+    let first = forged.clone();
+    rules.adversary_front_run.push(Box::new(move |reply| {
+        if let Ok(view) = reply
+            && first.borrow().is_none()
+        {
+            *first.borrow_mut() = Some(view.envelope.clone());
+        }
+    }));
+    rules.batches.push(Box::new(move |batches| {
+        let Some(bytes) = forged.borrow().clone() else {
+            return;
+        };
+        for e in batches.iter_mut().flat_map(|b| b.entries.iter_mut()) {
+            if hw_types::canon::to_bytes(&e.envelope) == bytes {
+                e.outcome = code(Reject::Malformed);
+            }
+        }
+    }));
+    assert_control("S12", "S12-E1", rules);
+}
+
+#[test]
+fn negative_s12_e2() {
+    // The honest submission of the second race is reported rejected.
+    let honest: Rc<RefCell<Option<hw_types::ids::SubmissionId>>> = Rc::new(RefCell::new(None));
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    let second = honest.clone();
+    rules.adversary_front_run.push(Box::new(move |reply| {
+        calls += 1;
+        if calls == 2
+            && let Ok(view) = reply
+        {
+            *second.borrow_mut() = Some(view.honest_submission_id);
+        }
+    }));
+    rules.batches.push(Box::new(move |batches| {
+        let Some(id) = *honest.borrow() else { return };
+        for e in batches.iter_mut().flat_map(|b| b.entries.iter_mut()) {
+            if matches!(&e.envelope, Envelope::Submission(s) if s.submission_id == id) {
+                e.outcome = code(Reject::Malformed);
+            }
+        }
+    }));
+    assert_control("S12", "S12-E2", rules);
+}
