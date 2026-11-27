@@ -28,6 +28,7 @@ type ContractsRule = Box<dyn FnMut(Who, &mut Vec<ContractView>)>;
 type EvidenceRule = Box<dyn FnMut(Who, &mut Option<Evidence>)>;
 type SubmissionRule = Box<dyn FnMut(Who, &mut SubmissionView)>;
 type OutcomeRule = Box<dyn FnMut(&mut Outcome)>;
+type DependencyRule = Box<dyn FnMut(&mut Vec<String>)>;
 type BytesRule = Box<dyn FnMut(&str, &mut Result<Vec<u8>, String>)>;
 type ForgedEvidenceRule = Box<dyn FnMut(&mut Result<Evidence, String>)>;
 type FrontRunRule = Box<dyn FnMut(&mut Result<FrontRunView, String>)>;
@@ -44,6 +45,7 @@ pub struct Rules {
     pub evidence: Vec<EvidenceRule>,
     pub submission: Vec<SubmissionRule>,
     pub quantum_day: Vec<OutcomeRule>,
+    pub dependencies: Vec<DependencyRule>,
     /// Adversary replies, each given the method's name where the reply type is shared.
     pub adversary_bytes: Vec<BytesRule>,
     pub adversary_evidence: Vec<ForgedEvidenceRule>,
@@ -345,6 +347,14 @@ impl DemoEnv for Tamper {
             .borrow_mut()
             .schedule_quantum_day(effective, signers);
         for rule in self.rules.borrow_mut().quantum_day.iter_mut() {
+            rule(&mut out);
+        }
+        out
+    }
+
+    fn dependency_names(&mut self) -> Vec<String> {
+        let mut out = self.inner.borrow_mut().dependency_names();
+        for rule in self.rules.borrow_mut().dependencies.iter_mut() {
             rule(&mut out);
         }
         out

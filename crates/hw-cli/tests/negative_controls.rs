@@ -514,3 +514,121 @@ fn negative_s9_e2() {
     // The later record after T' is reported accepted.
     assert_control("S9", "S9-E2", quantum_day_call(2, Outcome::Accepted));
 }
+
+fn is_exercise_of(e: &hw_types::batch::Entry, name: &str) -> bool {
+    matches!(
+        &e.envelope,
+        Envelope::Submission(s)
+            if matches!(&s.command, hw_types::records::Command::Exercise { choice, .. } if choice == name)
+    )
+}
+
+#[test]
+fn negative_s10_e1() {
+    // The first lane listing from participant a is T's: report its uses as 0.
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    rules.lanes.push(Box::new(move |who, listing| {
+        if who == Who::A {
+            calls += 1;
+            if calls == 1 {
+                for l in listing.lanes.iter_mut() {
+                    l.uses = 0;
+                }
+            }
+        }
+    }));
+    assert_control("S10", "S10-E1", rules);
+}
+
+#[test]
+fn negative_s10_e2() {
+    // The first rejected choice, Execute with one approval, is reported accepted.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let mut done = false;
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if !done && e.outcome == code(Reject::ChoiceFailed) {
+                    e.outcome = Outcome::Accepted.to_u8();
+                    done = true;
+                }
+            }
+        }
+    }));
+    assert_control("S10", "S10-E2", rules);
+}
+
+#[test]
+fn negative_s10_e3() {
+    // C's contract list hides every Iou, so the issued Iou does not exist.
+    let mut rules = Rules::default();
+    rules.contracts.push(Box::new(|who, list| {
+        if who == Who::C {
+            list.retain(|c| c.template != "Iou");
+        }
+    }));
+    assert_control("S10", "S10-E3", rules);
+}
+
+#[test]
+fn negative_s10_e4() {
+    // From participant a's third lane listing on, which is T's second read, report 2 uses.
+    let mut rules = Rules::default();
+    let mut calls = 0;
+    rules.lanes.push(Box::new(move |who, listing| {
+        if who == Who::A {
+            calls += 1;
+            if calls >= 3 {
+                for l in listing.lanes.iter_mut() {
+                    l.uses = 2;
+                }
+            }
+        }
+    }));
+    assert_control("S10", "S10-E4", rules);
+}
+
+#[test]
+fn negative_s10_e5() {
+    // Expire is reported rejected.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if is_exercise_of(e, "Expire") && e.outcome == 0 {
+                    e.outcome = code(Reject::Malformed);
+                }
+            }
+        }
+    }));
+    assert_control("S10", "S10-E5", rules);
+}
+
+#[test]
+fn negative_s10_e6() {
+    // On later reads the Treasury is reported under another contract id.
+    let mut rules = Rules::default();
+    let mut reads = 0;
+    rules.contracts.push(Box::new(move |who, list| {
+        if who == Who::A && list.iter().any(|c| c.template == "Treasury") {
+            reads += 1;
+            if reads >= 2 {
+                for c in list.iter_mut().filter(|c| c.template == "Treasury") {
+                    c.id = hw_types::ids::ContractId([0xEE; 32]);
+                }
+            }
+        }
+    }));
+    assert_control("S10", "S10-E6", rules);
+}
+
+#[test]
+fn negative_s10_e7() {
+    // A banned threshold-signature crate appears in the dependency list.
+    let mut rules = Rules::default();
+    rules
+        .dependencies
+        .push(Box::new(|names| names.push("frost-core".to_string())));
+    assert_control("S10", "S10-E7", rules);
+}

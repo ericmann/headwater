@@ -42,6 +42,12 @@ pub trait DemoEnv {
     /// The simulated quantum adversary, when this environment has one.
     fn adversary(&mut self) -> Option<&mut dyn AdversaryApi>;
 
+    /// The package names the workspace was built with (the `Cargo.lock` compiled into
+    /// this binary). An environment method so a test can alter what a scenario reads.
+    fn dependency_names(&mut self) -> Vec<String> {
+        package_names(LOCKFILE)
+    }
+
     /// Where the batch feed sequenced exactly these canonical envelope bytes:
     /// `(record time, outcome, height)`. The last such entry wins.
     fn outcome_of(&mut self, envelope_bytes: &[u8]) -> Option<(u64, Outcome, u64)> {
@@ -58,6 +64,17 @@ pub trait DemoEnv {
         }
         found
     }
+}
+
+const LOCKFILE: &str = include_str!("../../../../Cargo.lock");
+
+/// The package names in a `Cargo.lock`, one per `[[package]]`.
+pub fn package_names(lock: &str) -> Vec<String> {
+    lock.lines()
+        .filter_map(|l| l.strip_prefix("name = \""))
+        .filter_map(|l| l.strip_suffix('"'))
+        .map(str::to_string)
+        .collect()
 }
 
 /// A batch entry with where it sits.
