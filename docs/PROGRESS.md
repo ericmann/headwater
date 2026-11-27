@@ -35,7 +35,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-11 Scenarios S1 to S3 as in-process ledger tests
 - [x] P1-12 Scenarios S4 and S5 as in-process ledger tests
 - [x] P1-13 Phase 1 end: push and manual checks
-- [ ] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
+- [x] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
 - [ ] P2-02 The Iou template
 - [ ] P2-03 Replace the stub interpreter in the ledger
 - [ ] P2-04 Sequencer core: clock, queue, record time, batching
@@ -213,3 +213,7 @@ tests/scenarios/s4.rs, s5.rs added (modules in main.rs). S4 uses S1 lane as L1; 
 ### P1-13 — 8731cd7
 
 Full kukulu_verify green. Push: pushed build/2026-11-27 to origin. Human: run `cargo test -p hw-ledger -- scenario --nocapture` and read the five transcripts S1 to S5 (each ends PASS; about 70s in debug because of SLH-DSA). Manual check: NOT VERIFIED (human)
+
+### P2-01 — 3e97321
+
+hw-contracts crate added (workspace member). API: Template/Choice traits, Registry{new,register(&'static dyn Template),get,names,builtin()=empty}, Ctx{create,exercise,record_time}, Effects{created (still active, creation order), archived (store ids only)}, interpret(registry,&store,&dyn HashFn,&SubmissionId,t,&Command,&authority), command_scope. Overlay over &store (no clone). Check order Create: UnknownTemplate, check_create, signatories subset (E_AUTHORIZATION). Exercise: active, template, choice, controllers. MAX_NESTING=32 private const guard (not a SPEC tunable) -> E_CHOICE_FAILED. Body Reject propagates unchanged (bodies return ChoiceFailed for own failures). Tests: tests/interpreter.rs (13); a test-only HashFn since crate cannot depend on hw-crypto. hw-ledger does not yet depend on it in code (P2-03).
