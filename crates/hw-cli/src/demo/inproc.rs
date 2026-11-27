@@ -49,6 +49,46 @@ impl SequencerLink for TapLink {
     }
 }
 
+/// The in-process stand-in for the sequencer's batch timer: time passes in steps, and
+/// the sequencer ticks each time a whole `batch.interval_ms` has elapsed since its
+/// last tick (a settle also counts as a tick).
+struct Pacer {
+    seq: Arc<Mutex<Sequencer>>,
+    clock: Arc<TestClock>,
+    interval_micros: u64,
+    since_tick: Mutex<u64>,
+}
+
+impl Pacer {
+    fn tick(&self) {
+        if let Ok(mut s) = self.seq.lock() {
+            s.tick();
+        }
+        if let Ok(mut since) = self.since_tick.lock() {
+            *since = 0;
+        }
+    }
+
+    fn pass(&self, micros: u64) {
+        let mut remaining = micros;
+        while remaining > 0 {
+            let due = {
+                let Ok(mut since) = self.since_tick.lock() else {
+                    return;
+                };
+                let step = remaining.min(self.interval_micros.saturating_sub(*since).max(1));
+                self.clock.advance(step);
+                *since += step;
+                remaining -= step;
+                *since >= self.interval_micros
+            };
+            if due {
+                self.tick();
+            }
+        }
+    }
+}
+
 pub struct InProcEnv {
     config: Config,
     seq: Arc<Mutex<Sequencer>>,
@@ -58,6 +98,7 @@ pub struct InProcEnv {
     escrow: Arc<Mutex<Vec<String>>>,
     governance: Vec<KeyPair>,
     adversary: Option<LocalAdversary>,
+    pacer: Arc<Pacer>,
     /// `HW_DEBUG_QUEUE` was set in the settings.
     pub debug_queue: bool,
 }
@@ -103,6 +144,16 @@ impl InProcEnv {
             seal_keys,
             clock.clone(),
         )));
+        let pacer = Arc::new(Pacer {
+            seq: seq.clone(),
+            clock: clock.clone(),
+            interval_micros: config
+                .batch
+                .interval_ms
+                .max(1)
+                .saturating_mul(MICROS_PER_MS),
+            since_tick: Mutex::new(0),
+        });
         let escrow = Arc::new(Mutex::new(Vec::new()));
         let hooks = DebugHooks::parse(setting(settings, "HW_DEBUG_DROP"))?;
         let observed = Arc::new(Mutex::new(Observed::new()));
@@ -151,13 +202,17 @@ impl InProcEnv {
             LocalParticipant::new(nodes[1].clone()),
             LocalParticipant::new(nodes[2].clone()),
         ];
+        let debug_queue = setting(settings, "HW_DEBUG_QUEUE") == Some("1");
         let adversary = config.adversary.escrow.then(|| {
+            let passing = pacer.clone();
             LocalAdversary::new(
                 config.clone(),
                 EscrowReader::in_memory(escrow.clone()),
                 observed.clone(),
                 seq.clone(),
                 clock.clone(),
+                Arc::new(move |micros| passing.pass(micros)),
+                debug_queue,
             )
         });
         Ok(InProcEnv {
@@ -169,7 +224,8 @@ impl InProcEnv {
             escrow,
             governance,
             adversary,
-            debug_queue: setting(settings, "HW_DEBUG_QUEUE") == Some("1"),
+            pacer,
+            debug_queue,
         })
     }
 
@@ -221,9 +277,7 @@ impl DemoEnv for InProcEnv {
         // Bounded by the scenario time budget: one round per millisecond of it.
         let rounds = self.config.demo.max_scenario_secs.saturating_mul(1000);
         for _ in 0..rounds {
-            if let Ok(mut s) = self.seq.lock() {
-                s.tick();
-            }
+            self.pacer.tick();
             for n in &self.nodes {
                 if let Ok(mut n) = n.lock() {
                     // A divergence halts the node; the scenario's expectations will show it.
@@ -237,7 +291,7 @@ impl DemoEnv for InProcEnv {
     }
 
     fn wait_ms(&mut self, ms: u64) {
-        self.clock.advance(ms.saturating_mul(MICROS_PER_MS));
+        self.pacer.pass(ms.saturating_mul(MICROS_PER_MS));
     }
 
     fn now_micros(&mut self) -> u64 {

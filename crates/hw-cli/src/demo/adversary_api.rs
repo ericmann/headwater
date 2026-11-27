@@ -5,8 +5,11 @@
 //! public half has been observed, and only after tau.
 
 use hw_adversary::forge::{self, Victim};
-use hw_adversary::{EscrowReader, MemoryUpstream, Observed, Upstream, resolve_tau};
-use hw_sequencer::{Sequencer, TestClock};
+use hw_adversary::{
+    EscrowReader, FrontRunError, MemoryUpstream, Observed, Plan, QueueAccess, Source, Upstream,
+    front_run, resolve_tau,
+};
+use hw_sequencer::{Clock, Sequencer, TestClock};
 use hw_types::alg::AlgId;
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
@@ -296,7 +299,33 @@ pub struct LocalAdversary {
     seq: Arc<Mutex<Sequencer>>,
     upstream: MemoryUpstream,
     clock: Arc<TestClock>,
+    /// Lets `micros` of in-process time pass, ticking the sequencer when it is due.
+    pass: Arc<dyn Fn(u64) + Send + Sync>,
+    /// The sequencer's pre-ordering queue may be read and written (`HW_DEBUG_QUEUE`).
+    queue_enabled: bool,
     domain: DomainId,
+}
+
+/// The queue of the in-process sequencer, refused unless the debug setting is on.
+struct GatedQueue<'a> {
+    inner: &'a MemoryUpstream,
+    enabled: bool,
+}
+
+impl QueueAccess for GatedQueue<'_> {
+    fn snapshot(&self) -> Result<Vec<Envelope>, String> {
+        if !self.enabled {
+            return Err("the debug queue is not enabled".to_string());
+        }
+        self.inner.snapshot()
+    }
+
+    fn insert_front(&self, envelope: &Envelope) -> Result<(), String> {
+        if !self.enabled {
+            return Err("the debug queue is not enabled".to_string());
+        }
+        self.inner.insert_front(envelope)
+    }
 }
 
 impl LocalAdversary {
@@ -306,6 +335,8 @@ impl LocalAdversary {
         observed: Arc<Mutex<Observed>>,
         seq: Arc<Mutex<Sequencer>>,
         clock: Arc<TestClock>,
+        pass: Arc<dyn Fn(u64) + Send + Sync>,
+        queue_enabled: bool,
     ) -> LocalAdversary {
         let domain = seq
             .lock()
@@ -318,6 +349,8 @@ impl LocalAdversary {
             observed,
             seq,
             clock,
+            pass,
+            queue_enabled,
             domain,
         }
     }
@@ -356,7 +389,7 @@ impl LocalAdversary {
         let tau = resolve_tau(&self.config, tau_ms);
         self.escrow
             .recover(pk, &seen, tau, &mut |ms| {
-                self.clock.advance(ms.saturating_mul(MICROS_PER_MS));
+                (self.pass)(ms.saturating_mul(MICROS_PER_MS));
             })
             .ok_or_else(|| "the key has not been observed, or the escrow does not hold it".into())
     }
@@ -382,7 +415,7 @@ impl AdversaryApi for LocalAdversary {
         tau_ms: Option<u64>,
     ) -> Result<Vec<u8>, String> {
         let r = self.recover(pk, tau_ms)?;
-        let max_seq = hw_sequencer::Clock::now_micros(self.clock.as_ref()).saturating_add(
+        let max_seq = self.clock.now_micros().saturating_add(
             self.config
                 .submit
                 .max_sequencing_ms
@@ -445,11 +478,67 @@ impl AdversaryApi for LocalAdversary {
 
     fn front_run(
         &mut self,
-        _contract: ContractId,
-        _new_owner: PartyId,
-        _tau_ms: Option<u64>,
+        contract: ContractId,
+        new_owner: PartyId,
+        tau_ms: Option<u64>,
     ) -> Result<FrontRunView, String> {
-        Err("front-running needs the debug queue of a running sequencer".to_string())
+        let poll_ms = self.config.batch.interval_ms.max(1);
+        let plan = Plan {
+            command: Command::Exercise {
+                contract_id: contract,
+                choice: "Transfer".into(),
+                args: hw_contracts::iou::TransferArgs { new_owner }.to_bytes(),
+            },
+            alg: AlgId::from_name(&self.config.algs.lane).ok_or("unknown lane algorithm")?,
+            submission_id: Self::fresh_id(),
+            polls: self
+                .config
+                .demo
+                .max_scenario_secs
+                .saturating_mul(1000)
+                .checked_div(poll_ms)
+                .unwrap_or(0),
+            poll_ms,
+        };
+        let tau = resolve_tau(&self.config, tau_ms);
+        let mut seen = self
+            .observed
+            .lock()
+            .map_err(|_| "observed lock poisoned")?
+            .clone();
+        let queue = GatedQueue {
+            inner: &self.upstream,
+            enabled: self.queue_enabled,
+        };
+        let clock = self.clock.clone();
+        let pass = self.pass.clone();
+        let done = front_run(
+            &queue,
+            &mut seen,
+            &self.escrow,
+            &plan,
+            tau,
+            &mut || clock.now_micros(),
+            &mut |ms| pass(ms.saturating_mul(MICROS_PER_MS)),
+        )
+        .map_err(|e| match e {
+            FrontRunError::QueueUnavailable(m) => m,
+            other => other.to_string(),
+        })?;
+        if let Ok(mut o) = self.observed.lock() {
+            o.observe_body(
+                &to_bytes(&Envelope::Submission(done.honest.clone())),
+                false,
+                Source::Queue,
+                done.observed_at,
+            );
+        }
+        Ok(FrontRunView {
+            envelope: to_bytes(&done.envelope),
+            honest_submission_id: done.honest_id,
+            observed_at: done.observed_at,
+            inserted_at: done.inserted_at,
+        })
     }
 
     fn observed(&mut self) -> Result<ObservedView, String> {

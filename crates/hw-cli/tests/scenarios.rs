@@ -3,7 +3,11 @@
 //! Every scenario also runs here, in process, so `cargo test` covers the protocol
 //! without Docker.
 
+use hw_cli::demo::env::DemoEnv;
+use hw_cli::demo::inproc::InProcEnv;
+use hw_cli::demo::transcript::{known_gap_title, known_gap_verdict};
 use hw_cli::demo::{Mode, run_selected};
+use hw_types::ids::{ContractId, PartyId};
 
 fn run_one(id: &str) -> (bool, Vec<String>) {
     let dir = tempfile::tempdir().unwrap();
@@ -78,4 +82,45 @@ fn scenario_s10_in_process() {
 #[test]
 fn scenario_s11_in_process() {
     assert_passes("S11", "an adversary who has the key");
+}
+
+#[test]
+fn scenario_s12_in_process() {
+    assert_passes("S12", known_gap_title());
+}
+
+#[test]
+fn s12_verdict_line_is_the_known_gap_sentence() {
+    assert_eq!(
+        known_gap_verdict(),
+        "PASS known gap demonstrated: a dishonest ordering operator with a fast machine wins"
+    );
+    let (passed, lines) = run_one("S12");
+    assert!(passed, "{lines:#?}");
+    assert_eq!(
+        lines.last().unwrap(),
+        &format!("[S12] {}", known_gap_verdict())
+    );
+}
+
+#[test]
+fn in_process_queue_access_is_refused_without_the_debug_setting() {
+    let settings = [("HW_ADVERSARY_ESCROW".to_string(), "true".to_string())];
+    let mut env = InProcEnv::new(&settings).unwrap();
+    let refused = env
+        .adversary()
+        .unwrap()
+        .front_run(ContractId([1; 32]), PartyId([2; 32]), Some(0))
+        .unwrap_err();
+    assert!(refused.contains("not enabled"), "{refused}");
+    // With the setting on, the queue is readable: the attempt only finds nothing.
+    let mut settings = settings.to_vec();
+    settings.push(("HW_DEBUG_QUEUE".to_string(), "1".to_string()));
+    let mut env = InProcEnv::new(&settings).unwrap();
+    let nothing = env
+        .adversary()
+        .unwrap()
+        .front_run(ContractId([1; 32]), PartyId([2; 32]), Some(0))
+        .unwrap_err();
+    assert!(!nothing.contains("not enabled"), "{nothing}");
 }

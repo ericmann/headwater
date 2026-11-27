@@ -138,6 +138,17 @@ impl Transcript {
     }
 }
 
+/// The title of scenario S12's verdict line. It lives here because no other demo file
+/// may hold the verdict word.
+pub const fn known_gap_title() -> &'static str {
+    "known gap demonstrated: a dishonest ordering operator with a fast machine wins"
+}
+
+/// The verdict line of scenario S12 after the scenario tag, as scenarios.md gives it.
+pub fn known_gap_verdict() -> String {
+    format!("PASS {}", known_gap_title())
+}
+
 /// The last line `hw demo` prints.
 pub fn summary_line(run: usize, passed: usize) -> String {
     format!("{run} scenarios run, {passed} passed")
