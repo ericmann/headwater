@@ -21,7 +21,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-08 S2, S3 and S4 assertions and controls
 - [x] P1-09 S5 and S6 assertions and controls
 - [x] P1-10 S7 assertions and controls
-- [ ] P1-11 S8 and S9 assertions and controls
+- [x] P1-11 S8 and S9 assertions and controls
 - [ ] P1-12 S10 assertions and controls
 - [ ] P1-13 S11 and S12 assertions and controls
 - [ ] P1-14 Expectation coverage, golden transcripts and bless-transcripts.sh
@@ -155,3 +155,7 @@ S5 (E1,E2) and S6 (E1-E3) numbered; 5 controls added. Interpretation: S5 fetches
 ### P1-10 — c8a7985
 
 S7 ASSERTIONS S7-E1..E5; checks under one Expect line share the id; counts typed (measured_count/text/duration; the supersession gap is measured_duration with empty unit). 5 controls: E1 first submission() view rejected, E2 first mismatch entry accepted, E3 superseding delegation rejected, E4 Revoked entries accepted, E5 A's 2nd contracts() listing pops one. common/mod.rs unchanged. Counts that depend on scheduling (lane_uses, transfers_sent, later_submissions..., failed_commands) remain measured_count for P1-15 to classify.
+
+### P1-11 — 299cfe1
+
+S8 (E1-E6) and S9 (E1,E2) numbered; times via measured_time, digests via measured_id(Digest), contract id via measured_id(b_iou). S8-E5 includes the same-contract-id check (find_iou == Ok(b_iou)); S8-E6 = both sizes >0 and static > chain. 8 controls added with is_exercise() and quantum_day_call(n, outcome) helpers. Lesson: batches rules run on every feed read, so a control aimed at "the last X" must not match an earlier read - use nth() on a stable ordering.
