@@ -60,6 +60,10 @@
     "seal": {
       "branch": "build/2026-11-27--seal",
       "preexistingUntracked": []
+    },
+    "identity": {
+      "branch": "build/2026-11-27--identity",
+      "preexistingUntracked": []
     }
   }
 }
