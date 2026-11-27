@@ -6,7 +6,7 @@ Started: 2026-11-27T21:17:35.623Z
 ## Tasks
 
 - [x] P0-01 Workspace version 0.2.0 and CHANGELOG.md
-- [ ] P0-02 One HTTP timeout function and the adversary retry survivor
+- [x] P0-02 One HTTP timeout function and the adversary retry survivor
 - [ ] P0-03 Automated replacements for three 0.1 manual checks
 - [ ] P0-04 scripts/preflight.sh with the steps that exist
 - [ ] P0-05 Workflow reduced to one preflight step
@@ -93,3 +93,7 @@ Started: 2026-11-27T21:17:35.623Z
 ### P0-01 — 87bb305
 
 Added repo_docs.rs with the 4 changelog tests; CHANGELOG.md with 0.2.0 and 0.1.0 entries; workspace version 0.2.0, Cargo.lock refreshed (only the nine workspace packages changed). The 0.1.0 literal in repo_scripts.rs is a fixture manifest, left as is. Later phase-end tasks extend the 0.2.0 bullets.
+
+### P0-02 — c4fa73a
+
+hw_sequencer::boot::http_timeout is the single formula; hw-cli commands and adversary_api re-export it; http_env.rs and upstream.rs call it. Tests added in hw-sequencer/tests/boot.rs and hw-cli/tests/http_env.rs. Mutant `attempt <= retries` applied by hand: last_attempt test failed; restored. Retry loop code unchanged (Interpretation). Note: kukulu_verify runs demo.sh all (~minutes) whenever hw-cli/adversary/sequencer touched.
