@@ -25,7 +25,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-12 S10 assertions and controls
 - [x] P1-13 S11 and S12 assertions and controls
 - [x] P1-14 Expectation coverage, golden transcripts and bless-transcripts.sh
-- [ ] P1-15 demo.sh compares compose transcripts with the goldens
+- [x] P1-15 demo.sh compares compose transcripts with the goldens
 - [ ] P1-16 scripts/mutants.sh
 - [ ] P1-17 Mutation pass: run and record
 - [ ] P1-18 Mutation survivors in hw-types and hw-contracts
@@ -171,3 +171,7 @@ S11 (E1-E6) and S12 (E1,E2) numbered; S12 verdict line byte-identical in the com
 ### P1-14 — 699b261
 
 scripts/bless-transcripts.sh [<root>] (the only writer of docs/transcripts); 12 new goldens committed from its run. coverage.rs: scenarios.md Expect counts == registered ASSERTIONS (44), every id appears with holds:true in a passing run, negative_s<n>_e<k> exists for each. golden.rs: normalised == golden, stable across two runs, ENV_DEPENDENT_LINES (S5 = 1: batch_height; others 0), S8/S10 named assertions present. bless_script.rs with an inline fake cargo. Each in-process full run takes ~17s (S12 is wall-clock); golden.rs runs it 4 times in parallel. P1-15 must decide env_dependent for lines that differ over compose (S7 counts, S12 batch heights are normalised already).
+
+### P1-15 — 5d2b287
+
+demo.sh: HW_GOLDEN_DIR (default docs/transcripts), removes a stale <id>.norm.txt, after a passing run cmp -s norm vs golden, prints `demo: <id>: transcript differs from the golden` + diff -u, counts failure. fake-docker.sh writes the norm file into the -v mount (FAKE_NORM_<ID>, FAKE_NORM_NONE). Real compose run: 12 scenarios, 12 passed with every transcript equal to its golden. env_dependent markers (all listed in golden.rs ENV_DEPENDENT_LINES): S5 batch_height (1), S7 later-submission lines (9: later_submissions count, 3 event/outcome pairs, failed_commands, resigned), S12 adversary clock readings (4). Re-blessed S7 and S12 goldens. Lesson: a measured_time can share a token with an event time in process but not over compose; clock readings from another process belong in env_dependent.
