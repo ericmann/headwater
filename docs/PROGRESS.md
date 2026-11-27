@@ -8,7 +8,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P0-01 Workspace version 0.2.0 and CHANGELOG.md
 - [x] P0-02 One HTTP timeout function and the adversary retry survivor
 - [x] P0-03 Automated replacements for three 0.1 manual checks
-- [ ] P0-04 scripts/preflight.sh with the steps that exist
+- [x] P0-04 scripts/preflight.sh with the steps that exist
 - [ ] P0-05 Workflow reduced to one preflight step
 - [ ] P0-06 Phase 0 end: preflight green, push
 - [ ] P1-01 Vector extractor, SOURCE.toml and re-extracted ML-DSA vectors
@@ -101,3 +101,7 @@ hw_sequencer::boot::http_timeout is the single formula; hw-cli commands and adve
 ### P0-03 — 9621d2b
 
 Added spike_versions_match_cargo_lock (14 pairs), protocol_section_3_table_matches_hw_crypto (5 rows), and the README limitation table (keys equal the 5 parsed PROTO 13 items; phrases checked inside the Limitations section). No document needed fixing. Note: Question 4 heading itself names the crates, so the test skips the heading line.
+
+### P0-04 — 7c57736
+
+scripts/preflight.sh with a step table (name|command|flags late/docker/bench); later tasks add a row. 10 tests in preflight_script.rs using fixtures/fake-cargo.sh and logging stub sibling scripts; repo_scripts.rs test over scripts/*.sh. Skip-reason precedence: --quick, --no-docker, no --bench, after failure. ./scripts/preflight.sh --quick ended preflight: PASS (test 30s). Step output logged to out/preflight/<step>.log.
