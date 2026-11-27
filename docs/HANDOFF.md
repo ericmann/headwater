@@ -73,3 +73,11 @@ Tasks P0-01 to P3-04 and their choices are in `docs/PROGRESS.md` (each task's lo
 - `HW_DEBUG_QUEUE=1` appears only in `deploy/scenarios/S12.env`.
 - The pipelining leak is recorded, not fixed: `docs/spikes/pipelining.md`. Its first idea (detect the leak when submission `i` is finally sequenced, because the commitment of a rejected reveal is the next open commitment) looks promising and needs a protocol change.
 - SPEC 5's `quantum_day.min_notice_ms` row (3000) disagrees with the code default (1000); decide whether to edit SPEC or revert the default.
+
+## Round 1
+
+Review-fix round: 2 tasks, both done, none blocked. Head at the end of the round: 284b9c3 (after run_finish, see the PR).
+
+- R1-01 (F1): adversary and CLI HTTP timeouts, feed wait, retry pauses and observe window now come from Config (`hw_adversary::upstream::timings`, `hw_cli::demo::adversary_api::{http_timeout, observe_pause, observe_retries}`, `hw_cli::commands::http_timeout`). No new Config key and no default changed. Interpretation: feed wait = submit.max_sequencing_ms, feed timeout = 4x that, retry pause = batch.interval_ms, HTTP timeout = demo.max_scenario_secs, retries = max_scenario_secs*1000/interval_ms. New constructor signatures: `HttpParticipant::new(base, timeout)`, `HttpUpstream::new(base, timeout)`, `Tap::new(upstream, observed, timeout)`, `HttpAdversary::new(base, &Config)`; hw-bench/src/main.rs (outside the listed files) updated to match. New constraint `no-literal-durations` in docs/kukulu.json. Tests: `adversary_timings_follow_config`, `http_adversary_observe_window_follows_config`.
+- R1-02 (F2): two tests in crates/hw-types/tests/canon.rs kill the two surviving canon.rs mutants. canon.rs unchanged. I applied each mutant by hand (kukulu_mutate was not available to me); a reviewer should re-run kukulu_mutate.
+- Human check: NOT VERIFIED (human) for both.
