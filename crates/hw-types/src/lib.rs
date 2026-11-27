@@ -24,6 +24,7 @@ macro_rules! codec {
 pub mod alg;
 pub mod batch;
 pub mod canon;
+pub mod config;
 pub mod contract;
 pub mod genesis;
 pub mod hash;
