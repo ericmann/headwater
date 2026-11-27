@@ -38,7 +38,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
 - [x] P2-02 The Iou template
 - [x] P2-03 Replace the stub interpreter in the ledger
-- [ ] P2-04 Sequencer core: clock, queue, record time, batching
+- [x] P2-04 Sequencer core: clock, queue, record time, batching
 - [ ] P2-05 Sequencer persistence and shared boot code
 - [ ] P2-06 Sequencer HTTP service
 - [ ] P2-07 Participant core: keystore, sequencer link, replay
@@ -225,3 +225,7 @@ iou.rs: IouArgs, TransferArgs (Encode/Decode, to_bytes()), pub static IOU, pub f
 ### P2-03 — 28c6d73
 
 hw-ledger now depends on hw-contracts. interpret.rs wraps hw_contracts::interpret(Registry::builtin(), &Sha3Hasher) and applies Effects. submission.rs rule 12 = scope_check via command_scope; ANY command_scope error (unknown template, inactive contract, undecodable args) skips rule 12 and interpretation reports it. Phase 1 tests adjusted: submission_window.rs rule_6_1_12_template_out_of_scope / empty_scope_allows_every_template / window_failure_keeps_link_consumed (scope ["Other"] + Iou command; Treasury is now E_UNKNOWN_TEMPLATE). Tests: tests/interpretation.rs (6), scenarios/s6.rs (S6 PASS, transcript read, 17 secret patterns scanned). hashes::contract_id matches interpreter id. P3 note: Registry::builtin() is rebuilt per call.
+
+### P2-04 — d0b541b
+
+hw-sequencer crate (lib+bin). Clock trait + SystemClock + TestClock{new,set,advance} in clock.rs only. Sequencer::new(genesis, config, Box<dyn Attestor+Send>, SealKeyPair, Arc<dyn Clock>); submit_bytes(body, sealed)->Result<[u8;16],Reject> (receipt = u128 counter BE, starting at 1); tick()->Option<Batch>; batches_from(height) (height>=); height(); queue_snapshot(); insert_front(); extra accessors genesis(), config(), state() (owner copy of ledger State). make_genesis(&Config, &[u8] ordering_pk, &SealKeyPair, governance Vec<Vec<u8>>, created_at) label "headwater". Sealed bound = max_record_bytes + SEAL_OVERHEAD(1164, protocol framing, private const). Binary crate roots need #![forbid(unsafe_code)] too (dep_direction test checks main.rs). Tests: tests/core.rs (13).
