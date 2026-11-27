@@ -68,6 +68,10 @@
     "merkle": {
       "branch": "build/2026-11-27--merkle",
       "preexistingUntracked": []
+    },
+    "treasury": {
+      "branch": "build/2026-11-27--treasury",
+      "preexistingUntracked": []
     }
   }
 }
