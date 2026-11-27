@@ -77,7 +77,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
 - [x] P4-11 Full benchmark run and the committed report
 - [x] P4-12 README and the pipelining note
-- [ ] P4-13 Phase 4 end: push and manual checks
+- [x] P4-13 Phase 4 end: push and manual checks
 
 ## Log
 
@@ -387,3 +387,9 @@ Measurement (bench.sh --quick, HW_BENCH_DURATION_SECS=10, 3 participants, 8-core
 ### P4-12 — 6362a32
 
 README.md written (what it is, five-minute run with the three commands, S1-S12 one line each with expected verdict, S12 = known-gap sentence, limitations = PROTO 13 five items plus the pipelining residual window and the dishonest-operator gap, How to cite, License). docs/spikes/pipelining.md: question, measured data (S7 supersession ~250 ms after first mismatch; lanes.md; batching.md depth 1 = 239.2 tps vs 419.8 at depth 8; no re-anchors in benchmark runs), four ideas all marked NOT BUILT; idea 1 (detect when i arrives because commit(pk_{i+1}) == c_{i+1}) is the promising one and contradicts the protocol's claim only at the time i+1 arrives. NOTICE untouched. Tests: crates/hw-cli/tests/readme.rs (4). verify green incl. demo.sh all 12/12. Interpretation: README entry titles are checked against hw demo --list titles. Manual check: NOT VERIFIED (human): run ./scripts/demo.sh all from a fresh clone on a second machine and read the README.
+
+### P4-13 — 7ff997c
+
+Full kukulu_verify green (constraints, fmt, clippy, headers, deps, workspace tests; the docker steps ran at P4-12 and the final demo.sh all was 12/12).
+Push: pushed build/2026-11-27 to origin (8e2714f).
+Manual check: NOT VERIFIED (human). (1) Run ./scripts/bench.sh on the target machine and read docs/bench/RESULTS.md. (2) Run ./scripts/demo.sh all from a fresh clone on a second machine. (3) Read README.md against PROTO section 13 (protocol.md).
