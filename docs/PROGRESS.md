@@ -15,7 +15,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-08 Config with every section 5 key
 - [x] P0-09 hw-crypto hash, traits and module skeleton
 - [x] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
-- [~] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
+- [x] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
 - [x] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
 - [x] P0-13 Single-use lane key derivation and commitments {stream: classical}
 - [~] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
@@ -135,3 +135,7 @@ No config keys.
 Added lane_key.rs (derive_lane_key, commit) and tests/lane_key.rs (6 tests).
 Interpretation: the 'different indexes and seeds' test is a deterministic 8x8 sweep rather than proptest, because hw-crypto has no proptest dev-dependency and Cargo.toml is outside Files touched (shared with other streams).
 derive_lane_key loops counter 0..=u32::MAX and returns KeyPair (non-Option).
+
+### P0-11 — 031a6a0
+
+slhdsa.rs: SlhDsaSha2_128sRoot (seed 48 = skSeed||skPrf||pkSeed, pk 32, sig 7856, deterministic, empty ctx). 7 tests in tests/slhdsa_kat.rs pass (~10 s in test profile, 5 signatures). Vectors: ACVP master 975de31, keyGen tgId 1 tcIds 1,2; sigVer tgId 19 tcIds 258,266 (pass), 255,262 (fail). Interpretation: KeyPair.sk is the 64-byte FIPS 205 sk encoding (sk.to_vec()), not the seed; the KAT checks it equals the ACVP sk.
