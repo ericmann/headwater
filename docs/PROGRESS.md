@@ -23,7 +23,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-16 Scheme registry and the sizes report
 - [x] P0-17 Phase 0 end: push and manual checks
 - [x] P1-01 hw-ledger crate, State, hashes and state digest
-- [ ] P1-02 Client-side record builders
+- [x] P1-02 Client-side record builders
 - [ ] P1-03 Party registration and the apply dispatcher {stream: identity}
 - [ ] P1-04 Delegations, supersession and revocation {stream: identity}
 - [ ] P1-05 Batch Merkle tree {stream: merkle}
@@ -164,3 +164,8 @@ Manual check: NOT VERIFIED (human)
 
 hw-ledger crate created (workspace member). hashes.rs: party_id, domain_id, delegation_id (+ delegation_hash raw), party_reg_hash, revocation_hash, command_hash, tx_hash, quantum_day_hash, batch_hash, contract_id, leaf_hash, node_hash. state.rs: State/Rules/PartyRecord/Lane/genesis_state. digest.rs: state_digest over contracts only. Stubs apply/identity/submission return Rejected(Malformed) with underscore-prefixed params; interpret/merkle/evidence/batch/build are doc-only. lib.rs declares all modules pub and re-exports apply, state_digest, State types; later tasks that add public fns should reference them by module path.
 Interpretation: Rules.static_lane_alg falls back to MlDsa44 on unknown name; allow_classical_static from bench.allow_classical_static. Tests: tests/state.rs (7).
+
+### P1-02 — a07a407
+
+build.rs: new_registration/new_delegation(DelegationParams)/new_revocation/new_submission, ChainSigner (new() starts next_index=1; authorize, authorize_at), StaticSigner, first_commitment(alg,&seed), commitment_at(alg,&seed,index), party_of, id_of. Signing failure -> empty sig, no panic. Tests: tests/build.rs (7).
+Interpretation: key indices are 1-based per PROTO 4.5.
