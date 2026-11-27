@@ -57,7 +57,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-02 Rule 11, the Chain-delegation ban and ledger scenarios S8 and S9 {stream: quantum-day}
 - [x] P3-03 The Proposal template {stream: treasury}
 - [x] P3-04 The Treasury template {stream: treasury}
-- [ ] P3-05 Register Treasury and Proposal; ledger scenario S10
+- [x] P3-05 Register Treasury and Proposal; ledger scenario S10
 - [ ] P3-06 Participant Static lanes and the automatic switch
 - [ ] P3-07 Governance keys and quantum-day scheduling in the CLI
 - [ ] P3-08 Treasury commands and multi-party submissions in the CLI
@@ -303,3 +303,9 @@ Interpretation: empty members list is E_BAD_ARGS (threshold range 1..=0 is empty
 ### P3-02 — 63cd929
 
 Rule 11 in submission.rs quantum_day_check (any classical-alg lane incl. Static; link stays consumed); Chain delegation ban in identity.rs after root sig, before duplicate. Tests: quantum_day_rules.rs (8), scenarios s8/s9 (s8 helpers pub for s9). Interpretation: scenario governance (3 members, threshold 2) installed by mutating governance/threshold on ordering and replicas in s8::install_governance, since harness.rs is outside Files touched. Static lane alg ml-dsa-44.
+
+### P3-05 — 1a7269e
+
+Registry builtin now Iou, Proposal, Treasury. Tests: contracts/tests/registry.rs; scenarios s10.rs (full S10 incl. Static lanes after quantum day, Cargo.lock banned-crate check).
+Interpretation: Cargo.lock read via include_str! (ledger-purity bans std::fs). Edited submission_window.rs test rule_6_1_12 to use unknown template "Nonesuch" because "Treasury" is now registered (outside listed Files, necessary).
+Lane uses for T measured = 1 after create.
