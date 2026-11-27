@@ -59,7 +59,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-04 The Treasury template {stream: treasury}
 - [x] P3-05 Register Treasury and Proposal; ledger scenario S10
 - [x] P3-06 Participant Static lanes and the automatic switch
-- [ ] P3-07 Governance keys and quantum-day scheduling in the CLI
+- [x] P3-07 Governance keys and quantum-day scheduling in the CLI
 - [ ] P3-08 Treasury commands and multi-party submissions in the CLI
 - [ ] P3-09 Demo scenarios S8 and S9
 - [ ] P3-10 Demo scenario S10
@@ -313,3 +313,7 @@ Lane uses for T measured = 1 after create.
 ### P3-06 — 6f0234a
 
 create_lanes supports LaneKind::Static (alg config.algs.static_lane, seed in keystore, pk = derive_lane_key(seed,0)); sign_on uses StaticSigner, no escrow. cutover_effective() = state.quantum_day <= latest_record_time. pick_lane: Static only after cutover, Chain preferred before. process_outcomes: E_QUANTUM_DAY on resignable -> resign_queue; ensure_static_lanes for registered parties; no chain reanchor after cutover. Named lane still sent. Only lanes.rs changed in src (node.rs/keystore.rs untouched). Tests: tests/static_lanes.rs (8). Gotcha: a node only sees the cutover when a batch with record time >= day is applied; tests sequence a trigger registration.
+
+### P3-07 — a19b4e8
+
+New hw-cli/src/governance.rs: init (member-i.key seed 0600, member-i.pub, threshold file), load_members, parse_at, quantum_day_envelope/outcome, schedule(env, keys, effective, signers, nonce, wait). DemoEnv::schedule_quantum_day(effective, signers)->Outcome implemented for InProcEnv (keys from os_random, pks in genesis; settle() as wait) and HttpEnv (keys from HW_GOVERNANCE_DIR via with_governance_dir; sleeps batch interval). CLI: hw governance init, hw quantum-day schedule (HttpEnv over sequencer URL). compose sequencer: sh -c 'hw governance init --if-missing --out /governance && exec hw-sequencer'. envnames::DEFAULT_GOVERNANCE_DIR added. Interpretation: init refuses overwrite without --if-missing; unsequenced/unsubmittable record reads as E_MALFORMED in the trait method. Tests: tests/governance.rs (7). verify incl. compose build + demo.sh all green.
