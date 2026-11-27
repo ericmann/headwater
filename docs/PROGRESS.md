@@ -34,7 +34,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-10 Property tests: apply never panics, replicas agree
 - [x] P1-11 Scenarios S1 to S3 as in-process ledger tests
 - [x] P1-12 Scenarios S4 and S5 as in-process ledger tests
-- [ ] P1-13 Phase 1 end: push and manual checks
+- [x] P1-13 Phase 1 end: push and manual checks
 - [ ] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
 - [ ] P2-02 The Iou template
 - [ ] P2-03 Replace the stub interpreter in the ledger
@@ -209,3 +209,7 @@ tests/scenarios/{main,harness,transcript,s1,s2,s3}.rs. harness: Harness{ordering
 ### P1-12 — 3304f66
 
 tests/scenarios/s4.rs, s5.rs added (modules in main.rs). S4 uses S1 lane as L1; S5 entry tamper is a field flip on the Submission (max_sequencing_time ^= 1), swapped header is batch n-1 (delegation batch). Errors: EntryNotInBatch / BadAttestation / RecordTimeOutsideBatch. Transcripts read, all PASS.
+
+### P1-13 — 8731cd7
+
+Full kukulu_verify green. Push: pushed build/2026-11-27 to origin. Human: run `cargo test -p hw-ledger -- scenario --nocapture` and read the five transcripts S1 to S5 (each ends PASS; about 70s in debug because of SLH-DSA). Manual check: NOT VERIFIED (human)
