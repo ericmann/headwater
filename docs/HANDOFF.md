@@ -81,3 +81,13 @@ Review-fix round: 2 tasks, both done, none blocked. Head at the end of the round
 - R1-01 (F1): adversary and CLI HTTP timeouts, feed wait, retry pauses and observe window now come from Config (`hw_adversary::upstream::timings`, `hw_cli::demo::adversary_api::{http_timeout, observe_pause, observe_retries}`, `hw_cli::commands::http_timeout`). No new Config key and no default changed. Interpretation: feed wait = submit.max_sequencing_ms, feed timeout = 4x that, retry pause = batch.interval_ms, HTTP timeout = demo.max_scenario_secs, retries = max_scenario_secs*1000/interval_ms. New constructor signatures: `HttpParticipant::new(base, timeout)`, `HttpUpstream::new(base, timeout)`, `Tap::new(upstream, observed, timeout)`, `HttpAdversary::new(base, &Config)`; hw-bench/src/main.rs (outside the listed files) updated to match. New constraint `no-literal-durations` in docs/kukulu.json. Tests: `adversary_timings_follow_config`, `http_adversary_observe_window_follows_config`.
 - R1-02 (F2): two tests in crates/hw-types/tests/canon.rs kill the two surviving canon.rs mutants. canon.rs unchanged. I applied each mutant by hand (kukulu_mutate was not available to me); a reviewer should re-run kukulu_mutate.
 - Human check: NOT VERIFIED (human) for both.
+
+## Round 2
+
+Branch build/2026-11-27, head ec161be. Tasks: 77 done, 0 blocked, 0 skipped.
+
+- R2-01: test-only. `http_adversary_retries_404_within_its_config_window` in crates/hw-cli/tests/http_env.rs kills the `retries: 0`, `pause: Duration::ZERO` and `404 -> 405` mutants in adversary_api.rs.
+- R2-02: test-only. `sequencer_status_timeout_follows_max_scenario_secs` in crates/hw-cli/tests/cli.rs kills the `from_secs -> from_millis` mutant in commands.rs `http_timeout`.
+- No source changes, no Interpretation choices, no config keys touched.
+- kukulu_mutate was not available to the implementer; each mutation was applied by hand and restored, and each made its test fail.
+- Manual check: none beyond the above.
