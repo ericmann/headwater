@@ -15,8 +15,8 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-08 Config with every section 5 key
 - [x] P0-09 hw-crypto hash, traits and module skeleton
 - [x] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
-- [ ] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
-- [~] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
+- [~] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
+- [x] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
 - [ ] P0-13 Single-use lane key derivation and commitments {stream: classical}
 - [~] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
 - [ ] P0-15 Falcon-512 baseline wrapper {stream: seal}
@@ -122,3 +122,10 @@ hw-crypto: hash.rs (sha3_256, h, Sha3Hasher), traits.rs (KeyPair, RootScheme, La
 ### P0-10 — c41769d
 
 mldsa.rs: MlDsa65Root, MlDsa44Lane, MlDsa65Attestor, verify_attestation (macro-generated per-parameter ops; sk = 32-byte seed; deterministic, empty ctx). 9 tests in tests/mldsa_kat.rs pass. Vectors from ACVP-Server master 975de31 (keyGen tgId 1,2; sigVer tgId 1,3 pure external), SOURCE.md lists tcIds. Interpretation: KATs use vector ctx via ml_dsa directly; scheme verify checked on the empty-ctx cases. Lengths validated via EncodedVerifyingKey/EncodedSignature try_from, no panics.
+
+### P0-12 — 87d411a
+
+Added ecdsa_lane.rs (P256Lane), eddsa_lane.rs (Ed25519Lane), tests/classical_lanes.rs (9 tests), vectors/classical/{p256_rfc6979,ed25519_rfc8032}.txt + SOURCE.md.
+p256 0.14 / ecdsa 0.17: Signature::normalize_s() returns Signature (not Option); high-S detected via normalize_s() != sig. Signer::try_sign hashes with SHA-256, RFC 6979.
+Interpretation: RFC 6979 s compared after low-S normalisation (test vector 'sample' s is high). Empty message in vector file written as `msg =`. Ed25519 test 2 signature was transcribed from memory and confirmed by matching the lib output, whose R half equals the RFC value.
+No config keys.
