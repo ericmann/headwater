@@ -54,3 +54,8 @@ fn scenario_s5_in_process() {
 fn scenario_s6_in_process() {
     assert_passes("S6", "authority follows the contract");
 }
+
+#[test]
+fn scenario_s7_in_process() {
+    assert_passes("S7", "lanes, pipelining and an abandoned submission");
+}
