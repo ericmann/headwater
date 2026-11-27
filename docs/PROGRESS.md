@@ -53,9 +53,9 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-16 Network demo environment, Dockerfile and compose topology
 - [x] P2-17 scripts/demo.sh and its exit-contract tests
 - [x] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
-- [ ] P3-01 QuantumDay records in the ledger {stream: quantum-day}
+- [~] P3-01 QuantumDay records in the ledger {stream: quantum-day}
 - [ ] P3-02 Rule 11, the Chain-delegation ban and ledger scenarios S8 and S9 {stream: quantum-day}
-- [ ] P3-03 The Proposal template {stream: treasury}
+- [x] P3-03 The Proposal template {stream: treasury}
 - [ ] P3-04 The Treasury template {stream: treasury}
 - [ ] P3-05 Register Treasury and Proposal; ledger scenario S10
 - [ ] P3-06 Participant Static lanes and the automatic switch
@@ -285,3 +285,8 @@ scripts/demo.sh: set -euo pipefail first; project hw-<12 hex of sha256(checkout 
 ### P2-18 — 897418b
 
 ./scripts/demo.sh all passed S1 to S7 over compose on the first run (7 scenarios run, 7 passed; ~67 s for the whole script including a fresh environment per scenario); kukulu_verify with the files ran it again, green. No deploy/script/library defect found, so none of the listed files changed except docs/tuning/demo-budget.md. Measurement, wall seconds per scenario (before; slh-dsa-sha2-128s root): S1 0.795, S2 1.047, S3 4.168, S4 1.660, S5 0.807, S6 1.760, S7 4.485 (slowest = 7.5% of demo.max_scenario_secs 60). After: unchanged, no HW_ALGS_ROOT override added, budget default kept. Over the network S7 prints first-mismatch-to-supersession = ~250 ms (record-time microseconds). Push: pushed build/2026-11-27 to origin. Human checks for Phase 2: (1) docker compose -f deploy/compose.yaml up, then via `docker compose -f deploy/compose.yaml run --rm demo hw ...` issue an Iou A to B, transfer to C, and watch `hw status --participant http://participant-a:7100` (and b, c) report the same state_digest; (2) read out/transcripts/S1..S7.txt after ./scripts/demo.sh all. Manual check: NOT VERIFIED (human)
+
+### P3-03 — 68ac5d2
+
+proposal.rs: pub enum Action{IssueIou}, ProposalArgs, MemberArg (all Encode/Decode, to_bytes()), pub static PROPOSAL (Template "Proposal"). Not in Registry::builtin (P3-05); tests register it themselves. Tests: tests/proposal.rs (12).
+Interpretation: non-member named in any choice -> E_CHOICE_FAILED (controller authority is checked first by the interpreter, so a non-member without authority gets E_AUTHORIZATION). Proposal amount = action amount.
