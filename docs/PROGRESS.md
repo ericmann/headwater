@@ -25,9 +25,9 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-01 hw-ledger crate, State, hashes and state digest
 - [x] P1-02 Client-side record builders
 - [x] P1-03 Party registration and the apply dispatcher {stream: identity}
-- [ ] P1-04 Delegations, supersession and revocation {stream: identity}
+- [~] P1-04 Delegations, supersession and revocation {stream: identity}
 - [x] P1-05 Batch Merkle tree {stream: merkle}
-- [ ] P1-06 Evidence bundles {stream: merkle}
+- [x] P1-06 Evidence bundles {stream: merkle}
 - [ ] P1-07 Submission pipeline: structural checks and the link step
 - [ ] P1-08 Submission pipeline: window checks and the stub interpreter
 - [ ] P1-09 Batches: build, attest, verify and replay
@@ -177,3 +177,7 @@ apply dispatches on 5 variants (QuantumDay -> Malformed until P3-01). apply_regi
 ### P1-05 — e9deeaf
 
 merkle.rs: merkle_root, merkle_path, root_from_path (iterative, odd node promoted, count-aware, wrong-length path -> None, index>=count -> None). Tests: tests/merkle.rs (4 unit + 3 proptests). Interpretation: added proptest = "1" as hw-ledger dev-dependency (Cargo.toml and Cargo.lock, outside listed files, needed for proptests).
+
+### P1-06 — 1a038d7
+
+evidence.rs: try_evidence, evidence (panics out of range), verify_evidence with order attestation, index, time range, path; EvidenceError (Display distinct per variant, std Error). Tests: tests/evidence.rs (8). No interpretation choices.
