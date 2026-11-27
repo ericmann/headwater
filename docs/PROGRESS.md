@@ -44,7 +44,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P2-07 Participant core: keystore, sequencer link, replay
 - [x] P2-08 Participant lanes, pipelining and command submission
 - [x] P2-09 Holder rule, re-anchoring and the drop hook
-- [ ] P2-10 Participant HTTP API and binary
+- [x] P2-10 Participant HTTP API and binary
 - [ ] P2-11 Tuning: lane count, lane lifetime and sequencing window
 - [ ] P2-12 The hw CLI: client, operator commands, evidence
 - [ ] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
@@ -249,3 +249,7 @@ lanes.rs: LaneRequest{count,scope,alg,not_before,not_after,supersedes,kind (Opti
 ### P2-09 — 2f52032
 
 debug.rs: DebugHooks{drop: Option<(LaneSelector{Any,Lane(id)}, u64)>}, parse(Option<&str>), matches, fire (one-shot). Participant: set_debug_hooks, held() (canonical Envelope bytes, plain), resubmitted_as(id), latest_record_time(), delegation_record_time(id), reanchor_events()->Vec<ReanchorEvent{party,old_lane,new_lane,first_failure_record_time,delegation_record_time}>, pump_resubmissions(). sync -> process_outcomes: (1) sequenced pendings; E_COMMITMENT_MISMATCH stops the lane; (2) in-flight with max_seq < latest batch last_time = abandoned -> stops lane (failure time = latest record time); (3) unpinned open lanes with uses>=delegation.max_uses or latest+submit.max_sequencing_ms>=not_after are stopped; (4) stopped unpinned lanes get one superseding delegation (create_lanes w/ same alg+scope, supersedes=old, +1 reanchor count); (5) failed resignable commands (no co-auths, no explicit lane) re-signed on other lanes, retried every sync if Busy. Held (dropped) submissions on a failing lane are treated as failed immediately. Pending/Resign/ReanchorLog structs in lanes.rs. SubmissionStatus unchanged (resubmitted_as is a separate accessor). Test gotcha: an 8-bit LCG entropy repeats 16-byte submission ids after 16 draws; tests now use splitmix64. Tests: tests/holder_rule.rs (12).
+
+### P2-10 — f12fd89
+
+api.rs: ApiState{node: Arc<Mutex<Participant>>, debug_held}, router(ApiState) with every SPEC 6.4 route per plan JSON shapes; lane status "pending" until sequenced; blocking participant calls via spawn_blocking; errors: 400 {error}, 429 {error:"busy"}, 404 unknown party/lane. http_link.rs: HttpLink::new(base, timeout) (ureq 3.5.2 default-features=false, no TLS), url_from_env (HW_SEQUENCER_URL default http://sequencer:7000), sealed -> application/x-hw-sealed. main.rs: retry Participant::new until sequencer answers, poller thread long-polls on its own link (wait = submit.max_sequencing_ms) then Participant::apply_batches + pump_resubmissions, API on HW_LISTEN default 0.0.0.0:7100 (const in main.rs), HW_DEBUG_DROP parsed and debug_held = var set. Also edited node.rs (apply_batches, sync delegates to it) and lanes.rs (LaneInfo.alg). Verified live: sequencer + participant binaries, POST /v1/parties, health; both exit promptly on SIGTERM. serde_json 1.0.154 added. Tests: tests/api.rs (11).
