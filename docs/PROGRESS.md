@@ -81,7 +81,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] R1-01 Derive adversary and CLI HTTP timeouts, poll waits and retry counts from Config; add a literal-duration constraint
 - [x] R1-02 canon: tests that isolate the per-prefix max_len check and the list-count overrun guard
 - [x] R2-01 hw-cli: test that HttpAdversary retries a 404 within its Config-derived observe window
-- [ ] R2-02 hw-cli: test that the hw CLI's HTTP timeout follows demo.max_scenario_secs
+- [x] R2-02 hw-cli: test that the hw CLI's HTTP timeout follows demo.max_scenario_secs
 
 ## Log
 
@@ -414,3 +414,7 @@ Verify all green.
 ### R2-01 — d69891b
 
 Added http_adversary_retries_404_within_its_config_window in crates/hw-cli/tests/http_env.rs (stub axum router, two Config cases). No source defect found. kukulu_mutate was not available; applied the three mutations by hand with sed, each made the test fail; source restored.
+
+### R2-02 — e8c3a5f
+
+Added sequencer_status_timeout_follows_max_scenario_secs in crates/hw-cli/tests/cli.rs (slow /v1/health stub, hw subprocess with HW_DEMO_MAX_SCENARIO_SECS on the child). No source defect. kukulu_mutate unavailable; the from_millis mutant applied by hand fails the test; source restored.
