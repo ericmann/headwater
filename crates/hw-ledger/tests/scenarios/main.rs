@@ -5,6 +5,7 @@
 
 mod harness;
 mod s1;
+mod s10;
 mod s2;
 mod s3;
 mod s4;

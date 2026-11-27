@@ -181,7 +181,7 @@ fn rule_6_1_12_empty_scope_allows_every_template() {
     assert_eq!(submit(&mut e, 150, 500, "Iou"), Outcome::Accepted);
     // An unknown template is not a scope question: interpretation reports it.
     assert_eq!(
-        submit(&mut e, 150, 500, "Treasury"),
+        submit(&mut e, 150, 500, "Nonesuch"),
         Outcome::Rejected(Reject::UnknownTemplate)
     );
 }
