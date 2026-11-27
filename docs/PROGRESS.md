@@ -65,7 +65,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-10 Demo scenario S10
 - [x] P3-11 Tuning: quantum-day notice period
 - [x] P3-12 Phase 3 end: push and manual checks
-- [ ] P4-01 hw-adversary core: observe, wait, recover, forge
+- [x] P4-01 hw-adversary core: observe, wait, recover, forge
 - [ ] P4-02 hw-adversary service: tap, front-runner, control API, compose
 - [ ] P4-03 Demo scenario S11
 - [ ] P4-04 Demo scenario S12
@@ -339,3 +339,7 @@ Measurement (compose, demo.sh S8 S9, 3 runs each, all PASS): notice 3000 ms S8 6
 Full kukulu_verify green (constraints, fmt, clippy, tests, demo.sh all = 10 scenarios).
 Push: pushed build/2026-11-27 to origin (161e579).
 Manual check: NOT VERIFIED (human). Run ./scripts/demo.sh S8 and read out/transcripts/S8.txt: the Iou B held before the cutover is exercised on a Static lane under the same contract id, and state_digest_D1 equals state_digest_D2 across the effective time. Also run ./scripts/demo.sh S10 and read the T lane uses (1 after create, still 1 after execute).
+
+### P4-01 — dad959e
+
+New crate hw-adversary (workspace member; deps hw-types, hw-crypto, hw-ledger, serde_json; dev hw-contracts). observe.rs: Observed{observe_batch, observe_body(body, sealed, Source, at), first_seen, contains, count_unpublished}, Source{Batch{height},Tap,Queue}, Sighting. escrow.rs: Recovered{pk,sk,lane,index}, EscrowReader{File,Memory}.recover(pk, &Observed, tau_ms, &mut sleep) (None and no sleep if unobserved), resolve_tau(config, override). forge.rs: Victim{domain,party,lane,alg}, reuse_key, backdated, forged_delegation, forged_evidence, authorization_digest. main.rs placeholder (exit 2). Interpretation: explicit sealed flag on observe_body; forged delegation seed = recovered secret. Tests: tests/core.rs (8) incl. ledger apply for CommitmentMismatch/BadRootSignature and evidence EntryNotInBatch. Cargo.lock updated.
