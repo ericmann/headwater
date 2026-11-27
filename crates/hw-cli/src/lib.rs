@@ -5,5 +5,6 @@
 
 pub mod client;
 pub mod commands;
+pub mod demo;
 
 pub use client::{ApiError, HttpParticipant, LocalParticipant, ParticipantApi};

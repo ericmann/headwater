@@ -50,6 +50,18 @@ pub enum Cmd {
         #[command(subcommand)]
         cmd: EvidenceCmd,
     },
+    /// Run demo scenarios
+    Demo {
+        /// Scenario ids, or `all`.
+        ids: Vec<String>,
+        #[arg(long, default_value = "out/transcripts")]
+        transcripts: PathBuf,
+        #[arg(long)]
+        in_process: bool,
+        /// Print the registered scenario ids and exit.
+        #[arg(long)]
+        list: bool,
+    },
     /// Height and state digest of a participant
     Status {
         #[arg(long)]
@@ -503,6 +515,12 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             ),
             EvidenceCmd::Verify { file, ordering_pk } => evidence_verify(file, ordering_pk, out),
         },
+        Cmd::Demo {
+            ids,
+            transcripts,
+            in_process,
+            list,
+        } => crate::demo::cli(ids, transcripts, *in_process, *list, out),
         Cmd::Status { participant } => status(&mut HttpParticipant::new(participant), out),
     }
 }

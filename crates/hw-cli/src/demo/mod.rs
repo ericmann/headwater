@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `hw demo`: the scenario table, the in-process runner and the exit contract.
+
+pub mod env;
+pub mod inproc;
+pub mod s01;
+pub mod s02;
+pub mod transcript;
+
+use crate::commands::CliError;
+use env::DemoEnv;
+use hw_types::config::Config;
+use inproc::InProcEnv;
+use std::io::Write;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::time::Instant;
+use transcript::{Transcript, summary_line};
+
+/// One scenario: identity, the text of its settings file, and the code.
+#[derive(Clone)]
+pub struct Scenario {
+    pub id: &'static str,
+    pub title: &'static str,
+    /// Appended to the default settings; `KEY=VALUE` lines.
+    pub settings: &'static str,
+    pub run: fn(&mut dyn DemoEnv, &mut Transcript),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    InProcess,
+    Network,
+}
+
+/// The settings every scenario starts from.
+pub const DEFAULT_SETTINGS: &str = include_str!("../../../../deploy/scenarios/default.env");
+
+pub fn registered() -> Vec<Scenario> {
+    vec![s01::scenario(), s02::scenario()]
+}
+
+/// `KEY=VALUE` lines; blank lines and `#` comments are skipped.
+pub fn parse_settings(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Summary {
+    pub run: usize,
+    pub passed: usize,
+    /// `(scenario id, passed)` in run order.
+    pub results: Vec<(String, bool)>,
+}
+
+impl Summary {
+    /// At least one scenario ran and every one passed.
+    pub fn all_passed(&self) -> bool {
+        self.run > 0 && self.run == self.passed
+    }
+
+    pub fn last_line(&self) -> String {
+        summary_line(self.run, self.passed)
+    }
+}
+
+/// Run `list` in process, one fresh environment each, writing a transcript per
+/// scenario when `dir` is given.
+pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, String> {
+    let mut summary = Summary::default();
+    for sc in list {
+        let mut settings = parse_settings(DEFAULT_SETTINGS);
+        settings.extend(parse_settings(sc.settings));
+        let mut env = InProcEnv::new(&settings)?;
+        let budget_secs = env.config().demo.max_scenario_secs;
+        let mut t = Transcript::with_title(sc.id, sc.title);
+        let started = Instant::now();
+        let run = sc.run;
+        let ran = catch_unwind(AssertUnwindSafe(|| run(&mut env, &mut t)));
+        if ran.is_err() {
+            t.abort("the scenario panicked");
+        }
+        if t.expectation_count() == 0 {
+            t.expect(false, "the scenario recorded no expectation");
+        }
+        let elapsed = started.elapsed().as_secs_f64();
+        t.measured("elapsed_secs", format!("{elapsed:.3}"));
+        t.expect(
+            elapsed <= budget_secs as f64,
+            "the scenario finished within its time budget",
+        );
+        let passed = t.finish();
+        if let Some(dir) = dir {
+            t.write_to(dir)
+                .map_err(|e| format!("write transcript {}: {e}", sc.id))?;
+        }
+        summary.run += 1;
+        summary.passed += usize::from(passed);
+        summary.results.push((sc.id.to_string(), passed));
+    }
+    Ok(summary)
+}
+
+/// Resolve ids (`all` or names) against the registered table and run them. An
+/// unknown id is an error before anything runs.
+pub fn run_selected(ids: &[String], mode: Mode, dir: Option<&Path>) -> Result<Summary, String> {
+    if mode == Mode::Network {
+        return Err(
+            "the network mode arrives with the compose environment; use --in-process".into(),
+        );
+    }
+    let table = registered();
+    let mut chosen = Vec::new();
+    for id in ids {
+        if id == "all" {
+            chosen.extend(table.iter().cloned());
+        } else if let Some(sc) = table.iter().find(|s| s.id.eq_ignore_ascii_case(id)) {
+            chosen.push(sc.clone());
+        } else {
+            return Err(format!("unknown scenario id {id}"));
+        }
+    }
+    run_scenarios(&chosen, dir)
+}
+
+/// The id and title of every registered scenario.
+pub fn list() -> Vec<(&'static str, &'static str)> {
+    registered().iter().map(|s| (s.id, s.title)).collect()
+}
+
+/// `hw demo`: exits 0 only if at least one scenario ran and every one passed.
+pub fn cli(
+    ids: &[String],
+    transcripts: &Path,
+    in_process: bool,
+    show_list: bool,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let io = |e: std::io::Error| CliError::Io(e.to_string());
+    if show_list {
+        for (id, title) in list() {
+            writeln!(out, "{id}\t{title}").map_err(io)?;
+        }
+        return Ok(());
+    }
+    let mode = if in_process {
+        Mode::InProcess
+    } else {
+        Mode::Network
+    };
+    let ids: Vec<String> = if ids.is_empty() {
+        return Err(CliError::Usage("name a scenario id or all".into()));
+    } else {
+        ids.to_vec()
+    };
+    match run_selected(&ids, mode, Some(transcripts)) {
+        Ok(summary) => {
+            writeln!(out, "{}", summary.last_line()).map_err(io)?;
+            if summary.all_passed() {
+                Ok(())
+            } else {
+                Err(CliError::Usage("a scenario did not pass".into()))
+            }
+        }
+        Err(e) => {
+            writeln!(out, "{}", Summary::default().last_line()).map_err(io)?;
+            Err(CliError::Usage(e))
+        }
+    }
+}
+
+/// The configuration scenarios run under with default settings.
+pub fn default_config() -> Result<Config, String> {
+    let mut c = Config::default();
+    c.apply_overrides(parse_settings(DEFAULT_SETTINGS).into_iter())
+        .map_err(|e| e.to_string())?;
+    Ok(c)
+}
