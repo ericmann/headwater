@@ -37,7 +37,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-13 Phase 1 end: push and manual checks
 - [x] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
 - [x] P2-02 The Iou template
-- [ ] P2-03 Replace the stub interpreter in the ledger
+- [x] P2-03 Replace the stub interpreter in the ledger
 - [ ] P2-04 Sequencer core: clock, queue, record time, batching
 - [ ] P2-05 Sequencer persistence and shared boot code
 - [ ] P2-06 Sequencer HTTP service
@@ -221,3 +221,7 @@ hw-contracts crate added (workspace member). API: Template/Choice traits, Regist
 ### P2-02 — 926e026
 
 iou.rs: IouArgs, TransferArgs (Encode/Decode, to_bytes()), pub static IOU, pub fn decode_args<T: Decode>(bytes)->Result<T,Reject BadArgs> (reusable by P3-05). Registry::builtin() registers Iou. Redeem rejects non-empty choice args with E_BAD_ARGS. Tests: tests/iou.rs (9), uses a test-only HashFn.
+
+### P2-03 — 28c6d73
+
+hw-ledger now depends on hw-contracts. interpret.rs wraps hw_contracts::interpret(Registry::builtin(), &Sha3Hasher) and applies Effects. submission.rs rule 12 = scope_check via command_scope; ANY command_scope error (unknown template, inactive contract, undecodable args) skips rule 12 and interpretation reports it. Phase 1 tests adjusted: submission_window.rs rule_6_1_12_template_out_of_scope / empty_scope_allows_every_template / window_failure_keeps_link_consumed (scope ["Other"] + Iou command; Treasury is now E_UNKNOWN_TEMPLATE). Tests: tests/interpretation.rs (6), scenarios/s6.rs (S6 PASS, transcript read, 17 secret patterns scanned). hashes::contract_id matches interpreter id. P3 note: Registry::builtin() is rebuilt per call.
