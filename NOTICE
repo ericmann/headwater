@@ -1,0 +1,12 @@
+Headwater
+Copyright 2026 Eric Mann
+
+This product includes the Headwater protocol design and reference
+implementation, originally designed and written by Eric Mann
+(https://eamann.com).
+
+The design is described in the white paper "Post-Quantum Financial Ledgers
+at Contemporary Speed" by Eric Mann.
+
+Licensed under the Apache License, Version 2.0. Redistributions must retain
+this NOTICE file, as section 4(d) of the license requires.

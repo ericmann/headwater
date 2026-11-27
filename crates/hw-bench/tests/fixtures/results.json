@@ -1,0 +1,58 @@
+{
+  "machine": {
+    "cpu_model": "Fixture CPU 9000",
+    "cores": 8,
+    "memory_bytes": 17179869184,
+    "kernel": "6.1.0-fixture",
+    "container_cpu_limit": "400000/100000 microseconds",
+    "container_memory_limit": "8589934592 bytes",
+    "commit": "abc1234"
+  },
+  "config": {
+    "batch.interval_ms": "50",
+    "bench.parties": "3",
+    "bench.target_tps": "10000"
+  },
+  "quick": false,
+  "sizes": [
+    {"mode": "headwater-p256", "authorization_bytes": 209, "core_bytes": 129, "envelope_bytes": 351, "not_wired_into_ledger": false},
+    {"mode": "headwater-ed25519", "authorization_bytes": 208, "core_bytes": 128, "envelope_bytes": 350, "not_wired_into_ledger": false},
+    {"mode": "direct-ecdsa", "authorization_bytes": 176, "core_bytes": 96, "envelope_bytes": 318, "not_wired_into_ledger": false},
+    {"mode": "direct-mldsa44", "authorization_bytes": 2532, "core_bytes": 2452, "envelope_bytes": 2674, "not_wired_into_ledger": false},
+    {"mode": "direct-falcon512", "authorization_bytes": 778, "core_bytes": 698, "envelope_bytes": 920, "not_wired_into_ledger": true}
+  ],
+  "primitives": [
+    {"scheme": "slh-dsa-sha2-128s", "operation": "sign", "count": 1000, "median_ns": 190214581, "p99_ns": 201000000},
+    {"scheme": "slh-dsa-sha2-128s", "operation": "verify", "count": 10000, "median_ns": 155654, "p99_ns": 190000},
+    {"scheme": "ml-dsa-65", "operation": "sign", "count": 10000, "median_ns": 1182362, "p99_ns": 2400000},
+    {"scheme": "ml-dsa-65", "operation": "verify", "count": 10000, "median_ns": 254527, "p99_ns": 300100}
+  ],
+  "inprocess": [
+    {"mode": "headwater-p256", "transactions": 20000, "accepted": 20000, "apply_per_second": 5400.5},
+    {"mode": "headwater-ed25519", "transactions": 20000, "accepted": 20000, "apply_per_second": 9100.25}
+  ],
+  "e2e": [
+    {"mode": "headwater-p256", "parties": 3, "duration_secs": 30, "accepted": 41000, "tps": 1366.5, "p50_ms": 61.5, "p99_ms": 148.75}
+  ],
+  "lane_sweep": [
+    {"mode": "headwater-p256", "lanes": 1, "tps_per_party": 210.5, "reanchors": 0},
+    {"mode": "headwater-p256", "lanes": 4, "tps_per_party": 640.25, "reanchors": 2}
+  ],
+  "derivation": [
+    {"alg": "p256", "count": 10000, "keys_per_second": 15234.5},
+    {"alg": "ed25519", "count": 10000, "keys_per_second": 48011.75}
+  ],
+  "delegations": [
+    {"root_alg": "slh-dsa-sha2-128s", "delegation_bytes": 7992, "verify_count": 10000, "verify_median_ns": 155654, "verify_p99_ns": 190000},
+    {"root_alg": "ml-dsa-65", "delegation_bytes": 3445, "verify_count": 10000, "verify_median_ns": 254527, "verify_p99_ns": 300100}
+  ],
+  "storage": [
+    {"mode": "headwater-p256", "envelope_bytes": 351, "target_tps": 10000, "bytes_per_day": 303264000000, "kind": "arithmetic"},
+    {"mode": "direct-mldsa44", "envelope_bytes": 2674, "target_tps": 10000, "bytes_per_day": 2310336000000, "kind": "arithmetic"}
+  ],
+  "merkle": [
+    {"log2_n": 10, "n": 1024, "extra_bytes": 320, "kind": "arithmetic"},
+    {"log2_n": 16, "n": 65536, "extra_bytes": 512, "kind": "arithmetic"},
+    {"log2_n": 20, "n": 1048576, "extra_bytes": 640, "kind": "arithmetic"}
+  ]
+}

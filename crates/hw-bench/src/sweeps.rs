@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Benchmark sweep definitions: how many operations each measurement runs. These are
+//! the only measurement counts written as literals in this crate; the tunables of
+//! SPEC 5 (`bench.duration_secs`, `bench.parties`, ...) come from `Config`.
+
+/// Operation counts for one run of the static measurements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counts {
+    /// Sign and verify operations timed per scheme.
+    pub ops: usize,
+    /// Signing operations timed for SLH-DSA, which is slow.
+    pub slh_sign_ops: usize,
+    /// Single-use key derivations timed per lane algorithm.
+    pub derivations: usize,
+    /// `Iou` creates pre-signed per mode for the in-process throughput measurement.
+    pub transactions: usize,
+}
+
+/// A full run: SPEC 6.7 asks for at least 10,000 operations per scheme and 1,000 for
+/// SLH-DSA signing.
+pub const FULL: Counts = Counts {
+    ops: 10_000,
+    slh_sign_ops: 1_000,
+    derivations: 10_000,
+    transactions: 20_000,
+};
+
+/// A quick run, to check that the machinery works.
+pub const QUICK: Counts = Counts {
+    ops: 20,
+    slh_sign_ops: 3,
+    derivations: 50,
+    transactions: 200,
+};
+
+pub fn counts(quick: bool) -> Counts {
+    if quick { QUICK } else { FULL }
+}
+
+/// Measurement 9: the sizes of Merkle delegation variants, as powers of two.
+pub const MERKLE_LOG2_N: [u64; 3] = [10, 16, 20];
+
+/// How long one poll of the batch feed waits for a new batch, in milliseconds.
+pub const FEED_WAIT_MS: u64 = 500;
+/// Pause when a feed poll returns nothing, in milliseconds.
+pub const FOLLOW_PAUSE_MS: u64 = 2;
+/// Pause when a participant reports every lane busy, in milliseconds.
+pub const BUSY_PAUSE_MS: u64 = 1;
+/// How long the generator waits for a party's lanes to open, in seconds.
+pub const READY_TIMEOUT_SECS: u64 = 120;
+/// Pause between looks at a party's lanes while waiting for them, in milliseconds.
+pub const READY_POLL_MS: u64 = 50;
+/// The `Iou` amount of every generated create.
+pub const LOAD_AMOUNT: u64 = 1;

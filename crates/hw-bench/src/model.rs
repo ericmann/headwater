@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The results file: `out/bench/results.json` (SPEC 6.7). One optional section per
+//! measurement, so a run may fill only the measurements it made; the report marks a
+//! missing section as not measured.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// The modes of SPEC 6.7.
+pub const MODE_HEADWATER_P256: &str = "headwater-p256";
+pub const MODE_HEADWATER_ED25519: &str = "headwater-ed25519";
+pub const MODE_DIRECT_ECDSA: &str = "direct-ecdsa";
+pub const MODE_DIRECT_MLDSA44: &str = "direct-mldsa44";
+pub const MODE_DIRECT_FALCON512: &str = "direct-falcon512";
+
+/// All five modes, in report order.
+pub const MODES: [&str; 5] = [
+    MODE_HEADWATER_P256,
+    MODE_HEADWATER_ED25519,
+    MODE_DIRECT_ECDSA,
+    MODE_DIRECT_MLDSA44,
+    MODE_DIRECT_FALCON512,
+];
+
+/// How a row's numbers were obtained: `measured` unless a section says otherwise.
+pub const KIND_ARITHMETIC: &str = "arithmetic";
+
+/// The machine description printed with every measurement.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Machine {
+    pub cpu_model: String,
+    pub cores: u64,
+    pub memory_bytes: u64,
+    pub kernel: String,
+    pub container_cpu_limit: String,
+    pub container_memory_limit: String,
+    /// From `HW_GIT_COMMIT`, or `unknown`.
+    pub commit: String,
+}
+
+/// Measurement 1: bytes per transaction, per mode.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SizeRow {
+    pub mode: String,
+    /// The canonical `Authorization`.
+    pub authorization_bytes: u64,
+    /// The revealed key, signature and next commitment inside it.
+    pub core_bytes: u64,
+    /// The whole canonical `Envelope` of one `Iou` transfer.
+    pub envelope_bytes: u64,
+    /// Measured for size and cost only; the ledger has no such lane.
+    pub not_wired_into_ledger: bool,
+}
+
+/// Measurement 2: one operation of one scheme, single thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrimitiveRow {
+    pub scheme: String,
+    /// `sign` or `verify`.
+    pub operation: String,
+    pub count: u64,
+    pub median_ns: u64,
+    pub p99_ns: u64,
+}
+
+/// Measurement 3: in-process throughput through `build_batch`, per mode.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThroughputRow {
+    pub mode: String,
+    pub transactions: u64,
+    pub accepted: u64,
+    pub apply_per_second: f64,
+}
+
+/// Measurement 4: end-to-end through compose, per mode.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct E2eRow {
+    pub mode: String,
+    pub parties: u64,
+    pub duration_secs: u64,
+    pub accepted: u64,
+    pub tps: f64,
+    pub p50_ms: f64,
+    pub p99_ms: f64,
+}
+
+/// Measurement 5: throughput per party against the lane count, with the re-anchors
+/// observed during it (measurement 7, last clause).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LaneSweepRow {
+    pub mode: String,
+    pub lanes: u64,
+    pub tps_per_party: f64,
+    pub reanchors: u64,
+}
+
+/// Measurement 6: single-use key derivations per second, per lane algorithm.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DerivationRow {
+    pub alg: String,
+    pub count: u64,
+    pub keys_per_second: f64,
+}
+
+/// Measurement 7 (static part): one delegation, per root algorithm.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegationRow {
+    pub root_alg: String,
+    /// The canonical `Delegation`.
+    pub delegation_bytes: u64,
+    pub verify_count: u64,
+    pub verify_median_ns: u64,
+    pub verify_p99_ns: u64,
+}
+
+/// Measurement 8: bytes per day at `bench.target_tps`, per mode. Arithmetic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageRow {
+    pub mode: String,
+    pub envelope_bytes: u64,
+    pub target_tps: u64,
+    pub bytes_per_day: u64,
+    /// Always `arithmetic`.
+    pub kind: String,
+}
+
+/// Measurement 9: the extra bytes of a Merkle delegation variant, `32 * log2(N)`.
+/// Arithmetic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MerkleRow {
+    pub log2_n: u64,
+    pub n: u64,
+    pub extra_bytes: u64,
+    /// Always `arithmetic`.
+    pub kind: String,
+}
+
+/// The whole results file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Results {
+    pub machine: Machine,
+    /// Every `Config` key and its value for the run, as text.
+    pub config: BTreeMap<String, String>,
+    /// The run used the quick counts.
+    #[serde(default)]
+    pub quick: bool,
+    #[serde(default)]
+    pub sizes: Option<Vec<SizeRow>>,
+    #[serde(default)]
+    pub primitives: Option<Vec<PrimitiveRow>>,
+    #[serde(default)]
+    pub inprocess: Option<Vec<ThroughputRow>>,
+    #[serde(default)]
+    pub e2e: Option<Vec<E2eRow>>,
+    #[serde(default)]
+    pub lane_sweep: Option<Vec<LaneSweepRow>>,
+    #[serde(default)]
+    pub derivation: Option<Vec<DerivationRow>>,
+    #[serde(default)]
+    pub delegations: Option<Vec<DelegationRow>>,
+    #[serde(default)]
+    pub storage: Option<Vec<StorageRow>>,
+    #[serde(default)]
+    pub merkle: Option<Vec<MerkleRow>>,
+}
+
+impl Results {
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    pub fn from_json(text: &str) -> Result<Results, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+}

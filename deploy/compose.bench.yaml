@@ -1,0 +1,68 @@
+# Override for benchmarking: `docker compose -f compose.yaml -f compose.bench.yaml`.
+# Adds the one-shot `bench` service and lets the `direct-ecdsa` mode's long-lived
+# classical lane exist in the ledger. As in compose.yaml, no tunable value is written
+# here: every Config key is forwarded from the caller's environment, empty meaning
+# "use the default". (YAML anchors do not cross files, so the list is repeated.)
+
+services:
+  sequencer:
+    environment:
+      HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
+
+  participant-a:
+    environment:
+      HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
+
+  participant-b:
+    environment:
+      HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
+
+  participant-c:
+    environment:
+      HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
+
+  # Run with: docker compose -f compose.yaml -f compose.bench.yaml run --rm bench hw-bench <step>
+  bench:
+    image: ${HW_IMAGE:-headwater:local}
+    pull_policy: never
+    profiles: [bench]
+    command: ["hw-bench", "--help"]
+    networks: [headwater]
+    environment:
+      HW_GIT_COMMIT: ${HW_GIT_COMMIT:-}
+      HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
+      HW_PARTICIPANT_A_URL: http://participant-a:7100
+      HW_PARTICIPANT_B_URL: http://participant-b:7100
+      HW_PARTICIPANT_C_URL: http://participant-c:7100
+      HW_SEQUENCER_URL: http://sequencer:7000
+      HW_ALGS_ROOT: ${HW_ALGS_ROOT:-}
+      HW_ALGS_LANE: ${HW_ALGS_LANE:-}
+      HW_ALGS_STATIC_LANE: ${HW_ALGS_STATIC_LANE:-}
+      HW_BATCH_INTERVAL_MS: ${HW_BATCH_INTERVAL_MS:-}
+      HW_BATCH_MAX_ENTRIES: ${HW_BATCH_MAX_ENTRIES:-}
+      HW_LANE_PIPELINE_DEPTH: ${HW_LANE_PIPELINE_DEPTH:-}
+      HW_LANE_MAX_USES: ${HW_LANE_MAX_USES:-}
+      HW_LANE_TTL_SECS: ${HW_LANE_TTL_SECS:-}
+      HW_LANE_LANES_PER_PARTY: ${HW_LANE_LANES_PER_PARTY:-}
+      HW_SUBMIT_MAX_SEQUENCING_MS: ${HW_SUBMIT_MAX_SEQUENCING_MS:-}
+      HW_SUBMIT_SEALED: ${HW_SUBMIT_SEALED:-}
+      HW_GOVERNANCE_MEMBERS: ${HW_GOVERNANCE_MEMBERS:-}
+      HW_GOVERNANCE_THRESHOLD: ${HW_GOVERNANCE_THRESHOLD:-}
+      HW_QUANTUM_DAY_MIN_NOTICE_MS: ${HW_QUANTUM_DAY_MIN_NOTICE_MS:-}
+      HW_LIMITS_MAX_RECORD_BYTES: ${HW_LIMITS_MAX_RECORD_BYTES:-}
+      HW_LIMITS_MAX_AUTHORIZATIONS: ${HW_LIMITS_MAX_AUTHORIZATIONS:-}
+      HW_DEMO_MAX_SCENARIO_SECS: ${HW_DEMO_MAX_SCENARIO_SECS:-}
+      HW_ADVERSARY_TAU_MS: ${HW_ADVERSARY_TAU_MS:-}
+      HW_ADVERSARY_ESCROW: ${HW_ADVERSARY_ESCROW:-}
+      HW_BENCH_DURATION_SECS: ${HW_BENCH_DURATION_SECS:-}
+      HW_BENCH_WARMUP_SECS: ${HW_BENCH_WARMUP_SECS:-}
+      HW_BENCH_PARTIES: ${HW_BENCH_PARTIES:-}
+      HW_BENCH_LANE_SWEEP: ${HW_BENCH_LANE_SWEEP:-}
+      HW_BENCH_TARGET_TPS: ${HW_BENCH_TARGET_TPS:-}
+    depends_on:
+      participant-a:
+        condition: service_healthy
+      participant-b:
+        condition: service_healthy
+      participant-c:
+        condition: service_healthy

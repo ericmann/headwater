@@ -1,0 +1,192 @@
+{
+  "round": 2,
+  "implemented": true,
+  "reviewed": true,
+  "verdict": "APPROVED",
+  "summarized": true,
+  "halted": null,
+  "preexistingUntracked": [],
+  "policies": {
+    "signing": "auto",
+    "push": true,
+    "pr": "draft",
+    "feedback": true,
+    "archive": true,
+    "finalize": "ready",
+    "mergeMethod": "merge",
+    "syncBase": true,
+    "metrics": true
+  },
+  "signing": "on",
+  "rounds": [
+    {
+      "round": 1,
+      "fixTasks": 2,
+      "unblocked": 0,
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false,
+      "sources": {
+        "review": 1,
+        "mutation": 1,
+        "blocked": 0
+      },
+      "at": "2026-11-27T08:22:45.661Z"
+    },
+    {
+      "round": 2,
+      "fixTasks": 2,
+      "unblocked": 0,
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": true,
+      "sources": {
+        "review": 0,
+        "mutation": 2,
+        "blocked": 0
+      },
+      "at": "2026-11-27T08:44:21.606Z"
+    },
+    {
+      "round": 3,
+      "fixTasks": 0,
+      "unblocked": 0,
+      "verdict": "APPROVED",
+      "sources": {
+        "review": 0,
+        "mutation": 0,
+        "blocked": 0
+      },
+      "at": "2026-11-27T08:59:13.142Z"
+    }
+  ],
+  "timeline": [
+    {
+      "event": "start",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-11-27T02:41:52.255Z"
+    },
+    {
+      "event": "end",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-11-27T03:31:43.194Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-11-27T03:31:43.194Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-11-27T07:34:45.711Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 0,
+      "at": "2026-11-27T07:34:45.711Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 0,
+      "at": "2026-11-27T08:23:04.433Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 1,
+      "at": "2026-11-27T08:23:04.433Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 1,
+      "at": "2026-11-27T08:29:18.318Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 1,
+      "at": "2026-11-27T08:29:18.318Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 1,
+      "at": "2026-11-27T08:44:39.375Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 2,
+      "at": "2026-11-27T08:44:39.375Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 2,
+      "at": "2026-11-27T08:52:16.059Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 2,
+      "at": "2026-11-27T08:52:16.059Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 2,
+      "at": "2026-11-27T08:59:30.476Z"
+    },
+    {
+      "event": "start",
+      "stage": "summarize",
+      "round": 2,
+      "at": "2026-11-27T08:59:30.476Z"
+    }
+  ],
+  "harness": [
+    {
+      "name": "claude-code",
+      "version": "2.1.332"
+    }
+  ],
+  "cleanroom": {
+    "mode": "general"
+  },
+  "streams": {
+    "classical": {
+      "branch": "build/2026-11-27--classical",
+      "preexistingUntracked": []
+    },
+    "pq-sig": {
+      "branch": "build/2026-11-27--pq-sig",
+      "preexistingUntracked": []
+    },
+    "seal": {
+      "branch": "build/2026-11-27--seal",
+      "preexistingUntracked": []
+    },
+    "identity": {
+      "branch": "build/2026-11-27--identity",
+      "preexistingUntracked": []
+    },
+    "merkle": {
+      "branch": "build/2026-11-27--merkle",
+      "preexistingUntracked": []
+    },
+    "treasury": {
+      "branch": "build/2026-11-27--treasury",
+      "preexistingUntracked": []
+    },
+    "quantum-day": {
+      "branch": "build/2026-11-27--quantum-day",
+      "preexistingUntracked": []
+    }
+  }
+}

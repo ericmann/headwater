@@ -4,3 +4,4 @@ out/
 *.key
 escrow.jsonl
 .claude/settings.local.json
+.kukulu/worktrees/

@@ -19,30 +19,10 @@
   },
   "signing": null,
   "rounds": [],
-  "timeline": [
-    {
-      "event": "start",
-      "stage": "plan",
-      "round": 0,
-      "at": "2026-11-27T02:41:52.255Z"
-    },
-    {
-      "event": "end",
-      "stage": "plan",
-      "round": 0,
-      "at": "2026-11-27T03:31:43.194Z"
-    },
-    {
-      "event": "start",
-      "stage": "implement",
-      "round": 0,
-      "at": "2026-11-27T03:31:43.194Z"
-    }
-  ],
-  "harness": [
-    {
-      "name": "claude-code",
-      "version": "2.1.332"
-    }
-  ]
+  "archived": {
+    "slug": "headwater",
+    "dir": "docs/flights/headwater",
+    "at": "2026-11-27T09:01:18.202Z"
+  },
+  "breaking": false
 }

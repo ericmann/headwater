@@ -1,0 +1,13 @@
+[package]
+name = "hw-ledger"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hw-types = { path = "../hw-types" }
+hw-crypto = { path = "../hw-crypto" }
+hw-contracts = { path = "../hw-contracts" }
+
+[dev-dependencies]
+proptest = "1"

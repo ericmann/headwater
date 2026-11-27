@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The scheme traits. Everything above `hw-crypto` reaches a scheme through these.
+//! Signing is deterministic and key generation is seeded; `verify` and `open` return
+//! `false` or `None` on any malformed input and never panic.
+
+use hw_types::alg::AlgId;
+use hw_types::genesis::Sealed;
+
+/// A public and secret key as raw bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyPair {
+    pub pk: Vec<u8>,
+    pub sk: Vec<u8>,
+}
+
+/// A party root signature scheme.
+pub trait RootScheme: Sync {
+    fn alg(&self) -> AlgId;
+    fn seed_len(&self) -> usize;
+    fn keygen(&self, seed: &[u8]) -> Option<KeyPair>;
+    fn sign(&self, sk: &[u8], msg: &[u8]) -> Option<Vec<u8>>;
+    fn verify(&self, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool;
+    fn pk_len(&self) -> usize;
+    fn sig_len(&self) -> usize;
+}
+
+/// A single-use or static lane signature scheme.
+pub trait LaneScheme: Sync {
+    fn alg(&self) -> AlgId;
+    fn sign(&self, sk: &[u8], msg: &[u8]) -> Option<Vec<u8>>;
+    fn verify(&self, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool;
+    fn pk_len(&self) -> usize;
+    fn sig_len(&self) -> usize;
+    /// `None` when the bytes are not a valid non-zero scalar for the scheme.
+    fn keypair_from_bytes(&self, candidate: &[u8; 32]) -> Option<KeyPair>;
+}
+
+/// The ordering service's batch signer.
+pub trait Attestor {
+    fn public_key(&self) -> Vec<u8>;
+    fn attest(&self, msg: &[u8]) -> Vec<u8>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealKeyPair {
+    pub x25519_pk: [u8; 32],
+    pub x25519_sk: [u8; 32],
+    pub mlkem_pk: Vec<u8>,
+    pub mlkem_sk: Vec<u8>,
+}
+
+/// Hybrid sealed submissions (PROTO section 11).
+pub trait Seal: Sync {
+    fn keygen(&self, seed: &[u8; 96]) -> SealKeyPair;
+    fn seal(
+        &self,
+        x25519_pk: &[u8; 32],
+        mlkem_pk: &[u8],
+        plaintext: &[u8],
+        eph_sk: &[u8; 32],
+        kem_rnd: &[u8; 32],
+        nonce: &[u8; 12],
+    ) -> Option<Sealed>;
+    fn open(&self, keys: &SealKeyPair, sealed: &Sealed) -> Option<Vec<u8>>;
+}
