@@ -16,7 +16,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-03 Classical vectors from the RFC texts
 - [x] P1-04 scripts/check-vectors.sh
 - [x] P1-05 Structured transcript events, assertion ids and the JSON sink
-- [ ] P1-06 Transcript normaliser and typed measured values
+- [x] P1-06 Transcript normaliser and typed measured values
 - [ ] P1-07 Negative-control harness; S1 assertions and controls
 - [ ] P1-08 S2, S3 and S4 assertions and controls
 - [ ] P1-09 S5 and S6 assertions and controls
@@ -135,3 +135,7 @@ scripts/check-vectors.sh [--offline] [<root>]; extract.py --check/--list-urls ho
 ### P1-05 — 82e596b
 
 Transcript holds Vec<Event> (EventKind event/outcome/measured/note/check/assertion/verdict; typed fields incl Outcome); new assert_that/assert_outcome (`[S3] assert S3-E1 held: ...`), accessors events()/failed_assertions()/assertions_seen(), register_assertions(), to_json(), write_to writes .txt and .json. Scenario gained `assertions: &'static [&'static str]`; every sNN.rs has `pub const ASSERTIONS: &[&str] = &[]` (later scenario tasks fill them). Runner rule checks only when the list is non-empty. Transcript::lines() changed to return Vec<String>. 9 tests in tests/transcript.rs. S12 verdict line unchanged (demo.sh all passes).
+
+### P1-06 — e65a817
+
+demo/normalize.rs reads typed events: record times -> <tN> by first appearance (shared by event/outcome t= and measured_time), batch -> <batch>, durations -> <dur>, ids -> <kind-N> per kind (IdKind: lane, party, contract, submission, digest, key, nonce), env-dependent events dropped. Transcript gained measured_count/text/time/duration/id, env_dependent(closure), normalized(); write_to also writes <id>.norm.txt. Event gained text/value_kind/id_kind/unit/env_dependent (JSON emits env_dependent only when true). Runner's elapsed_secs is measured_duration(name, value, ""). Scenario files not yet converted (P1-07..13); plain measured() remains for stable values. 9 tests in tests/normalize.rs.
