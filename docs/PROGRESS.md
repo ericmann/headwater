@@ -78,6 +78,8 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-11 Full benchmark run and the committed report
 - [x] P4-12 README and the pipelining note
 - [x] P4-13 Phase 4 end: push and manual checks
+- [ ] R1-01 Derive adversary and CLI HTTP timeouts, poll waits and retry counts from Config; add a literal-duration constraint
+- [ ] R1-02 canon: tests that isolate the per-prefix max_len check and the list-count overrun guard
 
 ## Log
 
