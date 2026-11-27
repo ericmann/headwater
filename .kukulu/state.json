@@ -56,6 +56,10 @@
     "pq-sig": {
       "branch": "build/2026-11-27--pq-sig",
       "preexistingUntracked": []
+    },
+    "seal": {
+      "branch": "build/2026-11-27--seal",
+      "preexistingUntracked": []
     }
   }
 }
