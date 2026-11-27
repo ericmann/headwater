@@ -11,7 +11,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-04 Canonical encoding
 - [x] P0-05 Identifiers, algorithm ids, tags, rejection codes
 - [x] P0-06 Identity, command and envelope records
-- [ ] P0-07 Genesis, sealed, batch, evidence and contract records
+- [x] P0-07 Genesis, sealed, batch, evidence and contract records
 - [ ] P0-08 Config with every section 5 key
 - [ ] P0-09 hw-crypto hash, traits and module skeleton
 - [ ] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
@@ -106,3 +106,7 @@ Added ids (PartyId, DelegationId, ContractId, DomainId 32B; SubmissionId 16B; to
 ### P0-06 — bd8c357
 
 records.rs: PartyRegistration, Delegation(+DelegationKind, Scope), Revocation, LaneStatus, LaneState, Command (canonical_bytes()), Authorization, Submission, Approval, QuantumDay, Envelope. A `record!` macro gives Encode/Decode/ListItem for structs. Preimage fns: signing_preimage on PartyRegistration/Delegation/Revocation/QuantumDay/Authorization(domain,sid,max_seq,command_hash), party_id_preimage(alg,pk), commit_preimage(alg,pk). Interpretation: bytes fields in preimages (root_pk, pk) are length-prefixed per canon; QuantumDay.affected is Vec<u8>. Tests: 8 in tests/records.rs.
+
+### P0-07 — a725cb1
+
+batch.rs (BatchHeader.canonical_bytes, Entry.outcome()/canonical_bytes, Batch, Evidence, encode_batches/decode_batches(bytes,max_len)), genesis.rs (Genesis.domain_preimage, Sealed, MLKEM_CT_LEN=1088), contract.rs (Contract). lib.rs now has a private `codec!(Type{field: Ty,..})` macro (Encode/Decode/ListItem). Tests: 8 in batch_records.rs. Interpretation: decode_batches max_len bounds each frame and each batch's lengths.
