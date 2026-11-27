@@ -78,7 +78,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-11 Full benchmark run and the committed report
 - [x] P4-12 README and the pipelining note
 - [x] P4-13 Phase 4 end: push and manual checks
-- [ ] R1-01 Derive adversary and CLI HTTP timeouts, poll waits and retry counts from Config; add a literal-duration constraint
+- [x] R1-01 Derive adversary and CLI HTTP timeouts, poll waits and retry counts from Config; add a literal-duration constraint
 - [ ] R1-02 canon: tests that isolate the per-prefix max_len check and the list-count overrun guard
 
 ## Log
@@ -395,3 +395,10 @@ README.md written (what it is, five-minute run with the three commands, S1-S12 o
 Full kukulu_verify green (constraints, fmt, clippy, headers, deps, workspace tests; the docker steps ran at P4-12 and the final demo.sh all was 12/12).
 Push: pushed build/2026-11-27 to origin (8e2714f).
 Manual check: NOT VERIFIED (human). (1) Run ./scripts/bench.sh on the target machine and read docs/bench/RESULTS.md. (2) Run ./scripts/demo.sh all from a fresh clone on a second machine. (3) Read README.md against PROTO section 13 (protocol.md).
+
+### R1-01 — b2aad39
+
+Tests: adversary_timings_follow_config (hw-adversary/tests/service.rs), http_adversary_observe_window_follows_config (hw-cli/tests/http_env.rs). New constraint no-literal-durations, fixtures pass, no hits.
+Interpretation: hw_adversary::upstream::timings(&Config): feed wait = submit.max_sequencing_ms, feed timeout = 4x, retry pause = batch.interval_ms, http timeout = demo.max_scenario_secs. CLI: observe retries = max_scenario_secs*1000/interval_ms. No new Config keys.
+Signature changes: HttpParticipant::new(base, timeout), HttpUpstream::new(base, timeout), Tap::new(upstream, observed, timeout), HttpAdversary::new(base, &Config); hw-bench main.rs (outside listed files) updated for it; hw_cli::commands::http_timeout added.
+Verify all green incl. demo.sh all.
