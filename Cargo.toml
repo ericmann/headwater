@@ -7,6 +7,7 @@ members = [
     "crates/hw-ledger",
     "crates/hw-sequencer",
     "crates/hw-participant",
+    "crates/hw-cli",
 ]
 
 [workspace.package]

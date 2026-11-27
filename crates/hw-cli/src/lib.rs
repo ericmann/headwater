@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+#![forbid(unsafe_code)]
+
+//! The `hw` command line: the participant client and the operator commands.
+
+pub mod client;
+pub mod commands;
+
+pub use client::{ApiError, HttpParticipant, LocalParticipant, ParticipantApi};
