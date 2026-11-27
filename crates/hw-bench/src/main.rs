@@ -4,7 +4,9 @@
 //! `hw-bench`: run the benchmarks and write `results.json`.
 
 use clap::{Parser, Subcommand};
-use hw_bench::{config_from_env, load_results, results_path, run_static, write_results};
+use hw_bench::{
+    config_from_env, load_results, results_path, run_inprocess, run_static, write_results,
+};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -25,6 +27,15 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Measurement 3 (in-process throughput) and the arithmetic rows 8 and 9.
+    Inprocess {
+        /// Small operation counts, to check that the machinery works.
+        #[arg(long)]
+        quick: bool,
+        /// Directory holding `results.json`; written or updated.
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 fn run(cli: &Cli) -> Result<(), String> {
@@ -32,6 +43,13 @@ fn run(cli: &Cli) -> Result<(), String> {
         Cmd::Static { quick, out } => {
             let config = config_from_env()?;
             let results = run_static(load_results(out)?, &config, *quick)?;
+            write_results(out, &results)?;
+            println!("wrote {}", results_path(out).display());
+            Ok(())
+        }
+        Cmd::Inprocess { quick, out } => {
+            let config = config_from_env()?;
+            let results = run_inprocess(load_results(out)?, &config, *quick)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());
             Ok(())

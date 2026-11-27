@@ -13,6 +13,8 @@ pub struct Counts {
     pub slh_sign_ops: usize,
     /// Single-use key derivations timed per lane algorithm.
     pub derivations: usize,
+    /// `Iou` creates pre-signed per mode for the in-process throughput measurement.
+    pub transactions: usize,
 }
 
 /// A full run: SPEC 6.7 asks for at least 10,000 operations per scheme and 1,000 for
@@ -21,6 +23,7 @@ pub const FULL: Counts = Counts {
     ops: 10_000,
     slh_sign_ops: 1_000,
     derivations: 10_000,
+    transactions: 20_000,
 };
 
 /// A quick run, to check that the machinery works.
@@ -28,8 +31,12 @@ pub const QUICK: Counts = Counts {
     ops: 20,
     slh_sign_ops: 3,
     derivations: 50,
+    transactions: 200,
 };
 
 pub fn counts(quick: bool) -> Counts {
     if quick { QUICK } else { FULL }
 }
+
+/// Measurement 9: the sizes of Merkle delegation variants, as powers of two.
+pub const MERKLE_LOG2_N: [u64; 3] = [10, 16, 20];

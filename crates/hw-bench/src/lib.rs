@@ -4,6 +4,8 @@
 //! Benchmarks (SPEC 6.7): the results model, the machine description, and the
 //! measurements. Every scheme is reached through `hw_crypto`.
 
+pub mod arithmetic;
+pub mod inprocess;
 pub mod machine;
 pub mod model;
 pub mod primitives;
@@ -68,5 +70,24 @@ pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Res
     results.primitives = Some(primitives::measure_primitives(counts)?);
     results.derivation = Some(primitives::measure_derivation(counts)?);
     results.delegations = Some(sizes::measure_delegations(counts)?);
+    Ok(results)
+}
+
+/// Measurement 3 and the arithmetic rows of measurements 8 and 9, merged into
+/// `existing`. Measurement 8 uses the sizes already in `existing`, or measures them.
+pub fn run_inprocess(existing: Results, config: &Config, quick: bool) -> Result<Results, String> {
+    let counts = sweeps::counts(quick);
+    let mut results = existing;
+    results.machine = machine::describe();
+    results.config = snapshot(config);
+    results.quick = quick;
+    results.inprocess = Some(inprocess::measure_inprocess(config, counts.transactions)?);
+    let sizes = match &results.sizes {
+        Some(s) => s.clone(),
+        None => sizes::measure_sizes()?,
+    };
+    results.storage = Some(arithmetic::storage_rows(&sizes, config.bench.target_tps));
+    results.sizes = Some(sizes);
+    results.merkle = Some(arithmetic::merkle_rows());
     Ok(results)
 }
