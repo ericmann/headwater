@@ -18,7 +18,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
 - [x] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
 - [x] P0-13 Single-use lane key derivation and commitments {stream: classical}
-- [~] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
+- [x] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
 - [ ] P0-15 Falcon-512 baseline wrapper {stream: seal}
 - [ ] P0-16 Scheme registry and the sizes report
 - [ ] P0-17 Phase 0 end: push and manual checks
@@ -139,3 +139,9 @@ derive_lane_key loops counter 0..=u32::MAX and returns KeyPair (non-Option).
 ### P0-11 — 031a6a0
 
 slhdsa.rs: SlhDsaSha2_128sRoot (seed 48 = skSeed||skPrf||pkSeed, pk 32, sig 7856, deterministic, empty ctx). 7 tests in tests/slhdsa_kat.rs pass (~10 s in test profile, 5 signatures). Vectors: ACVP master 975de31, keyGen tgId 1 tcIds 1,2; sigVer tgId 19 tcIds 258,266 (pass), 255,262 (fail). Interpretation: KeyPair.sk is the 64-byte FIPS 205 sk encoding (sk.to_vec()), not the seed; the KAT checks it equals the ACVP sk.
+
+### P0-14 — f73208b
+
+hybrid_seal.rs: HybridSeal implements Seal. Tests: 8 in tests/hybrid_seal.rs (keygen/decap ACVP KATs, roundtrip, determinism, 4 tamper cases, wrong keys, all-zero ephemeral, sizes). Vectors in tests/vectors/mlkem (ACVP tcId 26,27 keygen; 86,88 decap; fetched from usnistgov/ACVP-Server) with SOURCE.md.
+Interpretation: SealKeyPair.mlkem_sk is the 64-byte d||z seed; mlkem_pk 1184 B; seal returns None on non-contributory X25519; KAT tests use #[allow(deprecated)] for ml_kem ExpandedKeyEncoding (only way to load ACVP expanded dk).
+ml-kem 0.3.4 API: DecapsulationKey::from_seed(Seed), EncapsulationKey::new(&Key), encapsulate_deterministic(&B32). chacha20poly1305 0.11: Nonce::from([u8;12]), Key::from([u8;32]).
