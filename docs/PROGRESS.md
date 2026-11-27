@@ -72,7 +72,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-05 Tuning: adversary delay
 - [x] P4-06 hw-bench: results model, sizes, primitive timings
 - [x] P4-07 hw-bench: in-process throughput and the arithmetic rows
-- [ ] P4-08 hw-bench: report generator
+- [x] P4-08 hw-bench: report generator
 - [ ] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
 - [ ] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
 - [ ] P4-11 Full benchmark run and the committed report
@@ -367,3 +367,7 @@ New crate hw-bench (member; deps hw-types, hw-crypto, hw-contracts, hw-ledger, c
 ### P4-07 — 8a956db
 
 inprocess.rs: measure_mode/measure_exact/measure_inprocess, LEDGER_MODES (4 modes, no falcon), mode_config (only direct-ecdsa sets bench.allow_classical_static), setup via hw_ledger::apply (ml-dsa-65 roots, one lane per party, bench.parties), presign round-robin, time only build_batch in batches of batch.max_entries, errors unless all accepted. arithmetic.rs: storage_rows(sizes, target_tps) (bytes/day = envelope*tps*86400, kind arithmetic), merkle_rows (32*log2 N for 2^10,2^16,2^20 = 320/512/640). sweeps.rs: Counts.transactions (FULL 20000, QUICK 200), MERKLE_LOG2_N. lib.rs run_inprocess; main.rs hw-bench inprocess [--quick] --out. Fixed P4-06 flake (outside Files): hw-bench serde_json needs features=[float_roundtrip] or f64 results do not round-trip. Tests: tests/inprocess.rs (7). Quick numbers (200 txs): p256 2400, ed25519 7015, direct-ecdsa 2635, mldsa44 4786 apply/s (quick counts, dominated by batch attestation; full run will differ). Manual: quick run exits 0.
+
+### P4-08 — b1559bc
+
+report.rs: render(&Results)->String (pure, deterministic): header, Machine and run table (cpu, cores, memory bytes, kernel, container limits, commit, quick/full), Configuration table, nine "## Measurement N:" sections each with a "*Machine: ...; N cores; commit X.*" line and either a table or "Status: not measured in this run." (also for an empty vec), arithmetic rows carry kind column "arithmetic" and prose says arithmetic, closing "What this report is" paragraph (one machine, one ordering node, Rust reference implementations; ends "optimised implementations."). CLI hw-bench report --in <results.json> --out <RESULTS.md> (creates parent dir). Interpretation: numbers use Rust Display (same text as serde_json), units only in column headers, prose has no digits (so test can check every number against the JSON text). Fixture tests/fixtures/results.json (all sections). Tests: tests/report.rs (8).
