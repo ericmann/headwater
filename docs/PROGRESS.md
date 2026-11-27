@@ -68,7 +68,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-01 hw-adversary core: observe, wait, recover, forge
 - [x] P4-02 hw-adversary service: tap, front-runner, control API, compose
 - [x] P4-03 Demo scenario S11
-- [ ] P4-04 Demo scenario S12
+- [x] P4-04 Demo scenario S12
 - [ ] P4-05 Tuning: adversary delay
 - [ ] P4-06 hw-bench: results model, sizes, primitive timings
 - [ ] P4-07 hw-bench: in-process throughput and the arithmetic rows
@@ -351,3 +351,7 @@ hw-adversary now a service. upstream.rs: QueueAccess{snapshot, insert_front} (&s
 ### P4-03 — 5ae2188
 
 S11 added (demo/s11.rs + deploy/scenarios/S11.env; registered; scenario_s11_in_process). demo.sh all = 11/11 (S11 live over compose with profile adversary; tap, escrow, unsealed participant b). adversary_api.rs: trait AdversaryApi{forge_reuse,forge_backdated,forge_delegation,forge_evidence,front_run,observed}, ObservedView, FrontRunView, HttpAdversary (retries 404 up to 60x100ms while service follows feed), LocalAdversary (library; TestClock advanced by tau; front_run unsupported until S12). DemoEnv gained adversary() and default outcome_of(bytes)->(record_time,outcome,height). InProcEnv: TapLink around InMemoryLink when HW_PARTICIPANT_SEQUENCER_URL set, per-participant sealing via HW_B_SUBMIT_SEALED (participant b), LocalAdversary when adversary.escrow. HttpEnv holds HttpAdversary from HW_ADVERSARY_URL. envnames.rs: ADVERSARY_URL consts (outside Files, additive). hw-cli depends on hw-adversary. Measured in S11: keys_seen_early sealed=0, unsealed=1; forged evidence error = entry not a member of the attested batch entry root. Gotcha: COMPOSE_PROFILES in S11.env activates the adversary profile through demo.sh's --env-file.
+
+### P4-04 — eea2487
+
+S12 added (demo/s12.rs, S12.env with COMPOSE_PROFILES=adversary, HW_DEBUG_QUEUE=1, HW_ADVERSARY_ESCROW=true, HW_BATCH_INTERVAL_MS=1000). Tests scenario_s12_in_process, s12_verdict_line_is_the_known_gap_sentence, in_process_queue_access_is_refused_without_the_debug_setting. demo.sh all = 12/12; S12 live: tau 100 ms (interval/10) forgery wins, tau 2000 ms (2x) honest wins, 16.6 s wall. transcript.rs: known_gap_title() (const fn) and known_gap_verdict() ("PASS known gap demonstrated: ..."); s12 TITLE = known_gap_title(). inproc.rs: Pacer (wait_ms steps time, ticks sequencer per whole batch.interval_ms; settle counts as tick); LocalAdversary gets pass closure + queue_enabled gate. EDIT OUTSIDE FILES: adversary_api.rs LocalAdversary::front_run implemented (GatedQueue; refuses with "the debug queue is not enabled"). Design notes: warm-up waits by polling the batch feed (submission_entry + wait_ms(interval/20)) not settle, since HttpEnv::settle waits a full quiet interval and loses tick phase. Run 1 bricks one of A's two lanes; settle between runs lets the participant stop it.
