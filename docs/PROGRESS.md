@@ -80,6 +80,8 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P4-13 Phase 4 end: push and manual checks
 - [x] R1-01 Derive adversary and CLI HTTP timeouts, poll waits and retry counts from Config; add a literal-duration constraint
 - [x] R1-02 canon: tests that isolate the per-prefix max_len check and the list-count overrun guard
+- [ ] R2-01 hw-cli: test that HttpAdversary retries a 404 within its Config-derived observe window
+- [ ] R2-02 hw-cli: test that the hw CLI's HTTP timeout follows demo.max_scenario_secs
 
 ## Log
 
