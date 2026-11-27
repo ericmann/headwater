@@ -9,7 +9,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P0-02 One HTTP timeout function and the adversary retry survivor
 - [x] P0-03 Automated replacements for three 0.1 manual checks
 - [x] P0-04 scripts/preflight.sh with the steps that exist
-- [ ] P0-05 Workflow reduced to one preflight step
+- [x] P0-05 Workflow reduced to one preflight step
 - [ ] P0-06 Phase 0 end: preflight green, push
 - [ ] P1-01 Vector extractor, SOURCE.toml and re-extracted ML-DSA vectors
 - [ ] P1-02 Re-extracted SLH-DSA and ML-KEM vectors
@@ -105,3 +105,7 @@ Added spike_versions_match_cargo_lock (14 pairs), protocol_section_3_table_match
 ### P0-04 — 7c57736
 
 scripts/preflight.sh with a step table (name|command|flags late/docker/bench); later tasks add a row. 10 tests in preflight_script.rs using fixtures/fake-cargo.sh and logging stub sibling scripts; repo_scripts.rs test over scripts/*.sh. Skip-reason precedence: --quick, --no-docker, no --bench, after failure. ./scripts/preflight.sh --quick ended preflight: PASS (test 30s). Step output logged to out/preflight/<step>.log.
+
+### P0-05 — 0762b62
+
+Workflow now: checkout, rustup show, cache, one Preflight step assembling --scenarios/--bench from inputs, artifact upload. 3 workflow tests in repo_docs.rs (line-based parsing, run: text extraction incl. block scalars). Input descriptions reworded (no demo.sh/bench.sh text). Not dispatched.
