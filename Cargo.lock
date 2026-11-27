@@ -462,6 +462,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-contracts"
+version = "0.1.0"
+dependencies = [
+ "hw-types",
+]
+
+[[package]]
 name = "hw-crypto"
 version = "0.1.0"
 dependencies = [
