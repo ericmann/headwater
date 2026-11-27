@@ -28,7 +28,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P1-04 Delegations, supersession and revocation {stream: identity}
 - [x] P1-05 Batch Merkle tree {stream: merkle}
 - [x] P1-06 Evidence bundles {stream: merkle}
-- [ ] P1-07 Submission pipeline: structural checks and the link step
+- [x] P1-07 Submission pipeline: structural checks and the link step
 - [ ] P1-08 Submission pipeline: window checks and the stub interpreter
 - [ ] P1-09 Batches: build, attest, verify and replay
 - [ ] P1-10 Property tests: apply never panics, replicas agree
@@ -185,3 +185,7 @@ evidence.rs: try_evidence, evidence (panics out of range), verify_evidence with 
 ### P1-04 — 6862f1e
 
 apply_delegation/apply_revocation implemented in identity.rs per PROTO 4.2/4.3. Quantum-day Chain rejection left for P3-02 (add in apply_delegation after shape check). Static pk length via lane_scheme(alg).pk_len(). Tests: tests/delegation.rs (16, incl. an extra chain-alg test).
+
+### P1-07 — 671ca92
+
+submission.rs: structural_checks + link_step + private window_and_interpret (returns Accepted; P1-08 fills it, signature (state, record_time, &Submission)). Count check precedes rule 1 (E_MALFORMED). Replay check runs after all party/lane checks. Unknown alg in lane state -> E_BAD_SIGNATURE, no panic. Tests: tests/submission_link.rs (17); static tests set st.rules.allow_classical_static=true and use ed25519 Static lane. SubmissionId is 16 bytes.
