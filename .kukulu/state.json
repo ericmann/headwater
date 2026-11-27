@@ -17,7 +17,7 @@
     "syncBase": true,
     "metrics": true
   },
-  "signing": null,
+  "signing": "on",
   "rounds": [],
   "archived": {
     "slug": "headwater",
@@ -50,5 +50,8 @@
       "name": "claude-code",
       "version": "2.1.332"
     }
-  ]
+  ],
+  "cleanroom": {
+    "mode": "general"
+  }
 }
