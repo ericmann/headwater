@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The benchmark report: `docs/bench/RESULTS.md`, rendered from `results.json`. Every
+//! number in it is read from the results; none is typed here. A measurement missing
+//! from the file is stated as not measured, never omitted and never invented.
+
+use crate::model::Results;
+
+const NOT_MEASURED: &str = "Status: not measured in this run.";
+
+fn line(out: &mut String, text: &str) {
+    out.push_str(text);
+    out.push('\n');
+}
+
+fn row(out: &mut String, cells: &[String]) {
+    out.push_str("| ");
+    out.push_str(&cells.join(" | "));
+    out.push_str(" |\n");
+}
+
+fn header(out: &mut String, columns: &[&str]) {
+    row(
+        out,
+        &columns.iter().map(|c| (*c).to_string()).collect::<Vec<_>>(),
+    );
+    row(
+        out,
+        &columns
+            .iter()
+            .map(|_| "---".to_string())
+            .collect::<Vec<_>>(),
+    );
+}
+
+/// One section: a heading, the machine and commit it was measured on, and either the
+/// table or the statement that it was not measured.
+fn section<T>(
+    out: &mut String,
+    results: &Results,
+    heading: &str,
+    note: Option<&str>,
+    rows: Option<&[T]>,
+    table: impl FnOnce(&mut String, &[T]),
+) {
+    out.push('\n');
+    line(out, &format!("## {heading}"));
+    out.push('\n');
+    let m = &results.machine;
+    line(
+        out,
+        &format!(
+            "*Machine: {}; {} cores; commit {}.*",
+            m.cpu_model, m.cores, m.commit
+        ),
+    );
+    out.push('\n');
+    if let Some(note) = note {
+        line(out, note);
+        out.push('\n');
+    }
+    match rows {
+        Some(rows) if !rows.is_empty() => table(out, rows),
+        _ => line(out, NOT_MEASURED),
+    }
+}
+
+/// Render the whole report. Pure: the same results always give the same text.
+pub fn render(results: &Results) -> String {
+    let mut out = String::new();
+    line(&mut out, "# Headwater benchmark results");
+    out.push('\n');
+    line(
+        &mut out,
+        "Generated from `out/bench/results.json` by `hw-bench report`. Every number below is read from that file.",
+    );
+    out.push('\n');
+    line(&mut out, "## Machine and run");
+    out.push('\n');
+    let m = &results.machine;
+    header(&mut out, &["field", "value"]);
+    for (k, v) in [
+        ("CPU model", m.cpu_model.clone()),
+        ("cores", m.cores.to_string()),
+        ("memory (bytes)", m.memory_bytes.to_string()),
+        ("kernel", m.kernel.clone()),
+        ("container CPU limit", m.container_cpu_limit.clone()),
+        ("container memory limit", m.container_memory_limit.clone()),
+        ("commit", m.commit.clone()),
+        (
+            "counts",
+            if results.quick { "quick" } else { "full" }.to_string(),
+        ),
+    ] {
+        row(&mut out, &[k.to_string(), v]);
+    }
+    out.push('\n');
+    line(&mut out, "### Configuration");
+    out.push('\n');
+    header(&mut out, &["key", "value"]);
+    for (k, v) in &results.config {
+        row(&mut out, &[k.clone(), v.clone()]);
+    }
+
+    section(
+        &mut out,
+        results,
+        "Measurement 1: bytes per transaction",
+        Some(
+            "Bytes on the wire and in the batch log for one `Iou` transfer, per mode. The Falcon-512 row is measured for size only and is not wired into the ledger.",
+        ),
+        results.sizes.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "mode",
+                    "authorization bytes",
+                    "key, signature and next commitment bytes",
+                    "envelope bytes",
+                    "note",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.mode.clone(),
+                        r.authorization_bytes.to_string(),
+                        r.core_bytes.to_string(),
+                        r.envelope_bytes.to_string(),
+                        if r.not_wired_into_ledger {
+                            "not wired into the ledger".to_string()
+                        } else {
+                            String::new()
+                        },
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 2: sign and verify time per scheme",
+        Some("Single thread, nanoseconds per operation."),
+        results.primitives.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &["scheme", "operation", "operations", "median ns", "p99 ns"],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.scheme.clone(),
+                        r.operation.clone(),
+                        r.count.to_string(),
+                        r.median_ns.to_string(),
+                        r.p99_ns.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 3: in-process throughput",
+        Some(
+            "`apply` calls per second through `build_batch`, single thread, submissions pre-signed.",
+        ),
+        results.inprocess.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &["mode", "transactions", "accepted", "apply calls per second"],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.mode.clone(),
+                        r.transactions.to_string(),
+                        r.accepted.to_string(),
+                        r.apply_per_second.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 4: end-to-end throughput and latency",
+        Some(
+            "Accepted transactions per second through compose, and submit-to-batch latency percentiles.",
+        ),
+        results.e2e.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "mode",
+                    "parties",
+                    "duration secs",
+                    "accepted",
+                    "transactions per second",
+                    "p50 ms",
+                    "p99 ms",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.mode.clone(),
+                        r.parties.to_string(),
+                        r.duration_secs.to_string(),
+                        r.accepted.to_string(),
+                        r.tps.to_string(),
+                        r.p50_ms.to_string(),
+                        r.p99_ms.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 5: lane sweep",
+        Some(
+            "End-to-end throughput per party against the number of lanes, with the re-anchors observed during it.",
+        ),
+        results.lane_sweep.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "mode",
+                    "lanes",
+                    "transactions per second per party",
+                    "re-anchors",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.mode.clone(),
+                        r.lanes.to_string(),
+                        r.tps_per_party.to_string(),
+                        r.reanchors.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 6: single-use key derivation",
+        Some("Keys derived per second, per lane algorithm."),
+        results.derivation.as_deref(),
+        |out, rows| {
+            header(out, &["algorithm", "keys derived", "keys per second"]);
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.alg.clone(),
+                        r.count.to_string(),
+                        r.keys_per_second.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 7: delegation cost",
+        Some(
+            "Bytes and verify time of one delegation, per root algorithm. The re-anchors observed during the lane sweep are in the last column of its table.",
+        ),
+        results.delegations.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "root algorithm",
+                    "delegation bytes",
+                    "verifications",
+                    "verify median ns",
+                    "verify p99 ns",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.root_alg.clone(),
+                        r.delegation_bytes.to_string(),
+                        r.verify_count.to_string(),
+                        r.verify_median_ns.to_string(),
+                        r.verify_p99_ns.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 8: storage arithmetic",
+        Some(
+            "Bytes per day at the target rate, computed from measurement 1; arithmetic, not measured.",
+        ),
+        results.storage.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "mode",
+                    "envelope bytes",
+                    "target transactions per second",
+                    "bytes per day",
+                    "kind",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.mode.clone(),
+                        r.envelope_bytes.to_string(),
+                        r.target_tps.to_string(),
+                        r.bytes_per_day.to_string(),
+                        r.kind.clone(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Measurement 9: Merkle-variant arithmetic",
+        Some(
+            "Extra bytes per delegation for a Merkle variant, one hash per level of the tree; arithmetic, the variant is not built.",
+        ),
+        results.merkle.as_deref(),
+        |out, rows| {
+            header(out, &["log2 of N", "N", "extra bytes", "kind"]);
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.log2_n.to_string(),
+                        r.n.to_string(),
+                        r.extra_bytes.to_string(),
+                        r.kind.clone(),
+                    ],
+                );
+            }
+        },
+    );
+
+    out.push('\n');
+    line(&mut out, "## What this report is");
+    out.push('\n');
+    line(
+        &mut out,
+        "This is one machine, one ordering node and Rust reference implementations. The numbers show how the design behaves on that machine; they are not a claim about other hardware, a replicated ordering service or optimised implementations.",
+    );
+    out
+}

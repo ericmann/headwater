@@ -9,6 +9,7 @@ pub mod inprocess;
 pub mod machine;
 pub mod model;
 pub mod primitives;
+pub mod report;
 pub mod sizes;
 pub mod sweeps;
 

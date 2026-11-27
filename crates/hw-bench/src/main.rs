@@ -4,6 +4,8 @@
 //! `hw-bench`: run the benchmarks and write `results.json`.
 
 use clap::{Parser, Subcommand};
+use hw_bench::model::Results;
+use hw_bench::report::render;
 use hw_bench::{
     config_from_env, load_results, results_path, run_inprocess, run_static, write_results,
 };
@@ -36,6 +38,15 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Render `RESULTS.md` from a results file.
+    Report {
+        /// The `results.json` to read.
+        #[arg(long = "in")]
+        input: PathBuf,
+        /// The Markdown file to write.
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 fn run(cli: &Cli) -> Result<(), String> {
@@ -52,6 +63,18 @@ fn run(cli: &Cli) -> Result<(), String> {
             let results = run_inprocess(load_results(out)?, &config, *quick)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());
+            Ok(())
+        }
+        Cmd::Report { input, out } => {
+            let text = std::fs::read_to_string(input)
+                .map_err(|e| format!("read {}: {e}", input.display()))?;
+            let report = render(&Results::from_json(&text)?);
+            if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| format!("create {}: {e}", dir.display()))?;
+            }
+            std::fs::write(out, report).map_err(|e| format!("write {}: {e}", out.display()))?;
+            println!("wrote {}", out.display());
             Ok(())
         }
     }
