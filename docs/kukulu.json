@@ -1,0 +1,293 @@
+{
+  "verify": [
+    { "cmd": "cargo check --workspace --all-targets --locked", "timeoutMs": 1200000 },
+    "cargo fmt --all -- --check",
+    { "cmd": "cargo clippy --workspace --all-targets --locked -- -D warnings", "timeoutMs": 1200000 },
+    { "cmd": "./scripts/check-headers.sh", "from": "P0-02" },
+    { "cmd": "./scripts/check-deps.sh", "from": "P0-02" },
+    { "cmd": "cargo test --workspace --locked", "timeoutMs": 1800000 }
+  ],
+  "extraVerify": {
+    "deploy/": [
+      { "cmd": "docker compose -f deploy/compose.yaml build", "timeoutMs": 1800000, "from": "P2-16" },
+      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true, "from": "P2-18" }
+    ],
+    "scripts/": [
+      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true, "from": "P2-18" }
+    ],
+    "crates/hw-sequencer/": [
+      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true, "from": "P2-18" }
+    ],
+    "crates/hw-participant/": [
+      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true, "from": "P2-18" }
+    ],
+    "crates/hw-cli/": [
+      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true, "from": "P2-18" }
+    ],
+    "crates/hw-adversary/": [
+      { "cmd": "./scripts/demo.sh all", "timeoutMs": 1800000, "exclusive": true, "from": "P2-18" }
+    ],
+    "crates/hw-bench/": [
+      { "cmd": "./scripts/bench.sh --quick", "timeoutMs": 1800000, "exclusive": true, "from": "P4-09" }
+    ]
+  },
+  "build": [
+    { "cmd": "docker compose -f deploy/compose.yaml build", "timeoutMs": 1800000 }
+  ],
+  "baseBranch": "main",
+  "branchPrefix": "build/",
+  "maxRounds": 3,
+  "maxRoundsHard": 6,
+  "parallel": {
+    "maxStreams": 3,
+    "setup": [
+      { "cmd": "cargo fetch --locked", "timeoutMs": 1200000 }
+    ]
+  },
+  "flight": "headwater",
+  "mutation": {
+    "targeted": {
+      "cargo": {
+        "cmd": "bash -o pipefail -c \"cargo test --workspace --locked -- {filter} 2>&1 | tee /dev/stderr | grep -Ec 'test result: ok\\. [1-9]' >/dev/null\"",
+        "timeoutMs": 1800000
+      }
+    }
+  },
+  "constraints": [
+    {
+      "id": "crypto-crates-only-in-hw-crypto",
+      "description": "SPEC 3.1: only crates/hw-crypto/ may name a cryptographic dependency in code. hw-bench has its own rule below.",
+      "paths": ["crates/", "scripts/", "deploy/"],
+      "exclude": ["crates/hw-crypto/", "crates/hw-bench/"],
+      "pattern": "\\b(ml_dsa|slh_dsa|ml_kem|p256|ed25519_dalek|x25519_dalek|fn_dsa|sha3|sha2|chacha20poly1305)::",
+      "shouldMatch": [
+        "use ml_dsa::MlDsa65;",
+        "let d = sha3::Sha3_256::digest(data);",
+        "    p256::ecdsa::SigningKey::from_slice(&bytes)",
+        "use fn_dsa::{sign_key_size, FN_DSA_LOGN_512};",
+        "pub use ::chacha20poly1305::aead::Aead;"
+      ],
+      "shouldNotMatch": [
+        "use hw_crypto::ecdsa_lane::P256Lane;",
+        "let scheme = hw_crypto::registry::lane_scheme(AlgId::P256);",
+        "use hw_crypto::mldsa::MlDsa65Attestor;",
+        "let name = \"p256\";",
+        "use hw_crypto::hash::h;"
+      ]
+    },
+    {
+      "id": "bench-names-only-fn-dsa",
+      "description": "SPEC 3.1 exception: crates/hw-bench/ may name fn_dsa and no other cryptographic crate.",
+      "paths": ["crates/hw-bench/"],
+      "pattern": "\\b(ml_dsa|slh_dsa|ml_kem|p256|ed25519_dalek|x25519_dalek|sha3|sha2|chacha20poly1305)::",
+      "shouldMatch": [
+        "use ml_dsa::MlDsa44;",
+        "let k = p256::SecretKey::random(&mut rng);",
+        "use sha2::Sha256;"
+      ],
+      "shouldNotMatch": [
+        "use fn_dsa::FN_DSA_LOGN_512;",
+        "use hw_crypto::falcon::Falcon512;",
+        "let mode = \"headwater-p256\";"
+      ]
+    },
+    {
+      "id": "ledger-purity",
+      "description": "SPEC 3.2: no clock, randomness, environment, filesystem, network or async runtime in the pure crates. Applies to comments and tests too.",
+      "paths": ["crates/hw-types/", "crates/hw-ledger/", "crates/hw-contracts/"],
+      "pattern": "SystemTime|Instant::|std::time::|rand::|thread_rng|OsRng|getrandom|std::env|std::fs|std::net|tokio",
+      "shouldMatch": [
+        "use std::time::SystemTime;",
+        "let now = Instant::now();",
+        "let mut rng = rand::thread_rng();",
+        "let seed = OsRng.next_u64();",
+        "getrandom(&mut buf)?;",
+        "let p = std::env::var(\"HW_CONFIG\");",
+        "let s = std::fs::read_to_string(path)?;",
+        "use std::net::TcpStream;",
+        "#[tokio::test]"
+      ],
+      "shouldNotMatch": [
+        "pub fn apply(state: &mut State, record_time: u64, envelope: &Envelope) -> Outcome {",
+        "use std::collections::BTreeMap;",
+        "use proptest::prelude::*;",
+        "const NOTICE: &str = include_str!(\"../../../NOTICE\");",
+        "let t = record_time + 1;"
+      ]
+    },
+    {
+      "id": "no-hash-collections",
+      "description": "SPEC 3.3: deterministic iteration in the pure crates; BTreeMap and BTreeSet only.",
+      "paths": ["crates/hw-types/", "crates/hw-ledger/", "crates/hw-contracts/"],
+      "pattern": "\\bHash(Map|Set)\\b",
+      "shouldMatch": [
+        "use std::collections::HashMap;",
+        "let seen: HashSet<[u8; 16]> = HashSet::new();",
+        "    parties: std::collections::HashMap<PartyId, Party>,"
+      ],
+      "shouldNotMatch": [
+        "use std::collections::{BTreeMap, BTreeSet};",
+        "pub trait HashFn {",
+        "let hash_map_free = true;"
+      ]
+    },
+    {
+      "id": "no-unsafe",
+      "description": "SPEC 3.4: the word unsafe appears nowhere under crates/ (the forbid attribute spells unsafe_code, which does not match).",
+      "paths": ["crates/"],
+      "pattern": "\\bunsafe\\b",
+      "shouldMatch": [
+        "unsafe { std::ptr::read(p) }",
+        "pub unsafe fn raw() {}",
+        "// this is not unsafe"
+      ],
+      "shouldNotMatch": [
+        "#![forbid(unsafe_code)]",
+        "#![deny(unsafe_code)]",
+        "let unsafe_looking = 1;"
+      ]
+    },
+    {
+      "id": "one-encoder",
+      "description": "SPEC 3.5: hashed or signed bytes come from hw_types::canon only.",
+      "paths": ["crates/hw-ledger/", "crates/hw-contracts/", "crates/hw-crypto/"],
+      "pattern": "serde_json::|bincode::|postcard::",
+      "shouldMatch": [
+        "let v: serde_json::Value = serde_json::from_str(s)?;",
+        "let bytes = bincode::serialize(&header)?;",
+        "use postcard::to_allocvec;"
+      ],
+      "shouldNotMatch": [
+        "let bytes = hw_types::canon::to_bytes(&header);",
+        "use hw_types::canon::{Reader, Writer};",
+        "let doc: toml::Table = text.parse()?;"
+      ]
+    },
+    {
+      "id": "honest-transcript",
+      "description": "SPEC 3.12: verdict words and rejection codes are printed only by crates/hw-cli/src/demo/transcript.rs from typed values.",
+      "paths": ["crates/hw-cli/src/demo/"],
+      "exclude": ["crates/hw-cli/src/demo/transcript.rs"],
+      "pattern": "\"[^\"]*(PASS|FAIL|Accepted|E_[A-Z_]+)",
+      "shouldMatch": [
+        "t.line(\"PASS expired delegation rejected\");",
+        "println!(\"[S3] outcome=E_EXPIRED batch={}\", h);",
+        "let verdict = if ok { \"ok\" } else { \"FAIL\" };",
+        "assert_eq!(code, \"Accepted\");",
+        "let var = \"HW_LANE_PIPELINE_DEPTH\";"
+      ],
+      "shouldNotMatch": [
+        "t.outcome(record_time, &outcome, height);",
+        "t.expect_reject(&outcome, Reject::Expired, \"expired delegation rejected by record time\");",
+        "if outcome == Outcome::Accepted { accepted += 1; }",
+        "t.verdict(\"known gap demonstrated\");"
+      ]
+    },
+    {
+      "id": "no-ignored-tests",
+      "description": "SPEC 3.13: a test that cannot run is deleted or fixed, never ignored.",
+      "paths": ["crates/"],
+      "pattern": "#\\[ignore",
+      "shouldMatch": [
+        "#[ignore]",
+        "    #[ignore = \"slow\"]",
+        "#[test] #[ignore]"
+      ],
+      "shouldNotMatch": [
+        "#[test]",
+        "// slow tests are kept small rather than skipped",
+        "let ignore_list = [\"target\"];"
+      ]
+    },
+    {
+      "id": "no-hardcoded-tunables",
+      "description": "SPEC 3.6 (partial, mechanical half): a section 5 tunable is never bound to a numeric literal outside config.rs, test directories, tuning examples and benchmark sweep definitions. The reviewer still reads for the shapes a line pattern cannot see.",
+      "paths": ["crates/"],
+      "exclude": [
+        "crates/hw-types/src/config.rs",
+        "crates/hw-types/tests/",
+        "crates/hw-crypto/tests/",
+        "crates/hw-contracts/tests/",
+        "crates/hw-ledger/tests/",
+        "crates/hw-sequencer/tests/",
+        "crates/hw-participant/tests/",
+        "crates/hw-participant/examples/",
+        "crates/hw-cli/tests/",
+        "crates/hw-adversary/tests/",
+        "crates/hw-bench/tests/",
+        "crates/hw-bench/src/sweeps.rs"
+      ],
+      "pattern": "\\b(interval_ms|max_entries|pipeline_depth|max_uses|ttl_secs|lanes_per_party|max_sequencing_ms|min_notice_ms|max_scenario_secs|tau_ms|target_tps|max_record_bytes|max_authorizations|duration_secs|warmup_secs)\\b\\s*(:\\s*[A-Za-z0-9_]+\\s*)?(:|=)\\s*[0-9]",
+      "flags": "i",
+      "shouldMatch": [
+        "let interval_ms = 50;",
+        "    max_uses: 10000,",
+        "const PIPELINE_DEPTH: usize = 8;",
+        "static TAU_MS: u64 = 200;",
+        "cfg.batch.max_entries = 2000;",
+        "let min_notice_ms: u64 = 3_000;"
+      ],
+      "shouldNotMatch": [
+        "let interval_ms = config.batch.interval_ms;",
+        "    max_uses: config.lane.max_uses,",
+        "    pub max_uses: u64,",
+        "if delegation.max_uses == 0 {",
+        "if lane.uses > delegation.max_uses {",
+        "let depth: usize = cfg.lane.pipeline_depth as usize;"
+      ]
+    },
+    {
+      "id": "sequencer-clock-only-in-clock-rs",
+      "description": "SPEC 4: the sequencer reads a clock for record time only through the Clock trait in crates/hw-sequencer/src/clock.rs.",
+      "paths": ["crates/hw-sequencer/"],
+      "exclude": ["crates/hw-sequencer/src/clock.rs"],
+      "pattern": "SystemTime|Instant::now|UNIX_EPOCH",
+      "shouldMatch": [
+        "let now = SystemTime::now();",
+        "use std::time::{SystemTime, UNIX_EPOCH};",
+        "let started = Instant::now();"
+      ],
+      "shouldNotMatch": [
+        "let now = clock.now_micros();",
+        "tokio::time::interval(Duration::from_millis(config.batch.interval_ms))",
+        "pub struct TestClock(AtomicU64);"
+      ]
+    },
+    {
+      "id": "adversary-no-keystore",
+      "description": "SPEC 4: hw-adversary obtains private keys only through the escrow file, never by importing or reading a keystore.",
+      "paths": ["crates/hw-adversary/"],
+      "pattern": "hw_participant|hw-participant|keystore",
+      "flags": "i",
+      "shouldMatch": [
+        "use hw_participant::keystore::Keystore;",
+        "hw-participant = { path = \"../hw-participant\" }",
+        "let dir = data.join(\"keystore\");",
+        "// read the KeyStore directly"
+      ],
+      "shouldNotMatch": [
+        "let line = escrow.lookup(&pk_hex)?;",
+        "hw-ledger = { path = \"../hw-ledger\" }",
+        "use hw_ledger::build::authorize_chain;"
+      ]
+    },
+    {
+      "id": "debug-queue-only-in-s12",
+      "description": "SPEC 6.3: HW_DEBUG_QUEUE is switched on by scenario S12's environment file and by nothing else.",
+      "paths": ["deploy/", "scripts/"],
+      "exclude": ["deploy/scenarios/S12.env"],
+      "pattern": "HW_DEBUG_QUEUE\\s*[:=]\\s*[\"']?1",
+      "shouldMatch": [
+        "HW_DEBUG_QUEUE=1",
+        "      HW_DEBUG_QUEUE: \"1\"",
+        "export HW_DEBUG_QUEUE='1'",
+        "      HW_DEBUG_QUEUE: 1"
+      ],
+      "shouldNotMatch": [
+        "      HW_DEBUG_QUEUE: ${HW_DEBUG_QUEUE:-}",
+        "HW_DEBUG_QUEUE=",
+        "# HW_DEBUG_QUEUE is set by deploy/scenarios/S12.env only"
+      ]
+    }
+  ]
+}

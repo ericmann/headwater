@@ -1,0 +1,84 @@
+# Headwater build progress
+
+Branch: (set by implement)
+Started: (set by implement)
+
+## Tasks
+
+- [ ] P0-01 Workspace scaffold, toolchain pin, license files
+- [ ] P0-02 Header and dependency check scripts with exit-contract tests
+- [ ] P0-03 Spike: the cryptographic crates build together
+- [ ] P0-04 Canonical encoding
+- [ ] P0-05 Identifiers, algorithm ids, tags, rejection codes
+- [ ] P0-06 Identity, command and envelope records
+- [ ] P0-07 Genesis, sealed, batch, evidence and contract records
+- [ ] P0-08 Config with every section 5 key
+- [ ] P0-09 hw-crypto hash, traits and module skeleton
+- [ ] P0-10 ML-DSA schemes and attestor with FIPS 204 vectors {stream: pq-sig}
+- [ ] P0-11 SLH-DSA-SHA2-128s root with FIPS 205 vectors {stream: pq-sig}
+- [ ] P0-12 P-256 and Ed25519 lane schemes {stream: classical}
+- [ ] P0-13 Single-use lane key derivation and commitments {stream: classical}
+- [ ] P0-14 Hybrid sealed submissions with FIPS 203 vectors {stream: seal}
+- [ ] P0-15 Falcon-512 baseline wrapper {stream: seal}
+- [ ] P0-16 Scheme registry and the sizes report
+- [ ] P0-17 Phase 0 end: push and manual checks
+- [ ] P1-01 hw-ledger crate, State, hashes and state digest
+- [ ] P1-02 Client-side record builders
+- [ ] P1-03 Party registration and the apply dispatcher {stream: identity}
+- [ ] P1-04 Delegations, supersession and revocation {stream: identity}
+- [ ] P1-05 Batch Merkle tree {stream: merkle}
+- [ ] P1-06 Evidence bundles {stream: merkle}
+- [ ] P1-07 Submission pipeline: structural checks and the link step
+- [ ] P1-08 Submission pipeline: window checks and the stub interpreter
+- [ ] P1-09 Batches: build, attest, verify and replay
+- [ ] P1-10 Property tests: apply never panics, replicas agree
+- [ ] P1-11 Scenarios S1 to S3 as in-process ledger tests
+- [ ] P1-12 Scenarios S4 and S5 as in-process ledger tests
+- [ ] P1-13 Phase 1 end: push and manual checks
+- [ ] P2-01 hw-contracts: template trait, registry and the authority-set interpreter
+- [ ] P2-02 The Iou template
+- [ ] P2-03 Replace the stub interpreter in the ledger
+- [ ] P2-04 Sequencer core: clock, queue, record time, batching
+- [ ] P2-05 Sequencer persistence and shared boot code
+- [ ] P2-06 Sequencer HTTP service
+- [ ] P2-07 Participant core: keystore, sequencer link, replay
+- [ ] P2-08 Participant lanes, pipelining and command submission
+- [ ] P2-09 Holder rule, re-anchoring and the drop hook
+- [ ] P2-10 Participant HTTP API and binary
+- [ ] P2-11 Tuning: lane count, lane lifetime and sequencing window
+- [ ] P2-12 The hw CLI: client, operator commands, evidence
+- [ ] P2-13 Demo framework, honest transcripts, scenarios S1 and S2
+- [ ] P2-14 Demo scenarios S3 to S6
+- [ ] P2-15 Demo scenario S7
+- [ ] P2-16 Network demo environment, Dockerfile and compose topology
+- [ ] P2-17 scripts/demo.sh and its exit-contract tests
+- [ ] P2-18 Phase 2 end: S1 to S7 over compose, scenario wall time, push
+- [ ] P3-01 QuantumDay records in the ledger {stream: quantum-day}
+- [ ] P3-02 Rule 11, the Chain-delegation ban and ledger scenarios S8 and S9 {stream: quantum-day}
+- [ ] P3-03 The Proposal template {stream: treasury}
+- [ ] P3-04 The Treasury template {stream: treasury}
+- [ ] P3-05 Register Treasury and Proposal; ledger scenario S10
+- [ ] P3-06 Participant Static lanes and the automatic switch
+- [ ] P3-07 Governance keys and quantum-day scheduling in the CLI
+- [ ] P3-08 Treasury commands and multi-party submissions in the CLI
+- [ ] P3-09 Demo scenarios S8 and S9
+- [ ] P3-10 Demo scenario S10
+- [ ] P3-11 Tuning: quantum-day notice period
+- [ ] P3-12 Phase 3 end: push and manual checks
+- [ ] P4-01 hw-adversary core: observe, wait, recover, forge
+- [ ] P4-02 hw-adversary service: tap, front-runner, control API, compose
+- [ ] P4-03 Demo scenario S11
+- [ ] P4-04 Demo scenario S12
+- [ ] P4-05 Tuning: adversary delay
+- [ ] P4-06 hw-bench: results model, sizes, primitive timings
+- [ ] P4-07 hw-bench: in-process throughput and the arithmetic rows
+- [ ] P4-08 hw-bench: report generator
+- [ ] P4-09 End-to-end benchmarks, compose.bench.yaml and scripts/bench.sh
+- [ ] P4-10 Tuning: batch interval, batch size, pipeline depth, target TPS
+- [ ] P4-11 Full benchmark run and the committed report
+- [ ] P4-12 README and the pipelining note
+- [ ] P4-13 Phase 4 end: push and manual checks
+
+## Log
+
+(one entry per task, appended by implement)
