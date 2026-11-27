@@ -19,7 +19,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-06 Transcript normaliser and typed measured values
 - [x] P1-07 Negative-control harness; S1 assertions and controls
 - [x] P1-08 S2, S3 and S4 assertions and controls
-- [ ] P1-09 S5 and S6 assertions and controls
+- [x] P1-09 S5 and S6 assertions and controls
 - [ ] P1-10 S7 assertions and controls
 - [ ] P1-11 S8 and S9 assertions and controls
 - [ ] P1-12 S10 assertions and controls
@@ -147,3 +147,7 @@ tests/common/mod.rs: Tamper (DemoEnv decorator over Rc<RefCell<Box<dyn DemoEnv>>
 ### P1-08 — 8e13f1b
 
 S2 (E1,E2), S3 (E1-E3), S4 (E1,E2) have ASSERTIONS and numbered checks; Expect lines with two checks reuse the id. measured_* typed methods and measured_id(lane) added (new transcript lines: lane/short_lane/lane_l1..l3). 7 controls in negative_controls.rs with helpers code(), accept_all_with(); Tamper unchanged. Control tricks: S2-E1 marks any repeated submission envelope accepted; S4-E1 flips only the first revoked submission; S4-E2 flips the only accepted submission to revoked.
+
+### P1-09 — af04d57
+
+S5 (E1,E2) and S6 (E1-E3) numbered; 5 controls added. Interpretation: S5 fetches evidence twice (tamperings from the 2nd fetch), picks the "other batch" by feed position not height; batch_height printed in env_dependent closure (varies by run history); parties/contract ids via measured_id. S6-E3 control learns A's root pk from the batches rule and appends it to A's contract args; S6-E2 uses a stand-in signatory [0xBB;32]. Stateful rules (call counter, Rc<Cell> shared between rules) work with the existing Rules; common/mod.rs unchanged.
