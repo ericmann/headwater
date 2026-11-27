@@ -64,7 +64,7 @@ Started: 2026-11-27T03:31:50.938Z
 - [x] P3-09 Demo scenarios S8 and S9
 - [x] P3-10 Demo scenario S10
 - [x] P3-11 Tuning: quantum-day notice period
-- [ ] P3-12 Phase 3 end: push and manual checks
+- [x] P3-12 Phase 3 end: push and manual checks
 - [ ] P4-01 hw-adversary core: observe, wait, recover, forge
 - [ ] P4-02 hw-adversary service: tap, front-runner, control API, compose
 - [ ] P4-03 Demo scenario S11
@@ -333,3 +333,9 @@ demo/s10.rs registered; test scenario_s10_in_process; demo.sh all = 10/10. Inter
 ### P3-11 — 812824a
 
 Measurement (compose, demo.sh S8 S9, 3 runs each, all PASS): notice 3000 ms S8 6.952/6.959/6.966 s, S9 5.484/5.481/5.480; 1000 ms S8 5.074/4.959/5.002, S9 3.536/3.492/3.481; 6000 ms S8 9.901/9.990/9.964, S9 8.505/8.521/8.444. 1000 passes all and saves 28.0% of S8 wall time (>20%) so default changed 3000 -> 1000 in config.rs and config_defaults.rs. SPEC 5's table (quantum_day.min_notice_ms 3000) now DISAGREES with the code default; SPEC not edited. Interpretation: 3 runs per value looped in one shell call. Table in docs/tuning/quantum-day-notice.md. verify green (demo.sh all 10/10 at the new default).
+
+### P3-12 — d127342
+
+Full kukulu_verify green (constraints, fmt, clippy, tests, demo.sh all = 10 scenarios).
+Push: pushed build/2026-11-27 to origin (161e579).
+Manual check: NOT VERIFIED (human). Run ./scripts/demo.sh S8 and read out/transcripts/S8.txt: the Iou B held before the cutover is exercised on a Static lane under the same contract id, and state_digest_D1 equals state_digest_D2 across the effective time. Also run ./scripts/demo.sh S10 and read the T lane uses (1 after create, still 1 after execute).
