@@ -69,12 +69,12 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [x] P4-05 Guide page: submissions {stream: guide-protocol}
 - [x] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
-- [ ] P4-07 Guide page: contracts {stream: guide-protocol}
+- [~] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [x] P4-09 Guide page: adversary {stream: guide-system}
 - [x] P4-10 Guide page: running and operating {stream: guide-system}
 - [x] P4-11 Guide page: code map {stream: guide-system}
-- [~] P4-12 Guide page: verification {stream: guide-system}
+- [x] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
 - [x] P4-14 Guide page: limitations {stream: guide-context}
 - [x] P4-15 Guide page: white paper map {stream: guide-context}
@@ -392,3 +392,8 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 docs/guide/06-ordering-and-evidence.md: record time, ordering service role, header table, Merkle, attestation, 8 divergences, evidence bundle and its 4 errors, genesis/domain, restart (sequencer files, participant lane restore), flows submission-end-to-end (3 participants), evidence-offline, participant-restart-catch-up. guide.rs 10 pass, check-docs 3 blocks ok, verify green.
 Interpretation: names Divergence/EvidenceError variants as the code has them (backticked); restart section follows open_or_init and restore_lane_book.
+
+### P4-12 — 72a7a3f
+
+docs/guide/13-verification.md written: layers flowchart, rule/property/vector/scenario/sim/mutation/compose/bench/claims/guide sections, preflight step table with flags, 11-row manual-check replacement table, what is not verified. Names scripts/fresh-clone.sh, which P4-21 adds later (a later guide test that checks paths passes once it exists). verify green; check-docs ok.
+Manual check: none; covered by ./scripts/preflight.sh
