@@ -173,3 +173,73 @@ fn list_count_above_remaining_input_is_overrun() {
     let r = from_bytes::<Vec<ZeroWidth>>(&[0, 0, 0, 5], LIMIT);
     assert_eq!(r.err(), Some(CanonError::Overrun));
 }
+
+#[test]
+fn canon_error_display_names_each_failure() {
+    for (error, text) in [
+        (CanonError::TrailingBytes, "trailing bytes"),
+        (CanonError::UnknownVariant, "unknown variant index"),
+        (CanonError::Overrun, "length runs past the input"),
+        (CanonError::TooLong, "length above the limit"),
+        (CanonError::BadUtf8, "invalid utf-8"),
+        (CanonError::BadOption, "option tag is neither 0 nor 1"),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
+}
+
+#[test]
+fn writer_raw_appends_unprefixed_bytes() {
+    let mut w = Writer::new();
+    w.raw(&[1, 2, 3]);
+    assert_eq!(w.as_slice(), &[1, 2, 3]);
+    // A chain keeps writing to the same writer.
+    w.raw(&[4]).raw(&[5, 6]).u8(7);
+    assert_eq!(w.finish(), vec![1, 2, 3, 4, 5, 6, 7]);
+}
+
+#[test]
+fn writer_is_empty_tracks_its_content() {
+    let mut w = Writer::new();
+    assert!(w.is_empty());
+    w.u8(0);
+    assert!(!w.is_empty());
+}
+
+#[test]
+fn writer_as_slice_is_what_was_written_so_far() {
+    let mut w = Writer::new();
+    assert_eq!(w.as_slice(), &[] as &[u8]);
+    w.u32(0x0a0b_0c0d).u8(9);
+    assert_eq!(w.as_slice(), &[0x0a, 0x0b, 0x0c, 0x0d, 9]);
+    assert_eq!(w.finish(), vec![0x0a, 0x0b, 0x0c, 0x0d, 9]);
+}
+
+#[test]
+fn reader_reports_the_limit_it_was_given() {
+    assert_eq!(Reader::new(&[], 7).max_len(), 7);
+    assert_eq!(Reader::new(&[1, 2], 4096).max_len(), 4096);
+}
+
+#[test]
+fn length_prefix_equal_to_max_is_allowed() {
+    // The limit is inclusive: a prefix of exactly max_len passes, one more does not.
+    assert_eq!(Reader::new(&[0, 0, 0, 3], 3).count(), Ok(3));
+    assert_eq!(
+        Reader::new(&[0, 0, 0, 4], 3).count(),
+        Err(CanonError::TooLong)
+    );
+    let mut r = Reader::new(&[0, 0, 0, 2, 0xaa, 0xbb], 2);
+    assert_eq!(r.bytes(), Ok(&[0xaa, 0xbb][..]));
+    assert_eq!(
+        from_bytes::<Vec<u8>>(&[0, 0, 0, 2, 1, 2], 6),
+        Ok(vec![1, 2])
+    );
+}
+
+#[test]
+fn a_borrowed_str_encodes_like_a_string() {
+    assert_eq!(to_bytes("hi"), vec![0, 0, 0, 2, b'h', b'i']);
+    assert_eq!(to_bytes("hi"), to_bytes(&"hi".to_string()));
+    assert_eq!(to_bytes(""), vec![0, 0, 0, 0]);
+}

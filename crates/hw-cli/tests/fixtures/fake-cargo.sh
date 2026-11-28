@@ -7,7 +7,8 @@
 #   FAKE_MUTANTS_VERSION   what `cargo mutants --version` reports (unset: not installed)
 #   FAKE_MUTANTS_CAUGHT    how many mutants a run writes to caught.txt (default 3)
 #   FAKE_MUTANTS_MISSED    how many it writes to missed.txt (default 0)
-#   FAKE_MUTANTS_MISS_RE   a run whose -F regex contains this text misses its mutant
+#   FAKE_MUTANTS_CAUGHT_LIST  file whose lines a run with -F writes to caught.txt
+#   FAKE_MUTANTS_MISSED_LIST  file whose lines a run with -F writes to missed.txt
 #   FAKE_MUTANTS_LIST      how many lines `--list` prints (default 5)
 echo "cargo $*" >> "${FAKE_STEP_LOG:?}"
 if [ "${1:-}" = "install" ]; then
@@ -51,13 +52,15 @@ if [ "${1:-}" = "mutants" ]; then
   caught="${FAKE_MUTANTS_CAUGHT:-3}"
   missed="${FAKE_MUTANTS_MISSED:-0}"
   if [ -n "$re" ]; then
-    # A targeted run is one mutant, caught unless the test says it is missed.
-    caught=1
+    # A targeted run reports exactly the mutants the test lists.
+    caught=0
     missed=0
-    if [ -n "${FAKE_MUTANTS_MISS_RE:-}" ] && [[ "$re" == *"$FAKE_MUTANTS_MISS_RE"* ]]; then
-      caught=0
-      missed=1
+    if [ -n "${FAKE_MUTANTS_CAUGHT_LIST:-}" ]; then cat "$FAKE_MUTANTS_CAUGHT_LIST" >> "$dir/caught.txt"; fi
+    if [ -n "${FAKE_MUTANTS_MISSED_LIST:-}" ]; then
+      cat "$FAKE_MUTANTS_MISSED_LIST" >> "$dir/missed.txt"
+      exit 2
     fi
+    exit 0
   fi
   for ((n = 1; n <= caught; n++)); do echo "mutant $n" >> "$dir/caught.txt"; done
   for ((n = 1; n <= missed; n++)); do echo "mutant $n" >> "$dir/missed.txt"; done

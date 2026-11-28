@@ -240,52 +240,93 @@ fn check_fails_when_the_killed_table_is_missing_or_empty() {
     );
 }
 
+/// The lines cargo-mutants would write for the two rows of `TABLE`.
+const CAUGHT_A: &str = "crates/hw-ledger/src/a.rs:10:5: replace f -> bool with true";
+const CAUGHT_B: &str = "crates/hw-types/src/canon.rs:20:5: replace || with && in g";
+
+fn list(dir: &Path, name: &str, lines: &[&str]) -> String {
+    let path = dir.join(name);
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    path.display().to_string()
+}
+
 #[test]
 fn check_passes_when_every_listed_mutant_is_caught() {
     let c = checkout();
     c.write_table(TABLE);
-    let o = c.run(&["--check"], &[("FAKE_MUTANTS_VERSION", "x")]);
+    let caught = list(&c.root(), "caught.list", &[CAUGHT_A, CAUGHT_B]);
+    let o = c.run(
+        &["--check"],
+        &[
+            ("FAKE_MUTANTS_VERSION", "x"),
+            ("FAKE_MUTANTS_CAUGHT_LIST", &caught),
+        ],
+    );
     assert!(o.status.success(), "{}", text(&o));
     assert!(text(&o).contains("2 mutants caught"), "{}", text(&o));
-    // Only the two listed mutants were re-run, each by a regex that allows any line and
-    // column and keeps the mutation text literal (the pipes are escaped).
+    // One run covers both rows, each by a regex that allows any line and column and
+    // keeps the mutation text literal (the pipes are escaped).
     let runs: Vec<String> = c
         .calls()
         .into_iter()
         .filter(|l| l.contains(" -F "))
         .collect();
-    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let run = &runs[0];
+    assert!(run.contains("-f crates/hw-ledger/src/a.rs"), "{run}");
+    assert!(run.contains("-f crates/hw-types/src/canon.rs"), "{run}");
     assert!(
-        runs[0].contains(":[0-9]+:[0-9]+: replace f -> bool with true$"),
-        "{}",
-        runs[0]
+        run.contains(":[0-9]+:[0-9]+: replace f -> bool with true$)"),
+        "{run}"
     );
-    assert!(
-        runs[1].contains("replace \\|\\| with && in g$"),
-        "{}",
-        runs[1]
-    );
+    assert!(run.contains("replace \\|\\| with && in g$)"), "{run}");
 }
 
 #[test]
 fn check_fails_when_a_listed_mutant_is_missed() {
     let c = checkout();
     c.write_table(TABLE);
+    let caught = list(&c.root(), "caught.list", &[CAUGHT_A]);
+    let missed = list(&c.root(), "missed.list", &[CAUGHT_B]);
     let o = c.run(
         &["--check"],
         &[
             ("FAKE_MUTANTS_VERSION", "x"),
-            ("FAKE_MUTANTS_MISS_RE", "canon"),
+            ("FAKE_MUTANTS_CAUGHT_LIST", &caught),
+            ("FAKE_MUTANTS_MISSED_LIST", &missed),
         ],
     );
     assert!(!o.status.success());
     let out = text(&o);
     assert!(
-        out.contains("not caught: crates/hw-types/src/canon.rs: replace || with && in g"),
+        out.contains(
+            "not caught (missed or timed out): crates/hw-types/src/canon.rs: replace || with && in g"
+        ),
         "{out}"
     );
     // The other listed mutant is still reported as caught.
     assert!(out.contains("caught: crates/hw-ledger/src/a.rs"), "{out}");
+}
+
+#[test]
+fn check_fails_when_a_listed_mutant_was_not_generated() {
+    let c = checkout();
+    c.write_table(TABLE);
+    // Only one of the two rows exists in the source any more.
+    let caught = list(&c.root(), "caught.list", &[CAUGHT_A]);
+    let o = c.run(
+        &["--check"],
+        &[
+            ("FAKE_MUTANTS_VERSION", "x"),
+            ("FAKE_MUTANTS_CAUGHT_LIST", &caught),
+        ],
+    );
+    assert!(!o.status.success());
+    assert!(
+        text(&o).contains("no such mutant was generated): crates/hw-types/src/canon.rs"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]

@@ -37,6 +37,9 @@ of `hw-types` and `lane_key.rs` were not mutated in this pass.
 ## Survivors
 
 One row for each mutant that was missed or timed out. `open` means no test kills it yet.
+The `hw-types` rows that this pass found were killed by new tests and moved to the next
+section. `hw-contracts` was outside the restricted scope, so it has no row here: it was
+not examined, not found clean.
 
 | File | Mutation | Status |
 |---|---|---|
@@ -50,17 +53,6 @@ One row for each mutant that was missed or timed out. `open` means no test kills
 | crates/hw-ledger/src/hashes.rs | replace batch_hash -> [u8; 32] with [1; 32] | open |
 | crates/hw-ledger/src/merkle.rs | replace ^ with | in root_from_path | open |
 | crates/hw-ledger/src/submission.rs | replace > with >= in structural_checks | open |
-| crates/hw-types/src/canon.rs | replace <impl std::fmt::Display for CanonError>::fmt -> std::fmt::Result with Ok(Default::default()) | open |
-| crates/hw-types/src/canon.rs | replace Writer::raw -> &mut Self with Box::leak(Box::new(Default::default())) | open |
-| crates/hw-types/src/canon.rs | replace Writer::is_empty -> bool with true | open |
-| crates/hw-types/src/canon.rs | replace Writer::is_empty -> bool with false | open |
-| crates/hw-types/src/canon.rs | replace Writer::as_slice -> &[u8] with Vec::leak(Vec::new()) | open |
-| crates/hw-types/src/canon.rs | replace Writer::as_slice -> &[u8] with Vec::leak(vec![0]) | open |
-| crates/hw-types/src/canon.rs | replace Writer::as_slice -> &[u8] with Vec::leak(vec![1]) | open |
-| crates/hw-types/src/canon.rs | replace Reader<'a>::max_len -> u32 with 0 | open |
-| crates/hw-types/src/canon.rs | replace Reader<'a>::max_len -> u32 with 1 | open |
-| crates/hw-types/src/canon.rs | replace > with >= in Reader<'a>::count | open |
-| crates/hw-types/src/canon.rs | replace <impl Encode for str>::encode with () | open |
 | crates/hw-ledger/src/merkle.rs | replace > with == in merkle_root | open |
 | crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_root | open |
 | crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_path | open |
@@ -70,8 +62,9 @@ One row for each mutant that was missed or timed out. `open` means no test kills
 
 Mutants that a test written for them now kills. `./scripts/mutants.sh --check` re-runs
 exactly these. The first four are the length guards of `crates/hw-types/src/canon.rs`
-that 0.1 review fix R1-02 wrote two tests for; each was re-run with only that test
-selected and was caught.
+that 0.1 review fix R1-02 wrote two tests for. The next eleven are the `canon.rs`
+survivors of the pass, killed by the tests added in `crates/hw-types/tests/canon.rs`.
+Each was re-run with only its test file selected and was caught.
 
 | File | Mutation | Test |
 |---|---|---|
@@ -79,6 +72,17 @@ selected and was caught.
 | crates/hw-types/src/canon.rs | replace > with < in Reader<'a>::count | length_prefix_above_max_is_too_long_even_when_input_fits |
 | crates/hw-types/src/canon.rs | replace > with == in decode_items | list_count_above_remaining_input_is_overrun |
 | crates/hw-types/src/canon.rs | replace > with < in decode_items | list_count_above_remaining_input_is_overrun |
+| crates/hw-types/src/canon.rs | replace <impl std::fmt::Display for CanonError>::fmt -> std::fmt::Result with Ok(Default::default()) | canon_error_display_names_each_failure |
+| crates/hw-types/src/canon.rs | replace Writer::raw -> &mut Self with Box::leak(Box::new(Default::default())) | writer_raw_appends_unprefixed_bytes |
+| crates/hw-types/src/canon.rs | replace Writer::is_empty -> bool with true | writer_is_empty_tracks_its_content |
+| crates/hw-types/src/canon.rs | replace Writer::is_empty -> bool with false | writer_is_empty_tracks_its_content |
+| crates/hw-types/src/canon.rs | replace Writer::as_slice -> &[u8] with Vec::leak(Vec::new()) | writer_as_slice_is_what_was_written_so_far |
+| crates/hw-types/src/canon.rs | replace Writer::as_slice -> &[u8] with Vec::leak(vec![0]) | writer_as_slice_is_what_was_written_so_far |
+| crates/hw-types/src/canon.rs | replace Writer::as_slice -> &[u8] with Vec::leak(vec![1]) | writer_as_slice_is_what_was_written_so_far |
+| crates/hw-types/src/canon.rs | replace Reader<'a>::max_len -> u32 with 0 | reader_reports_the_limit_it_was_given |
+| crates/hw-types/src/canon.rs | replace Reader<'a>::max_len -> u32 with 1 | reader_reports_the_limit_it_was_given |
+| crates/hw-types/src/canon.rs | replace > with >= in Reader<'a>::count | length_prefix_equal_to_max_is_allowed |
+| crates/hw-types/src/canon.rs | replace <impl Encode for str>::encode with () | a_borrowed_str_encodes_like_a_string |
 
 ## Equivalent
 

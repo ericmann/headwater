@@ -97,30 +97,51 @@ if [ "$mode" = "check" ]; then
     echo "mutants: no rows under '## Killed by new tests' in $table" >&2
     exit 1
   fi
+  # One cargo-mutants run for every row: a regex per row (any line and column, the
+  # file and the mutation text literal), joined by `|`, so the build and the baseline
+  # test run happen once.
   mkdir -p out/mutants
-  status=0
-  n=0
+  outdir="out/mutants/check"
+  rm -rf "$outdir"
+  combined=""
+  check_files=()
   for row in "${rows[@]}"; do
-    n=$((n + 1))
     file="${row%%$'\t'*}"
     mutation="${row#*$'\t'}"
-    # Any line and column; the file path and the mutation text are literal.
     esc_file="$(printf '%s' "$file" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"
     esc_mut="$(printf '%s' "$mutation" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"
-    re="${esc_file}:[0-9]+:[0-9]+: ${esc_mut}\$"
-    outdir="out/mutants/check-$n"
-    rm -rf "$outdir"
-    set +e
-    cargo mutants --timeout "$timeout_secs" --jobs "$jobs" -o "$outdir" -f "$file" -F "$re" "${test_args[@]}" >/dev/null 2>&1
-    set -e
-    caught="$(count_lines "$outdir/mutants.out/caught.txt")"
-    missed="$(count_lines "$outdir/mutants.out/missed.txt")"
-    timed_out="$(count_lines "$outdir/mutants.out/timeout.txt")"
-    if [ "$caught" -eq 0 ] || [ "$missed" -ne 0 ] || [ "$timed_out" -ne 0 ]; then
-      echo "mutants: not caught: $file: $mutation (caught $caught, missed $missed, timeout $timed_out)" >&2
+    combined="${combined:+$combined|}(${esc_file}:[0-9]+:[0-9]+: ${esc_mut}\$)"
+    case " ${check_files[*]:-} " in
+      *" $file "*) ;;
+      *) check_files+=("$file") ;;
+    esac
+  done
+  check_file_args=()
+  for f in "${check_files[@]}"; do
+    check_file_args+=(-f "$f")
+  done
+  set +e
+  cargo mutants --timeout "$timeout_secs" --jobs "$jobs" -o "$outdir" "${check_file_args[@]}" -F "$combined" "${test_args[@]}" >/dev/null 2>&1
+  set -e
+  # `file:line:col: mutation` becomes `file: mutation`.
+  normalise() {
+    if [ -f "$1" ]; then sed -E 's/^([^:]+):[0-9]+:[0-9]+: /\1: /' "$1"; fi
+  }
+  normalise "$outdir/mutants.out/caught.txt" >"$outdir/caught.norm"
+  { normalise "$outdir/mutants.out/missed.txt"; normalise "$outdir/mutants.out/timeout.txt"; } >"$outdir/not-caught.norm"
+  status=0
+  for row in "${rows[@]}"; do
+    file="${row%%$'\t'*}"
+    mutation="${row#*$'\t'}"
+    want="$file: $mutation"
+    if grep -Fxq -- "$want" "$outdir/not-caught.norm"; then
+      echo "mutants: not caught (missed or timed out): $file: $mutation" >&2
       status=1
-    else
+    elif grep -Fxq -- "$want" "$outdir/caught.norm"; then
       echo "mutants: caught: $file: $mutation"
+    else
+      echo "mutants: not caught (no such mutant was generated): $file: $mutation" >&2
+      status=1
     fi
   done
   if [ "$status" -ne 0 ]; then
