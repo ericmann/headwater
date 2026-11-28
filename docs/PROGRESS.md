@@ -62,7 +62,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-11 Storyboard and hw tour check
 - [x] P3-12 hw tour build and docs/video/README.md
 - [x] P3-13 scripts/tour.sh and the tour step of preflight
-- [ ] P3-14 Phase 3 end: preflight green, push
+- [x] P3-14 Phase 3 end: preflight green, push
 - [ ] P4-01 Guide skeleton: actors, glossary and the test file
 - [ ] P4-02 scripts/check-docs.sh
 - [ ] P4-03 Guide page: cryptography {stream: guide-protocol}
@@ -321,3 +321,7 @@ hw tour build [--storyboard --transcripts --bench --claims --root -o] via comman
 ### P3-13 — 6205bde
 
 scripts/tour.sh: demo.sh S1 S2 S5 S6 S10 S8 S11 S12; reuses out/bench/results.json only if it holds "quick": false and the current short commit, else bench.sh --quick and out/bench/quick/results.json; removes a stale tour.json, runs hw tour build, fails if the file is missing or empty. preflight.sh: 15th step `tour` after bench-check (flags late docker bench tour), skipped with a reason when bench is skipped or --scenarios lacks a tour scenario ("--scenarios lacks S12"). tour_script.rs 7 tests, preflight_script.rs +2 (existing indexes moved to 15 steps; fake cargo wrapper keeps the shared fixture untouched). Ran ./scripts/tour.sh for real (exit 0): out/tour/tour.json has 9 scenes, commit 6205bde, 129/351/209/2532 resolved from the run and the quick results. verify green.
+
+### P3-14 — 0a93ca7
+
+Phase 3 end. kukulu_verify (no files) green. ./scripts/preflight.sh --bench ended preflight: PASS: typecheck, fmt, clippy, headers, deps PASS; test 388s; vectors 3s; demo 145s; smoke 12s; recovery 33s; soak 451s; bench 79s; bench-check 7s; tour 0s; mutants SKIPPED (no --full). CHANGELOG 0.2.0 extended (hw-bench median/check/evidence, thresholds.toml, floor_ratio_ppm 250000 with SPEC 5 disagreement, digest cache not kept, evidence.sh, api.md, CLAIMS.md and README claim ids, storyboard/hw tour/tour.sh). Push: pushed build/2026-11-27-2 to origin (eaefef7..0a93ca7). Manual check: none; covered by ./scripts/preflight.sh
