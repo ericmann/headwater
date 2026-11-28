@@ -13,7 +13,7 @@ use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_ledger::evidence::{EvidenceError, verify_evidence};
 use hw_participant::{LaneKind, LaneRequest};
 use hw_sequencer::boot::load_config;
-use hw_types::batch::Evidence;
+use hw_types::batch::{Batch, Evidence, decode_batches};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, PartyId, SubmissionId};
@@ -79,6 +79,32 @@ pub enum Cmd {
     QuantumDay {
         #[command(subcommand)]
         cmd: QuantumDayCmd,
+    },
+    /// Active contracts of a participant, one line each
+    Contracts {
+        #[arg(long)]
+        participant: String,
+        /// Only this template.
+        #[arg(long)]
+        template: Option<String>,
+        /// Only contracts this party is a signatory or observer of.
+        #[arg(long)]
+        party: Option<String>,
+    },
+    /// The sequencer's batches, one line each
+    Batches {
+        #[arg(long)]
+        sequencer: String,
+        /// First height to list; default 1.
+        #[arg(long)]
+        from: Option<u64>,
+    },
+    /// What a participant knows about a submission
+    Submission {
+        #[arg(long)]
+        participant: String,
+        /// The 16-byte submission id, as 32 hex characters.
+        id: String,
     },
     /// Height and state digest of a participant
     Status {
@@ -214,6 +240,9 @@ pub enum LaneCmd {
 pub struct Target {
     #[arg(long)]
     pub participant: String,
+    /// Print `submission=<id>` and return without waiting for the outcome.
+    #[arg(long)]
+    pub no_wait: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -406,14 +435,8 @@ pub fn submit_and_wait(
     Ok(sid)
 }
 
-pub fn iou_issue(
-    api: &mut dyn ParticipantApi,
-    issuer: PartyId,
-    owner: PartyId,
-    amount: u64,
-    waiting: &mut Waiting<'_>,
-    out: &mut dyn Write,
-) -> Result<SubmissionId, CliError> {
+/// The request for `Iou.Create`.
+pub fn issue_request(issuer: PartyId, owner: PartyId, amount: u64) -> CommandRequest {
     let command = Command::Create {
         template: "Iou".into(),
         args: IouArgs {
@@ -423,7 +446,38 @@ pub fn iou_issue(
         }
         .to_bytes(),
     };
-    submit_and_wait(api, &CommandRequest::new(issuer, command), waiting, out)
+    CommandRequest::new(issuer, command)
+}
+
+/// The request for `Iou.Transfer`.
+pub fn transfer_request(owner: PartyId, contract: ContractId, to: PartyId) -> CommandRequest {
+    let command = Command::Exercise {
+        contract_id: contract,
+        choice: "Transfer".into(),
+        args: TransferArgs { new_owner: to }.to_bytes(),
+    };
+    CommandRequest::new(owner, command)
+}
+
+/// The request for `Iou.Redeem`.
+pub fn redeem_request(owner: PartyId, contract: ContractId) -> CommandRequest {
+    let command = Command::Exercise {
+        contract_id: contract,
+        choice: "Redeem".into(),
+        args: Vec::new(),
+    };
+    CommandRequest::new(owner, command)
+}
+
+pub fn iou_issue(
+    api: &mut dyn ParticipantApi,
+    issuer: PartyId,
+    owner: PartyId,
+    amount: u64,
+    waiting: &mut Waiting<'_>,
+    out: &mut dyn Write,
+) -> Result<SubmissionId, CliError> {
+    submit_and_wait(api, &issue_request(issuer, owner, amount), waiting, out)
 }
 
 pub fn iou_transfer(
@@ -434,12 +488,7 @@ pub fn iou_transfer(
     waiting: &mut Waiting<'_>,
     out: &mut dyn Write,
 ) -> Result<SubmissionId, CliError> {
-    let command = Command::Exercise {
-        contract_id: contract,
-        choice: "Transfer".into(),
-        args: TransferArgs { new_owner: to }.to_bytes(),
-    };
-    submit_and_wait(api, &CommandRequest::new(owner, command), waiting, out)
+    submit_and_wait(api, &transfer_request(owner, contract, to), waiting, out)
 }
 
 pub fn iou_redeem(
@@ -449,12 +498,126 @@ pub fn iou_redeem(
     waiting: &mut Waiting<'_>,
     out: &mut dyn Write,
 ) -> Result<SubmissionId, CliError> {
-    let command = Command::Exercise {
-        contract_id: contract,
-        choice: "Redeem".into(),
-        args: Vec::new(),
+    submit_and_wait(api, &redeem_request(owner, contract), waiting, out)
+}
+
+/// Submit once and print `submission=<id>` without waiting for the outcome. A busy
+/// participant is an error: the caller decides whether to try again.
+pub fn submit_no_wait(
+    api: &mut dyn ParticipantApi,
+    req: &CommandRequest,
+    out: &mut dyn Write,
+) -> Result<SubmissionId, CliError> {
+    let sid = api.submit_command(req)?;
+    write_line(out, format!("submission={}", sid.to_hex()))?;
+    Ok(sid)
+}
+
+/// One line per active contract: `id=<hex> template=<name> args=<hex>`. An empty result
+/// prints nothing.
+pub fn contracts_list(
+    api: &mut dyn ParticipantApi,
+    template: Option<&str>,
+    party: Option<PartyId>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    for c in api.contracts(template, party)? {
+        write_line(
+            out,
+            format!(
+                "id={} template={} args={}",
+                c.id.to_hex(),
+                c.template,
+                hexfmt::encode(&c.args)
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// One line per batch: `height=<n> count=<n> first_time=<t> last_time=<t> state_digest=<hex>`.
+pub fn batches_print(batches: &[Batch], out: &mut dyn Write) -> Result<(), CliError> {
+    for b in batches {
+        let h = &b.header;
+        write_line(
+            out,
+            format!(
+                "height={} count={} first_time={} last_time={} state_digest={}",
+                h.height,
+                h.count,
+                h.first_time,
+                h.last_time,
+                hexfmt::encode(&h.state_digest)
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// The batches the sequencer at `url` holds from height `from` (default 1).
+pub fn fetch_batches(url: &str, from: Option<u64>) -> Result<Vec<Batch>, CliError> {
+    let config = load_config().map_err(CliError::Usage)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(http_timeout(&config)))
+        .build()
+        .into();
+    let transport = |e: String| CliError::Api(ApiError::Transport(e));
+    let mut resp = agent
+        .get(format!(
+            "{}/v1/batches?from={}",
+            url.trim_end_matches('/'),
+            from.unwrap_or(1)
+        ))
+        .call()
+        .map_err(|e| transport(e.to_string()))?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .with_config()
+        .limit(u64::MAX)
+        .read_to_vec()
+        .map_err(|e| transport(e.to_string()))?;
+    if status != 200 {
+        return Err(CliError::Api(ApiError::Server(format!(
+            "batches: status {status}"
+        ))));
+    }
+    decode_batches(&body, u32::MAX)
+        .map_err(|e| CliError::Api(ApiError::Server(format!("undecodable batches: {e:?}"))))
+}
+
+/// `hw batches`: fetch and print.
+pub fn batches_list(url: &str, from: Option<u64>, out: &mut dyn Write) -> Result<(), CliError> {
+    batches_print(&fetch_batches(url, from)?, out)
+}
+
+/// `pending`, or `<outcome> record_time=<t> height=<n> submission=<id>`, and
+/// ` resubmitted_as=<id>` when the participant signed the command again.
+pub fn submission_show(
+    api: &mut dyn ParticipantApi,
+    sid: SubmissionId,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let (mut line, again) = match api.submission(sid)? {
+        SubmissionView::Pending { resubmitted_as } => ("pending".to_string(), resubmitted_as),
+        SubmissionView::Done {
+            record_time,
+            outcome,
+            height,
+            resubmitted_as,
+        } => (
+            format!(
+                "{outcome} record_time={record_time} height={height} submission={}",
+                sid.to_hex()
+            ),
+            resubmitted_as,
+        ),
     };
-    submit_and_wait(api, &CommandRequest::new(owner, command), waiting, out)
+    if let Some(next) = again {
+        line.push_str(&format!(" resubmitted_as={}", next.to_hex()));
+    }
+    write_line(out, line)
 }
 
 pub fn status(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), CliError> {
@@ -747,6 +910,45 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     issuer,
                     owner,
                     amount,
+                } if target.no_wait => submit_no_wait(
+                    &mut http_participant(&target.participant)?,
+                    &issue_request(party(issuer, "issuer")?, party(owner, "owner")?, *amount),
+                    out,
+                )
+                .map(|_| ()),
+                IouCmd::Transfer {
+                    target,
+                    owner,
+                    contract,
+                    to,
+                } if target.no_wait => submit_no_wait(
+                    &mut http_participant(&target.participant)?,
+                    &transfer_request(
+                        party(owner, "owner")?,
+                        ContractId(hex_id::<32>(contract, "contract")?),
+                        party(to, "to")?,
+                    ),
+                    out,
+                )
+                .map(|_| ()),
+                IouCmd::Redeem {
+                    target,
+                    owner,
+                    contract,
+                } if target.no_wait => submit_no_wait(
+                    &mut http_participant(&target.participant)?,
+                    &redeem_request(
+                        party(owner, "owner")?,
+                        ContractId(hex_id::<32>(contract, "contract")?),
+                    ),
+                    out,
+                )
+                .map(|_| ()),
+                IouCmd::Issue {
+                    target,
+                    issuer,
+                    owner,
+                    amount,
                 } => iou_issue(
                     &mut http_participant(&target.participant)?,
                     party(issuer, "issuer")?,
@@ -842,6 +1044,22 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             in_process,
             list,
         } => crate::demo::cli(ids, transcripts, *in_process, *list, out),
+        Cmd::Contracts {
+            participant,
+            template,
+            party: p,
+        } => contracts_list(
+            &mut http_participant(participant)?,
+            template.as_deref(),
+            p.as_deref().map(|p| party(p, "party")).transpose()?,
+            out,
+        ),
+        Cmd::Batches { sequencer, from } => batches_list(sequencer, *from, out),
+        Cmd::Submission { participant, id } => submission_show(
+            &mut http_participant(participant)?,
+            SubmissionId(hex_id::<16>(id, "submission id")?),
+            out,
+        ),
         Cmd::Status {
             participant,
             sequencer,
