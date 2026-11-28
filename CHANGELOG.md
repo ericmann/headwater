@@ -18,6 +18,13 @@ Breaking: no
 - Participant restart recovery: a restarted participant rebuilds its lane book from its keystore and replayed log (open `Static` lanes stay usable, open `Chain` lanes are superseded by the holder rule), and adopts lanes whose delegation was sequenced after its replay point.
 - `scripts/smoke.sh` and `scripts/recovery.sh`, and their `smoke` and `recovery` steps in `preflight.sh`: the compose stack is brought up and an `Iou` issued and transferred with three equal state digests; participant b and then the sequencer are restarted in the middle of a workload and nothing is lost or doubled.
 - New `hw` subcommands `contracts`, `batches` and `submission`, and `--no-wait` on `hw iou issue`, `transfer` and `redeem`.
+- Benchmarks as evidence: `hw-bench median` (the median of several runs, flagging keys whose runs disagree by more than ten percent), `hw-bench check` (sizes exact, throughput against a share of the baseline) and `hw-bench evidence` (twenty slots, `machine.json`, `slots.json` and `EVIDENCE.md`); `docs/bench/RESULTS.md` now shows the runs side by side.
+- `docs/bench/thresholds.toml`: the sizes, the full-run and quick-run baselines, the timings and the machine, from three full runs and three quick runs; `./scripts/bench.sh --quick` is followed by `hw-bench check` in verification and in `preflight.sh --bench`.
+- Tuning: `bench.floor_ratio_ppm` now defaults to 250000 (it was 500000), from the lowest-to-median ratios of the repeated runs (`docs/tuning/bench-floor.md`); SPEC section 5 still says 500000. A cached state digest was measured and not kept (`docs/tuning/state-digest.md`).
+- `scripts/evidence.sh`: every scenario over compose, three full benchmarks, their median, the regenerated results table and the evidence slots, in one command (about forty minutes; not a preflight step).
+- `docs/api.md`: every route and field of the sequencer, the participant, the adversary and its forwarding tap, checked against the routers by a test.
+- `docs/CLAIMS.md`: every claim of the repository with its evidence (a test, a scenario assertion or a benchmark key); each number in the README carries a claim id, and a test checks the ledger against the tests, assertions and thresholds it cites.
+- `docs/video/storyboard.toml`, `hw tour check`, `hw tour build` and `scripts/tour.sh`: the narration of a nine-scene tour with no digit in it, checked statically under `cargo test` and resolved against a real run into `out/tour/tour.json` (documented in `docs/video/README.md`); `preflight.sh --bench` ends with a `tour` step.
 - Five new configuration keys: `sim.steps`, `sim.parties`, `sim.fault_rate_ppm`, `sim.soak_seeds` and `bench.floor_ratio_ppm`.
 
 ## [0.1.0]
