@@ -31,7 +31,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-18 Mutation survivors in hw-types and hw-contracts
 - [x] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
 - [x] P1-20 Phase 1 end: preflight green, push
-- [ ] P2-01 Config keys for the simulation and the benchmark floor
+- [x] P2-01 Config keys for the simulation and the benchmark floor
 - [ ] P2-02 Applier hook for a ledger under test
 - [ ] P2-03 Participant restart: lanes after a restart
 - [ ] P2-04 hw-sim crate: seeded randomness and the in-memory world
@@ -197,3 +197,7 @@ hw-ledger: tests/hashes.rs (4 tests, hash == h(tag, preimage) and distinct input
 Phase 1 end. CHANGELOG 0.2.0 extended with four bullets (vector provenance, transcripts and goldens, assertion ids and negative controls, mutation pass). kukulu_verify (no files) green; ./scripts/preflight.sh --bench: demo 145s, bench 78s, mutants SKIPPED (no --full), preflight: PASS. docs/testing/mutants.md exists with an empty Survivors table. Push: pushed to origin.
 Manual check: none; covered by ./scripts/preflight.sh
 Manual check: NOT VERIFIED (human)
+
+### P2-01 — 0cd6e1b
+
+Config gained section `sim` (steps 2000, parties 4, fault_rate_ppm 20000 [ASSUMPTION, tuned P2-14], soak_seeds 200 [ASSUMPTION, tuned P2-14]) and bench.floor_ratio_ppm 500000 [ASSUMPTION, tuned P3-08]; KEYS now 30, wired through get/set/TOML/env (HW_SIM_*, HW_BENCH_FLOOR_RATIO_PPM); forwarded in compose.yaml and compose.bench.yaml. Tests: 4 in config_defaults.rs. SPEC table unchanged (no default changed).
