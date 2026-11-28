@@ -485,3 +485,24 @@ fn no_claim_says_the_design_is_faster() {
         assert!(!doc.contains(word), "{word}");
     }
 }
+
+#[test]
+fn claim_ids_used_in_the_storyboard_exist() {
+    let ids: Vec<String> = claims().into_iter().map(|c| c.id).collect();
+    let storyboard = read("docs/video/storyboard.toml");
+    let mut seen = 0;
+    // Every `C-nn` the storyboard names, in a scene's `claims` or a placeholder.
+    for word in storyboard.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+        if word.len() == 4
+            && word.starts_with("C-")
+            && word[2..].chars().all(|c| c.is_ascii_digit())
+        {
+            seen += 1;
+            assert!(
+                ids.iter().any(|i| i == word),
+                "{word} is not in docs/CLAIMS.md"
+            );
+        }
+    }
+    assert!(seen > 0, "the storyboard names no claim");
+}

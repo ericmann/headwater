@@ -65,6 +65,11 @@ pub enum Cmd {
         #[arg(long)]
         list: bool,
     },
+    /// The tour storyboard
+    Tour {
+        #[command(subcommand)]
+        cmd: TourCmd,
+    },
     /// Multi-party treasuries
     Treasury {
         #[command(subcommand)]
@@ -117,6 +122,20 @@ pub enum Cmd {
         /// Print the sequencer's height instead.
         #[arg(long)]
         sequencer: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TourCmd {
+    /// Check a storyboard against the claims ledger and the protocol, without a run.
+    Check {
+        #[arg(long, default_value = "docs/video/storyboard.toml")]
+        storyboard: PathBuf,
+        #[arg(long, default_value = "docs/CLAIMS.md")]
+        claims: PathBuf,
+        /// The repository root, where `docs/protocol.md` is.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
     },
 }
 
@@ -866,6 +885,46 @@ fn proposal_cmd(
     .map(|_| ())
 }
 
+fn read_file(what: &str, path: &std::path::Path) -> Result<String, CliError> {
+    std::fs::read_to_string(path).map_err(|e| io_err(what, path, e))
+}
+
+/// `hw tour check`: print every problem, one per line, and fail if there is one.
+pub fn tour_check(
+    storyboard: &std::path::Path,
+    claims: &std::path::Path,
+    root: &std::path::Path,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let text = read_file("reading the storyboard", storyboard)?;
+    let claims_md = read_file("reading the claims", claims)?;
+    let protocol_md = read_file("reading the protocol", &root.join("docs/protocol.md"))?;
+    let registered = crate::demo::registered();
+    let scenarios: Vec<&str> = registered.iter().map(|s| s.id).collect();
+    let assertions: Vec<&str> = registered
+        .iter()
+        .flat_map(|s| s.assertions.iter().copied())
+        .collect();
+    let ctx = crate::tour::check::Context {
+        claims_md: &claims_md,
+        protocol_md: &protocol_md,
+        assertions: &assertions,
+        scenarios: &scenarios,
+    };
+    let problems = crate::tour::check::check(&text, &ctx);
+    if problems.is_empty() {
+        return write_line(out, "tour check: the storyboard passes".to_string());
+    }
+    for p in &problems {
+        write_line(out, p.to_string())?;
+    }
+    Err(CliError::Usage(format!(
+        "tour check: {} problem(s), the first in scene {}",
+        problems.len(),
+        problems[0].scene
+    )))
+}
+
 /// Run a parsed command line against real participants.
 pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
     match &cli.command {
@@ -999,6 +1058,14 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             ),
             EvidenceCmd::Verify { file, ordering_pk } => evidence_verify(file, ordering_pk, out),
         },
+        Cmd::Tour {
+            cmd:
+                TourCmd::Check {
+                    storyboard,
+                    claims,
+                    root,
+                },
+        } => tour_check(storyboard, claims, root, out),
         Cmd::Treasury { cmd } => run_treasury(cmd, out),
         Cmd::Governance {
             cmd:

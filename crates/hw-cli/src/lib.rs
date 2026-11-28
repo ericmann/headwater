@@ -10,5 +10,6 @@ pub mod demo;
 pub mod envnames;
 pub mod governance;
 pub mod multiparty;
+pub mod tour;
 
 pub use client::{ApiError, HttpParticipant, LocalParticipant, ParticipantApi};

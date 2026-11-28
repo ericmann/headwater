@@ -1,0 +1,96 @@
+# The tour's storyboard: nine scenes, in order. `hw tour check` checks it without a run.
+# Narration is one single-line string with no digit; every number is a {placeholder}.
+
+[placeholders]
+ratio_mldsa = { claim = "C-16" }
+ratio_falcon = { claim = "C-17" }
+ratio_ecdsa = { claim = "C-18" }
+core_bytes = { claim = "C-03" }
+envelope_bytes = { claim = "C-05" }
+throughput = { claim = "C-19" }
+chain_before = { scenario = "S8", measured = "authorization_bytes_chain_before" }
+static_after = { scenario = "S8", measured = "authorization_bytes_static_after" }
+
+[[scene]]
+id = "problem"
+title = "The problem"
+narration = "The problem is size. A ledger's signatures are evidence for years. Post-quantum signatures are many times larger than the elliptic-curve ones. Measured here, a transaction signed with the small lattice scheme is {ratio_mldsa} times the size of the one this design sends, and Falcon is {ratio_falcon} times. A plain elliptic-curve transaction is {ratio_ecdsa} of its size, smaller, but quantum-vulnerable."
+claims = ["C-13", "C-14", "C-15", "C-16", "C-17", "C-18"]
+shows = [
+  { bench = "sizes.direct-mldsa44.envelope_bytes" },
+  { bench = "sizes.direct-falcon512.envelope_bytes" },
+  { bench = "sizes.direct-ecdsa.envelope_bytes" },
+  { bench = "sizes.headwater-p256.envelope_bytes" },
+]
+
+[[scene]]
+id = "idea"
+title = "The idea"
+narration = "Each party has a post-quantum root key that signs rarely, to set up short-lived lanes. Every transaction is signed by a classical key used once behind a hash commitment until it is spent. In the first scenario the key material in one authorization is {core_bytes} bytes. The whole envelope on the wire is {envelope_bytes} bytes. I show both, because the first alone would flatter the design."
+claims = ["C-01", "C-02", "C-03", "C-05"]
+shows = [
+  { transcript = "S1-E2" },
+  { bench = "sizes.headwater-p256.core_bytes" },
+  { bench = "sizes.headwater-p256.authorization_bytes" },
+  { bench = "sizes.headwater-p256.envelope_bytes" },
+]
+
+[[scene]]
+id = "once"
+title = "A key is good once"
+narration = "A key is good once. In the second scenario I send the same create again, byte for byte, and the ledger rejects it. A new command signed with the spent key is rejected too. A stolen spent key is worth nothing."
+claims = ["C-02"]
+shows = [{ transcript = "S2-E1" }, { transcript = "S2-E2" }]
+
+[[scene]]
+id = "time"
+title = "Time belongs to the ledger"
+narration = "Time belongs to the ledger, not to me. The ordering service attests record time with a post-quantum signature, and validity is decided against it. In the third scenario a command arrives after its lane has expired, and it is rejected whatever deadline it states. The fifth scenario verifies an evidence bundle offline with only the ordering public key. Flip a bit in the entry, flip one in the attestation, or swap the header, and each fails with its own error."
+claims = ["C-06", "C-07"]
+shows = [{ transcript = "S3-E1" }, { transcript = "S5-E1" }, { transcript = "S5-E2" }]
+
+[[scene]]
+id = "authority"
+title = "Authority is a contract, not a key"
+narration = "Authority is a contract, not a key. In the sixth scenario a stranger tries to transfer something that is not theirs, and is refused. The owner transfers it, and the new contract is signed by an issuer who signed nothing. Then two-of-three control. A treasury executes after two approvals and not after one, with no threshold signature anywhere."
+claims = ["C-08", "C-09", "C-10"]
+shows = [
+  { transcript = "S6-E1" },
+  { transcript = "S6-E2" },
+  { transcript = "S10-E3" },
+  { transcript = "S10-E7" },
+]
+
+[[scene]]
+id = "quantum-day"
+title = "Quantum day"
+narration = "Quantum day is a scheduled cutover. Two of three governance members sign a date, and after it classical lanes are refused, and the state digest on either side of the line is identical. No contract changes, because contracts name parties, not keys. An authorization on a classical lane is {chain_before} bytes. After the cutover, on a post-quantum lane, it is {static_after} bytes. The design buys years of small signatures and hands them back on a known date."
+claims = ["C-11"]
+shows = [{ transcript = "S8-E4" }, { transcript = "S8-E6" }]
+
+[[scene]]
+id = "adversary"
+title = "An attacker who has the key"
+narration = "Now suppose the attacker has the private key. In the eleventh scenario I hand it over. A new transfer signed with it is rejected. A backdated one is rejected, because nothing the submitter claims about time is consulted. So is a forged delegation, and forged evidence fails to verify."
+claims = ["C-12"]
+shows = [
+  { transcript = "S11-E1" },
+  { transcript = "S11-E2" },
+  { transcript = "S11-E3" },
+  { transcript = "S11-E4" },
+  { transcript = "S11-E5" },
+]
+
+[[scene]]
+id = "limits"
+title = "What it does not do"
+narration = "Now what it does not do. The twelfth scenario is a failure I leave in on purpose. The ordering operator reads submissions before it orders them, so one with a fast machine can recover a key and put its own transaction first. This build does not defend against it. There is one ordering operator with no fault tolerance. There is no root key rotation or recovery. There is no payload confidentiality or cross-domain reassignment. There is no formal security proof, only an argument. I would rather you hear it from me."
+claims = ["C-33", "C-34", "C-35", "C-36", "C-37", "C-38"]
+shows = [{ transcript = "S12-E1" }, { file = "docs/protocol.md", section = "13" }]
+
+[[scene]]
+id = "run-it"
+title = "Run it yourself"
+narration = "You can run all of this with two commands: compose up, then the demo script with all. The benchmark reports {throughput} transactions a second end to end on the machine shown here, and that is not a production number. The saving is bytes, not processor time. At low volume, a plain post-quantum signature on every transaction is the simpler choice."
+claims = ["C-19", "C-20"]
+shows = [{ bench = "e2e.headwater-p256.tps" }, { bench = "machine.cpu_model" }]
