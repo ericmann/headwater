@@ -72,12 +72,12 @@ Started: 2026-11-27T21:17:35.623Z
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [x] P4-09 Guide page: adversary {stream: guide-system}
-- [ ] P4-10 Guide page: running and operating {stream: guide-system}
+- [~] P4-10 Guide page: running and operating {stream: guide-system}
 - [ ] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
 - [x] P4-14 Guide page: limitations {stream: guide-context}
-- [~] P4-15 Guide page: white paper map {stream: guide-context}
+- [x] P4-15 Guide page: white paper map {stream: guide-context}
 - [ ] P4-16 Guide page: prior art {stream: guide-context}
 - [ ] P4-17 Guide page: design rationale {stream: guide-context}
 - [ ] P4-18 Guide index, glossary completion and link checks
@@ -363,3 +363,7 @@ Interpretation: PROTO 4.2 gives no code for shape failures; the page states the 
 
 docs/guide/09-adversary.md written: model, escrow, S11 attack table with assertion ids S11-E1..E6, sealed submissions on/off, S12 gap stated plainly, why not closed and what would. Flows adversary-attacks, ordering-race-forgery-first, ordering-race-honest-first. verify green; check-docs.sh ok (3 blocks).
 Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-15 — 6d94e0a
+
+docs/guide/14-white-paper-map.md written: five-sentence design, six part sections with guide pages/PROTO/scenarios/claims, open items. Pages not yet written are named in backticks, not linked. verify green.
