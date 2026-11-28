@@ -53,5 +53,11 @@
   ],
   "cleanroom": {
     "mode": "general"
+  },
+  "streams": {
+    "guide-protocol": {
+      "branch": "build/2026-11-27-2--guide-protocol",
+      "preexistingUntracked": []
+    }
   }
 }
