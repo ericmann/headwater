@@ -87,7 +87,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-22 Phase 4 end: fresh clone and the CI dispatch
 - [x] R1-01 I7 excuses a commitment-mismatch loss only for multi-party submissions
 - [x] R1-02 Seed-named hw-sim regression test for the P2-14 participant restart defect
-- [ ] R1-03 Failing fixtures for the qubit, brace and placeholder-name rules of hw tour check
+- [x] R1-03 Failing fixtures for the qubit, brace and placeholder-name rules of hw tour check
 
 ## Log
 
@@ -442,3 +442,7 @@ check_i7 now collects multi_party submission ids (distinct auth parties > 1) and
 ### R1-02 — 7644560
 
 Added regressions.rs seed_1_steps_60_parties_3_... (seed 1, 60 steps, 3 parties, 200000 ppm); docs updated. Mutant (restore_lane_book line deleted) checked in a throwaway git worktree outside the repo since kukulu_mutate is not available to me: test fails (killed); worktree removed. Verify green.
+
+### R1-03 — ae937ca
+
+Added three check_fails_on_* tests in tour_check.rs. The three named mutants were applied in a throwaway worktree (kukulu_mutate unavailable to me); each made exactly one check_fails_on test fail (killed). Verify green incl. demo.sh all.
