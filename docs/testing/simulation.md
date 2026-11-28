@@ -150,7 +150,9 @@ regression test:
   never adopted the lane once the delegation was sequenced, and could not sign for the party
   again (found by a soak at a 20 percent fault rate, fixed in P2-14):
   `crates/hw-participant/tests/restart.rs`,
-  `a_lane_accepted_after_the_restart_replay_is_adopted_at_the_next_sync`.
+  `a_lane_accepted_after_the_restart_replay_is_adopted_at_the_next_sync`, and the failing
+  run itself replayed in `crates/hw-sim/tests/regressions.rs`,
+  `seed_1_steps_60_parties_3_restarted_participant_adopts_a_late_lane`.
 
 None in `hw-ledger` or `hw-sequencer`: the invariants held on the fixed seed list, on throwaway
 sweeps of 130 seeds (network faults) and 72 seeds (all six faults) at a 10 percent rate, on 160
