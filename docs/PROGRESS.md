@@ -61,7 +61,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-10 Claims ledger and README claim ids
 - [x] P3-11 Storyboard and hw tour check
 - [x] P3-12 hw tour build and docs/video/README.md
-- [ ] P3-13 scripts/tour.sh and the tour step of preflight
+- [x] P3-13 scripts/tour.sh and the tour step of preflight
 - [ ] P3-14 Phase 3 end: preflight green, push
 - [ ] P4-01 Guide skeleton: actors, glossary and the test file
 - [ ] P4-02 scripts/check-docs.sh
@@ -317,3 +317,7 @@ docs/video/storyboard.toml: 9 scenes in SPEC order, 581 words, 8 placeholders (6
 ### P3-12 — 565008c
 
 hw tour build [--storyboard --transcripts --bench --claims --root -o] via commands::tour_build and tour/build.rs: runs every tour check rule, resolves claim placeholders from results keys (sizes exact, else 3 sig figs), measured placeholders from S<n>.json, transcript shows via demo::blocks (fails if an assertion did not hold), bench shows with unit, file shows with the protocol section text; writes nothing on failure. docs/video/README.md documents every tour.json key (tested). tour_build.rs 11 tests (in-process full run once, ~18 s). Interpretation: tour title constant; unit_of mirrored (hw-bench not importable). verify green.
+
+### P3-13 — 6205bde
+
+scripts/tour.sh: demo.sh S1 S2 S5 S6 S10 S8 S11 S12; reuses out/bench/results.json only if it holds "quick": false and the current short commit, else bench.sh --quick and out/bench/quick/results.json; removes a stale tour.json, runs hw tour build, fails if the file is missing or empty. preflight.sh: 15th step `tour` after bench-check (flags late docker bench tour), skipped with a reason when bench is skipped or --scenarios lacks a tour scenario ("--scenarios lacks S12"). tour_script.rs 7 tests, preflight_script.rs +2 (existing indexes moved to 15 steps; fake cargo wrapper keeps the shared fixture untouched). Ran ./scripts/tour.sh for real (exit 0): out/tour/tour.json has 9 scenes, commit 6205bde, 129/351/209/2532 resolved from the run and the quick results. verify green.
