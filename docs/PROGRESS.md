@@ -45,7 +45,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-12 Sabotage tests
 - [x] P2-13 scripts/soak.sh
 - [x] P2-14 Tuning: simulation fault rate and soak size
-- [ ] P2-15 Command-line pieces the scripts need
+- [x] P2-15 Command-line pieces the scripts need
 - [ ] P2-16 scripts/smoke.sh
 - [ ] P2-17 scripts/recovery.sh
 - [ ] P2-18 Phase 2 end: preflight green, push
@@ -253,3 +253,7 @@ scripts/soak.sh (strict mode; --seeds/--from passed through, anything else exit 
 ### P2-14 — d4d72ca
 
 Measurement (hw-sim soak --seeds 32, release, 2000 steps, 4 parties): fault rate 5000 ppm: 0 failing, all six kinds 32/32 seeds, 42480 commands expected, 1583 hit, 1531 recovered, 52 lost, 928 s. 20000 (before): 0 failing, all kinds 32/32, 43769 / 6448 / 5638 / 810, 1137 s. 80000: 0 failing, all kinds 32/32, 43157 / 22150 / 15377 / 6773, 2753 s. Rule keeps 20000. Soak size: 200 seeds estimated at about 7100 s (35.5 s/seed; not timed three times, infeasible), rule gives 3.4 -> floor 10; default changed 200 -> 10 in config.rs and config_defaults.rs; ./scripts/soak.sh at 10 seeds: 446 s, 440 s, 449 s (median 446 s, still above SPEC's two minutes). SPEC 5's table now disagrees (sim.soak_seeds 200). Also in this task: soak summary prints per-kind seed counts and recovered/lost commands (cli.rs, RunResult.resubmitted); DEFECT in hw-participant found by heavy faults and fixed: lanes whose delegation was accepted after a restart's log replay were never adopted (process_outcomes now calls restore_lane_book; test a_lane_accepted_after_the_restart_replay_is_adopted_at_the_next_sync). Tables in docs/tuning/simulation.md. kukulu_verify green incl. demo.sh all and soak.sh.
+
+### P2-15 — a4b7ad5
+
+hw contracts --participant [--template] [--party] ("id=<hex> template=<name> args=<hex>", nothing when empty); hw batches --sequencer [--from] ("height= count= first_time= last_time= state_digest=", GET /v1/batches?from=, decode_batches, http_timeout); hw submission --participant <id> ("pending" or "<outcome> record_time= height= submission=" plus " resubmitted_as=<id>"); --no-wait on iou issue/transfer/redeem (Target.no_wait; submit_no_wait prints submission=<id>, no polling, Busy is an error). New pub fns: contracts_list, batches_print/fetch_batches/batches_list, submission_show, submit_no_wait, issue_request/transfer_request/redeem_request. client.rs unchanged. 6 new tests in tests/cli.rs (a fake ParticipantApi for resubmitted_as, an axum stand-in for /v1/batches). Transport errors exit non-zero with empty stdout (tested through the binary). kukulu_verify green incl. demo.sh all.
