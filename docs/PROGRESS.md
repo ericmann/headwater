@@ -40,7 +40,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-07 hw-sim runner
 - [x] P2-08 hw-sim invariants I1 to I7
 - [x] P2-09 hw-sim network faults
-- [ ] P2-10 hw-sim restart faults
+- [x] P2-10 hw-sim restart faults
 - [ ] P2-11 hw-sim command line, fixed seed list and simulation.md
 - [ ] P2-12 Sabotage tests
 - [ ] P2-13 scripts/soak.sh
@@ -233,3 +233,7 @@ invariants.rs: NodeView, recompute_digest (canon + hw_crypto h, no hw_ledger), c
 ### P2-09 — ebef831
 
 faults.rs: Fault{Drop,Duplicate,HoldLate{steps},FeedDelay{batches},RestartParticipant,RestartSequencer}, FaultPlan::new(seed,rate,parties,depth).roll() (own stream per kind, base 1_000_010), LinkControl/SharedControl/FeedHold/Held. SimLink applies armed faults only while the runner's gate is open (sealed bodies hide the kind); World gains set_gate, inject, take_applied, release_due, feed_held, faults_pending. Runner: start_step rolls faults, run_step wraps execute with the gate and logs FaultRecords (drop/hold-late taint contracts and lanes). Restart faults are rolled but not executed (P2-10). Lessons: faults make participant state diverge from the model, so workload Directory taints contracts/lanes/parties after drop, hold, CommitmentMismatch or resubmission; I7 relaxed for faulted steps (any code, not accepted) and for lane-desynced multi-party commands; drain flushes the queue before the time jump (jump made fresh resubmissions E_MAX_SEQUENCING_TIME) and needs 5 quiet rounds. Participant gap noted for P2-12 docs: E_MAX_SEQUENCING_TIME and E_REVOKED rejections of a sent command are not re-signed. 130 seeds x 250 steps at 100000 ppm hold I1-I8. Tests ~66 s in parallel with the rest of hw-sim.
+
+### P2-10 — 59ffc87
+
+World::restart_participant(i) (same data dir, same link control and applier, entropy stream 2_000_000+n), restart_sequencer() (read_batches + Sequencer::restore_with_applier, returns lost queue length), queued(). Runner: RestartParticipant at step start (unresolved in-flight steps of that node's parties logged + tainted, pinned lanes and parties tainted), RestartSequencer pending until the queue holds only submissions, then executed before the tick with each lost command logged against its step; resub_map kept in the runner. 7 tests; 8 seeds x 250 steps at 100000 ppm with all six faults hold I1-I8, and 72 further seeds (8..80) passed in a throwaway sweep. Lesson: a participant does not re-sign lost delegations/registrations (only commands), hence the deferral rule; worth a line in simulation.md (P2-12).
