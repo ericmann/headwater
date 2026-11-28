@@ -1,0 +1,146 @@
+# Verification
+
+This page explains how the project knows that it works, layer by layer, and what no layer checks. It covers the test suites, the property tests, the provenance of the test vectors, the scenarios and their golden transcripts and negative controls, the simulation, mutation testing, the smoke and recovery runs over compose, the benchmark gates, the claims ledger and `scripts/preflight.sh`, which runs them all. It does not explain a protocol rule; the rules the tests check are in `docs/protocol.md`, cited as `PROTO §n`, and the rules of `PROTO §6.1`, `PROTO §4.2`, `PROTO §4.3` and `PROTO §9` are covered one by one in `05-submissions.md`, `04-identity-and-lanes.md` and `08-quantum-day.md`.
+
+## The layers
+
+```mermaid
+flowchart TB
+  rules["rule tests: one test per numbered rule"]
+  props["property tests: apply never panics"]
+  vec["vectors: published, with provenance"]
+  scen["scenarios S1 to S12: assertions, goldens, negative controls"]
+  sim["simulation: eight invariants, three sabotaged ledgers"]
+  mut["mutation testing of the pure crates"]
+  comp["smoke and recovery over compose"]
+  bench["benchmark gates"]
+  claims["claims ledger"]
+  guide["guide checks"]
+  pre["preflight.sh"]
+  rules --> pre
+  props --> pre
+  vec --> pre
+  scen --> pre
+  sim --> pre
+  mut --> pre
+  comp --> pre
+  bench --> pre
+  claims --> pre
+  guide --> pre
+```
+
+Every layer is a test or a script that fails when the property is false. A check that cannot run, because it finds no scenarios, no seeds, no claims, no diagrams or no files, fails instead of passing.
+
+## Rule tests
+
+Every numbered rule of `PROTO §6.1`, `PROTO §4.2`, `PROTO §4.3` and `PROTO §9` has a test named after it: `rule_6_1_05_commitment_mismatch_leaves_lane_unchanged`, `rule_4_2_root_signature_must_verify`, `rule_9_threshold_of_distinct_valid_members` and so on. The tests are in `crates/hw-ledger/tests/` (`submission_link.rs`, `submission_window.rs`, `delegation.rs`, `quantum_day.rs`, `quantum_day_rules.rs`, `registration.rs`). The test of a rule fails when the rule is removed from the code, which is checked by the mutation pass below, and `05-submissions.md` names one test for each of the twelve rules of `PROTO §6.1`. Tests live in the `tests/` directory of the crate, and none is skipped or ignored.
+
+Other suites cover the encoding and the vocabulary (`crates/hw-types/tests/canon.rs`, `vocab.rs`, `config_defaults.rs`), the cryptographic wrappers and sizes (`crates/hw-crypto/tests/sizes.rs`, `registry.rs`, `lane_key.rs`, `hybrid_seal.rs`), the interpreter and templates (`crates/hw-ledger/tests/interpretation.rs`), batches, the Merkle tree and evidence (`batch.rs`, `merkle.rs`, `evidence.rs`), and the sequencer and participant (`crates/hw-sequencer/tests/`, `crates/hw-participant/tests/`).
+
+## Property tests
+
+`crates/hw-ledger/tests/properties.rs` drives `hw_ledger::apply` with generated input, and asserts that it never panics on any bytes and that valid fixture envelopes are accepted in order. Rejections are values. Property tests never sign with SLH-DSA, which is too slow.
+
+## Vectors and their provenance
+
+The known-answer tests for ML-DSA and SLH-DSA are in `crates/hw-crypto/tests/mldsa_kat.rs` and `slhdsa_kat.rs`, and the vectors are files under `crates/hw-crypto/tests/vectors/`. Each scheme directory has a `SOURCE.toml` entry per file: the `url` it came from, the `sha256` of the upstream file, the vector ids taken from it, and the `sha256` of the committed extract. `crates/hw-crypto/tests/vector_provenance.rs` checks that every file has an entry and matches its hash. `scripts/check-vectors.sh` downloads each `url`, checks its hash, re-extracts the listed ids and compares byte for byte, so a value that cannot be traced to its published source fails. It needs the network, so it is a script and not a test; `--offline` runs only the committed-hash half.
+
+## Scenarios
+
+The twelve scenarios of `docs/scenarios.md` run in process (`hw demo all --in-process`) and over compose (`scripts/demo.sh`). Each `Expect:` line of a scenario is one assertion with an id `S<n>-E<k>`, and these ids are what the guide cites.
+
+- Coverage. `crates/hw-cli/tests/coverage.rs` checks that every `Expect:` line has an assertion, in order, that every assertion holds in a passing structured transcript, and that every assertion has a negative control.
+- Negative controls. `crates/hw-cli/tests/negative_controls.rs` has a test `negative_s<n>_e<k>` for each assertion. It wraps the in-process environment in a `Tamper` decorator that alters the one value the assertion reads, and passes only if exactly that assertion fails. An assertion that cannot fail does not count.
+- Goldens. `docs/transcripts/<id>.txt` is the normalised transcript of each scenario, with record times, ids and measured durations replaced by tokens. `crates/hw-cli/tests/golden.rs` runs every scenario and compares. Only `scripts/bless-transcripts.sh` writes there, and the review reads its diff.
+- Honest output. Transcripts print what the ledger produced, and the `PASS` or `FAIL` verdict is computed from the assertions and nothing else. S12 passes by showing the attack succeed (`09-adversary.md`).
+
+## The simulation
+
+`hw-sim` runs the real ledger, sequencer and participants against a workload chosen by one `u64` seed, with injected faults, and checks eight invariants after every batch or at the end. The definitions are in `docs/testing/simulation.md`:
+
+| Invariant | What it says |
+|---|---|
+| I1 | Every participant reports the header's `state_digest` at the height it has replayed |
+| I2 | No key and no index is accepted twice on a lane, and accepted indexes increase |
+| I3 | Per issuer, the active `Iou` amounts equal issued minus redeemed, in an independent model |
+| I4 | Every recorded outcome equals the outcome of a replay from genesis |
+| I5 | After an effective quantum day no accepted entry is authorized by a classical lane |
+| I6 | An entry's evidence bundle verifies, and a flipped bit does not |
+| I7 | After the drain every command expected to succeed was accepted once, or a fault is recorded against it |
+| I8 | No step panics |
+
+The faults are a dropped submission, a duplicate, a late delivery, a delayed batch feed, a participant restart and a sequencer restart. The model and the expected-outcome oracle are written from the protocol and never call the ledger; a constraint keeps them from naming it. Reproducibility is a rule: a run reads no clock and no system randomness, and a failing run prints its seed and the command that replays it.
+
+Three sabotage tests in `crates/hw-sim/tests/sabotage.rs` prove the invariants can fail: `a_ledger_that_accepts_a_spent_key_is_caught`, `a_ledger_that_skips_a_revocation_is_caught` and `a_ledger_that_misreports_the_digest_is_caught`, with `the_canonical_ledger_passes_the_same_seeds` as the control. `crates/hw-sim/tests/fixed_seeds.rs` runs a fixed list of seeds, and `scripts/soak.sh` runs many more in a release build. What the simulation does not cover is listed in `docs/testing/simulation.md`: an honest ordering service only, `ml-dsa-65` roots, no HTTP layer, and a test clock.
+
+## Mutation testing
+
+`scripts/mutants.sh` mutates the pure crates with `cargo-mutants` and runs their tests against each mutant. A mutant that survives means a rule that no test notices. `docs/testing/mutants.md` records the last pass, its scope, every survivor and the test that now kills it. `scripts/mutants.sh --check` re-runs only the mutants of that list and fails if one is no longer caught, and `preflight.sh --full` runs it. A full pass is too slow for a verify command.
+
+## Smoke and recovery over compose
+
+`scripts/smoke.sh` brings the compose stack up, issues and transfers an `Iou` with the host's `hw` binary against the published ports, and checks that the three participants end on the same non-empty state digest. `scripts/recovery.sh` restarts participant b and then the ordering service in the middle of a workload and checks that nothing was lost or doubled. Both take the stack down on the way out, whatever the exit status.
+
+## Benchmark gates
+
+`scripts/bench.sh` writes `out/bench/results.json`, and `hw-bench check` compares a results file with `docs/bench/thresholds.toml`. The byte sizes in `[sizes]` must be equal exactly. A throughput measurement passes if it reaches `bench.floor_ratio_ppm` parts per million of its committed baseline. Timings are recorded and not gated. `preflight.sh --bench` runs the quick benchmark and the check. `crates/hw-bench/tests/check.rs` shows the check fails on a broken results file.
+
+## The claims ledger
+
+`docs/CLAIMS.md` has one row per claim the repository makes, each with an evidence column naming a test, a scenario assertion, a benchmark key or a ratio of two keys. `crates/hw-cli/tests/claims.rs` checks that each test exists by name in the source tree, that each assertion is registered, and that each benchmark key and number agrees with `docs/bench/thresholds.toml` to the significant figures stated. The README carries a claim id on every line that states a measured number (`crates/hw-cli/tests/readme.rs`), and the guide cites ids from the ledger and checks that they exist (`crates/hw-cli/tests/guide.rs`).
+
+## The guide
+
+`crates/hw-cli/tests/guide.rs` checks the pages of `docs/guide/` against the code and `docs/protocol.md`: every rejection code, algorithm identifier, domain-separation tag, configuration key with its default, route and command appears and none appears that the code lacks; byte sizes equal what `hw_crypto` reports; the worked examples are recomputed; every flow has a sequence diagram whose lifelines are the actors of `02-actors.md` and whose HTTP labels are routes of `docs/api.md`. A route also has to be in `docs/api.md`, which `crates/hw-cli/tests/api_doc.rs` checks against the routers. `scripts/check-docs.sh` renders every Mermaid block.
+
+## `scripts/preflight.sh`
+
+`preflight.sh` is the one verification entry point. It runs the steps below in order, stops at the first failure, prints one line per step, and ends with `preflight: PASS` or `preflight: FAIL <step>`. The hosted workflow runs it and nothing else.
+
+| Step | What it runs | Skipped by |
+|---|---|---|
+| `typecheck` | `cargo check --workspace --all-targets --locked` | |
+| `fmt` | `cargo fmt --all -- --check` | |
+| `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` | |
+| `headers` | `scripts/check-headers.sh` | |
+| `deps` | `scripts/check-deps.sh` | |
+| `test` | `cargo test --workspace --locked`, which includes every suite above | |
+| `vectors` | `scripts/check-vectors.sh`, offline under `--quick` | |
+| `docs` | `scripts/check-docs.sh`, with `npx` under `--no-docker` | `--quick` |
+| `demo` | `scripts/demo.sh` for the scenarios named by `--scenarios`, default all | `--quick`, `--no-docker` |
+| `smoke` | `scripts/smoke.sh` | `--quick`, `--no-docker` |
+| `recovery` | `scripts/recovery.sh` | `--quick`, `--no-docker` |
+| `soak` | `scripts/soak.sh` | `--quick` |
+| `bench` | `scripts/bench.sh --quick` | `--quick`, `--no-docker`, no `--bench` |
+| `bench-check` | `hw-bench check` on the quick results | the same |
+| `tour` | `hw tour build` | the same, and a `--scenarios` list that lacks a scenario of the tour |
+| `mutants` | `scripts/mutants.sh --check` | `--quick`, no `--full` |
+
+`--quick` runs nothing after the vectors step. `--full` adds the mutation re-check. `--no-docker` skips every step that needs compose. `--bench` adds the three benchmark steps. `scripts/fresh-clone.sh` runs preflight in a fresh clone of `HEAD`, so that a file that exists only in the working tree cannot make it pass.
+
+## What replaced each manual check
+
+The first version of the project left eleven checks to a human. Each is now automated:
+
+| Manual check | Automated replacement |
+|---|---|
+| Read the spike file on cryptographic crates | `spike_versions_match_cargo_lock` in `crates/hw-crypto/tests/repo_docs.rs` asserts every crate and version it names matches `Cargo.lock` |
+| Compare printed sizes with `PROTO §3` | `protocol_section_3_table_matches_hw_crypto` in `crates/hw-crypto/tests/sizes.rs` parses the table and compares every size with what `hw_crypto` reports |
+| Confirm vector provenance | `SOURCE.toml`, `crates/hw-crypto/tests/vector_provenance.rs` and `scripts/check-vectors.sh` |
+| Read the transcripts of the early scenarios | Goldens, coverage and negative controls for all twelve scenarios |
+| Bring compose up, issue and transfer an `Iou`, compare digests | `scripts/smoke.sh` |
+| Read the S8 transcript: same contract id across the cutover, equal digests | The named assertions `S8-E4` and `S8-E5`, in the golden, each with a negative control |
+| S10: the treasury party's lane uses stay at one | The named assertions of S10, with the same treatment |
+| Run the benchmarks on the target machine and read the report | `hw-bench check`, run by `preflight.sh --bench` |
+| Run every scenario from a fresh clone on a second machine | `scripts/fresh-clone.sh`, and the hosted runner, which is a second machine and a fresh clone |
+| Read the README against `PROTO §13` | `readme_states_every_protocol_section_13_limitation` in `crates/hw-cli/tests/readme.rs` |
+| Human check of the review-fix mutants | The mutation pass and `scripts/mutants.sh --check` |
+
+## What none of this verifies
+
+- That the protocol is secure. There is a security argument with stated assumptions and no formal proof (`10-limitations.md`). The tests show the code implements the rules; they cannot show the rules are enough.
+- A dishonest ordering service. The simulation models an honest one, and S12 shows the one case in which a dishonest one wins.
+- The cryptographic libraries themselves. The vectors check that the wrapper agrees with published answers, not that the libraries are free of faults, and timing and other side channels are not examined.
+- Performance on any production system. The measurements are from one machine, one ordering node and reference implementations, and a ratio between modes is the only thing to read from them.
+- Scale and long-running behaviour: the largest workload is the soak run, and nothing here looks at a lane table of a million parties.
+- That a guide page is clear. The checks compare its facts with the code and cannot judge its prose.
