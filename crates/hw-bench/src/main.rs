@@ -5,8 +5,9 @@
 
 use clap::{Parser, Subcommand};
 use hw_bench::e2e::{HttpFeed, Rig};
+use hw_bench::median::{Median, reduce};
 use hw_bench::model::Results;
-use hw_bench::report::render;
+use hw_bench::report::{render, render_side_by_side};
 use hw_bench::{
     config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess, run_static,
     write_results,
@@ -51,13 +52,28 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Render `RESULTS.md` from a results file.
+    /// Render `RESULTS.md` from one results file, or from several runs and their median.
     Report {
-        /// The `results.json` to read.
-        #[arg(long = "in")]
-        input: PathBuf,
+        /// The `results.json` to read (one run).
+        #[arg(long = "in", conflicts_with_all = ["median", "runs"], required_unless_present = "median")]
+        input: Option<PathBuf>,
+        /// A `median.json`; the runs it reduces are given with `--runs`.
+        #[arg(long, requires = "runs")]
+        median: Option<PathBuf>,
+        /// The results files of the runs, in the order of their columns.
+        #[arg(long, num_args = 1..)]
+        runs: Vec<PathBuf>,
         /// The Markdown file to write.
         #[arg(long)]
+        out: PathBuf,
+    },
+    /// Reduce the results of several runs of one commit to `median.json`.
+    Median {
+        /// The `results.json` of every run.
+        #[arg(long, num_args = 0..)]
+        runs: Vec<PathBuf>,
+        /// The file to write.
+        #[arg(short = 'o', long)]
         out: PathBuf,
     },
 }
@@ -115,19 +131,53 @@ fn run(cli: &Cli) -> Result<(), String> {
             println!("wrote {}", results_path(out).display());
             Ok(())
         }
-        Cmd::Report { input, out } => {
-            let text = std::fs::read_to_string(input)
-                .map_err(|e| format!("read {}: {e}", input.display()))?;
-            let report = render(&Results::from_json(&text)?);
-            if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
-                std::fs::create_dir_all(dir)
-                    .map_err(|e| format!("create {}: {e}", dir.display()))?;
-            }
-            std::fs::write(out, report).map_err(|e| format!("write {}: {e}", out.display()))?;
-            println!("wrote {}", out.display());
-            Ok(())
+        Cmd::Report {
+            input,
+            median,
+            runs,
+            out,
+        } => {
+            let report = match (input, median) {
+                (Some(input), None) => render(&read_results(input)?),
+                (None, Some(median)) => {
+                    let text = std::fs::read_to_string(median)
+                        .map_err(|e| format!("read {}: {e}", median.display()))?;
+                    let median = Median::from_json(&text)
+                        .map_err(|e| format!("{}: {e}", median.display()))?;
+                    let runs: Vec<Results> = runs
+                        .iter()
+                        .map(|p| read_results(p))
+                        .collect::<Result<_, _>>()?;
+                    render_side_by_side(&median, &runs)
+                }
+                _ => return Err("name --in, or --median with --runs".to_string()),
+            };
+            write_text(out, &report)
+        }
+        Cmd::Median { runs, out } => {
+            let runs: Vec<Results> = runs
+                .iter()
+                .map(|p| read_results(p))
+                .collect::<Result<_, _>>()?;
+            let median = reduce(&runs)?;
+            write_text(out, &median.to_json()?)
         }
     }
+}
+
+fn read_results(path: &std::path::Path) -> Result<Results, String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    Results::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write_text(out: &std::path::Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    }
+    std::fs::write(out, text).map_err(|e| format!("write {}: {e}", out.display()))?;
+    println!("wrote {}", out.display());
+    Ok(())
 }
 
 fn main() {

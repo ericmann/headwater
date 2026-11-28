@@ -53,3 +53,7 @@ pub const READY_TIMEOUT_SECS: u64 = 120;
 pub const READY_POLL_MS: u64 = 50;
 /// The `Iou` amount of every generated create.
 pub const LOAD_AMOUNT: u64 = 1;
+
+/// Runs of one commit disagree when the highest value exceeds the lowest by more than this
+/// share of the lowest, in percent (`hw-bench median`).
+pub const SPREAD_PERCENT: u32 = 10;

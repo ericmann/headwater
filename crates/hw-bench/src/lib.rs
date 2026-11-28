@@ -8,6 +8,7 @@ pub mod arithmetic;
 pub mod e2e;
 pub mod inprocess;
 pub mod machine;
+pub mod median;
 pub mod model;
 pub mod primitives;
 pub mod report;

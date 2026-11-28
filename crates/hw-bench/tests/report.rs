@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use hw_bench::median::reduce;
 use hw_bench::model::Results;
-use hw_bench::report::render;
+use hw_bench::report::{render, render_side_by_side};
 use std::process::Command;
 
 const FIXTURE: &str = include_str!("fixtures/results.json");
@@ -191,4 +192,142 @@ fn report_command_writes_the_markdown() {
         .status()
         .unwrap();
     assert!(!missing.success());
+}
+
+fn three_runs() -> Vec<Results> {
+    let mut a = fixture();
+    let mut b = fixture();
+    let mut c = fixture();
+    a.inprocess.as_mut().unwrap()[0].apply_per_second = 5400.5;
+    b.inprocess.as_mut().unwrap()[0].apply_per_second = 6200.0;
+    c.inprocess.as_mut().unwrap()[0].apply_per_second = 5000.0;
+    a.e2e.as_mut().unwrap()[0].tps = 1366.5;
+    b.e2e.as_mut().unwrap()[0].tps = 1400.25;
+    c.e2e.as_mut().unwrap()[0].tps = 1300.0;
+    vec![a, b, c]
+}
+
+#[test]
+fn side_by_side_report_has_a_column_per_run() {
+    let runs = three_runs();
+    let median = reduce(&runs).unwrap();
+    let report = render_side_by_side(&median, &runs);
+    assert_eq!(report.matches("\n## Measurement ").count(), 9);
+    // Every table has a column for each run, then the median, lowest and highest.
+    let header = "| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |";
+    assert_eq!(report.matches(header).count(), 9, "{report}");
+    assert!(!report.contains("run 4"));
+    // A row of the e2e table carries all three runs and the median.
+    assert!(
+        report.contains(
+            "| e2e.headwater-p256.tps | 1366.5 | 1400.25 | 1300.0 | 1366.5 | 1300.0 | 1400.25 |  |"
+        ),
+        "{report}"
+    );
+    // The machine, the commit and the number of runs are stated.
+    assert!(report.contains("| runs | 3 |"));
+    assert!(report.contains("| commit | abc1234 |"));
+    assert!(report.contains("| Docker server version | 27.3.1 |"));
+    assert!(report.contains("*Machine: Fixture CPU 9000; 8 cores; commit abc1234.*"));
+    // The closing statement is kept.
+    assert!(report.trim_end().ends_with("optimised implementations."));
+    // The single-file report still works.
+    assert!(render(&fixture()).contains("## Measurement 1:"));
+}
+
+#[test]
+fn side_by_side_report_marks_flagged_spreads() {
+    let runs = three_runs();
+    let median = reduce(&runs).unwrap();
+    let report = render_side_by_side(&median, &runs);
+    let row = |key: &str| {
+        report
+            .lines()
+            .find(|l| l.starts_with(&format!("| {key} |")))
+            .unwrap_or_else(|| panic!("no row for {key}"))
+            .to_string()
+    };
+    // 5000 to 6200: flagged. 1300 to 1400.25: not.
+    assert!(row("inprocess.headwater-p256.apply_per_second").ends_with("| yes |"));
+    assert!(row("e2e.headwater-p256.tps").ends_with("|  |"));
+    assert!(row("sizes.headwater-p256.envelope_bytes").ends_with("|  |"));
+    assert_eq!(
+        report
+            .lines()
+            .filter(|l| l.starts_with("| ") && l.ends_with("| yes |"))
+            .count(),
+        median.values.values().filter(|s| s.spread_flag).count()
+    );
+}
+
+#[test]
+fn every_number_in_the_side_by_side_report_is_in_its_inputs() {
+    let runs = three_runs();
+    let median = reduce(&runs).unwrap();
+    let report = render_side_by_side(&median, &runs);
+    let mut inputs = median.to_json().unwrap();
+    for r in &runs {
+        inputs.push_str(&r.to_json().unwrap());
+    }
+    let mut checked = 0;
+    for l in report.lines().filter(|l| !l.starts_with('#')) {
+        for n in numbers(l) {
+            assert!(
+                inputs.contains(&n),
+                "the number {n} in {l:?} is in no input"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 300, "only {checked} numbers were checked");
+    // And the command renders the same report from files.
+    let dir = tempfile::tempdir().unwrap();
+    let mut args: Vec<std::path::PathBuf> = Vec::new();
+    for (i, r) in runs.iter().enumerate() {
+        let p = dir.path().join(format!("run{i}.json"));
+        std::fs::write(&p, r.to_json().unwrap()).unwrap();
+        args.push(p);
+    }
+    let m = dir.path().join("median.json");
+    std::fs::write(&m, median.to_json().unwrap()).unwrap();
+    let out = dir.path().join("RESULTS.md");
+    let status = Command::new(env!("CARGO_BIN_EXE_hw-bench"))
+        .arg("report")
+        .arg("--median")
+        .arg(&m)
+        .arg("--runs")
+        .args(&args)
+        .arg("--out")
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), report);
+    // --median without --runs, and --in with --median, are usage errors.
+    for bad in [
+        vec![
+            "report",
+            "--median",
+            m.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ],
+        vec![
+            "report",
+            "--in",
+            args[0].to_str().unwrap(),
+            "--median",
+            m.to_str().unwrap(),
+            "--runs",
+            args[0].to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_hw-bench"))
+            .args(bad)
+            .output()
+            .unwrap();
+        assert!(!o.status.success());
+    }
 }
