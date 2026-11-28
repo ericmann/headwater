@@ -3,6 +3,7 @@
 //! Executes a generated workload against the world, step by step, and records what
 //! happened. The runner reads no clock and no randomness outside `SimRng`.
 
+use crate::faults::{Fault, FaultPlan};
 use crate::invariants::{
     IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6, check_i7,
 };
@@ -40,10 +41,11 @@ const WORKLOAD_STREAM: u64 = 1_000_000;
 const TIMING_STREAM: u64 = 1_000_001;
 const SIGNING_STREAM: u64 = 1_000_002;
 const INVARIANT_STREAM: u64 = 1_000_003;
-/// A step that finds no lane is tried again after this many ticks at most.
-const MAX_RETRY_ATTEMPTS: u32 = 4;
 /// Extra drain rounds beyond what `submit.max_sequencing_ms` needs.
 const DRAIN_SLACK_ROUNDS: u64 = 4;
+/// The drain stops only after this many rounds in a row with nothing pending and nothing
+/// but throwaway registrations sequenced: a participant repairing a lane needs a few.
+const DRAIN_QUIET_ROUNDS: u32 = 5;
 /// The amount of the command an invalid step carries.
 const PROBE_AMOUNT: u64 = 1;
 
@@ -152,7 +154,6 @@ impl From<SubmitError> for Failure {
 struct Retry {
     intent: usize,
     step: Step,
-    attempts: u32,
 }
 
 struct Runner {
@@ -165,12 +166,16 @@ struct Runner {
     timing: SimRng,
     signing: SimRng,
     checks: SimRng,
+    plan: FaultPlan,
     book: IndexBook,
     current_step: Option<u64>,
     applier: Arc<dyn Applier>,
     observed: u64,
     intents: Vec<Intent>,
     retries: Vec<Retry>,
+    resubmission_seen: BTreeSet<usize>,
+    activity: bool,
+    owner_of: std::collections::BTreeMap<SubmissionId, usize>,
     violations: Vec<Violation>,
     faults: Vec<FaultRecord>,
     parties_made: u64,
@@ -228,12 +233,21 @@ pub fn run(
         timing: SimRng::new(seed, TIMING_STREAM),
         signing: SimRng::new(seed, SIGNING_STREAM),
         checks: SimRng::new(seed, INVARIANT_STREAM),
+        plan: FaultPlan::new(
+            seed,
+            params.fault_rate_ppm,
+            params.parties,
+            world_config.lane.pipeline_depth,
+        ),
         book: IndexBook::new(),
         current_step: None,
         applier,
         observed: 0,
         intents: Vec::new(),
         retries: Vec::new(),
+        resubmission_seen: BTreeSet::new(),
+        activity: false,
+        owner_of: std::collections::BTreeMap::new(),
         violations: Vec::new(),
         faults: Vec::new(),
         parties_made: 0,
@@ -276,6 +290,7 @@ impl Runner {
             let index = self.intents.len() - 1;
             self.current_step = Some(step_no);
             let outcome = catch_unwind(AssertUnwindSafe(|| {
+                self.start_step(step_no)?;
                 self.carry_out(index, &step)?;
                 self.settle()
             }));
@@ -332,13 +347,16 @@ impl Runner {
 
     /// Carry out one step, queueing a retry when no lane is available.
     fn carry_out(&mut self, index: usize, step: &Step) -> Result<(), Fail> {
-        match self.execute(step) {
-            Ok(ids) => self.intents[index].submissions.extend(ids),
-            Err(Failure::Busy) => self.retries.push(Retry {
-                intent: index,
-                step: step.clone(),
-                attempts: 0,
-            }),
+        match self.run_step(index, step) {
+            Ok(ids) => self.record_submissions(index, ids),
+            Err(Failure::Busy) => {
+                // It is sent after a later tick, perhaps after later steps have run.
+                self.taint_after(step);
+                self.retries.push(Retry {
+                    intent: index,
+                    step: step.clone(),
+                });
+            }
             Err(Failure::Other(why)) => self.intents[index].not_submitted = Some(why),
         }
         if let Step::MalformedBytes { bytes } = step {
@@ -352,6 +370,139 @@ impl Runner {
             self.intents[index].refused_at_intake = Some(refused);
         }
         Ok(())
+    }
+
+    /// The party whose participant submits the command of a command step.
+    fn acting_party(step: &Step) -> Option<PartyId> {
+        match step {
+            Step::IssueIou { issuer, .. } => Some(*issuer),
+            Step::Transfer { actor, .. }
+            | Step::Redeem { actor, .. }
+            | Step::WrongParty { actor, .. } => Some(*actor),
+            Step::TreasuryCreate { treasury_party, .. } => Some(*treasury_party),
+            Step::Propose { member, .. }
+            | Step::Approve { member, .. }
+            | Step::Execute { member, .. } => Some(*member),
+            Step::SpentKey { party, .. }
+            | Step::ExpiredWindow { party, .. }
+            | Step::RevokedLane { party, .. }
+            | Step::ClassicalAfterCutover { party, .. } => Some(*party),
+            _ => None,
+        }
+    }
+
+    /// Deliver what is due, then roll this step's faults and put them in place.
+    fn start_step(&mut self, step_no: u64) -> Result<(), Fail> {
+        self.world.release_due(step_no, false)?;
+        for planned in self.plan.roll() {
+            // The restart faults are carried out by the recovery code, not here.
+            if matches!(
+                planned.fault,
+                Fault::RestartParticipant | Fault::RestartSequencer
+            ) {
+                continue;
+            }
+            self.world.inject(planned.participant, planned.fault)?;
+            let _ = self.log_applied(planned.participant, step_no, &[])?;
+        }
+        Ok(())
+    }
+
+    /// Write down the faults participant `node`'s link carried out, with the
+    /// submissions they touched.
+    fn log_applied(
+        &mut self,
+        node: usize,
+        step_no: u64,
+        ids: &[SubmissionId],
+    ) -> Result<Vec<Fault>, Fail> {
+        let applied = self.world.take_applied(node)?;
+        for fault in &applied {
+            let touched: Vec<String> = ids
+                .iter()
+                .map(|id| hw_types::hexfmt::encode(&id.0))
+                .collect();
+            self.faults.push(FaultRecord {
+                step_no,
+                kind: fault.name().to_string(),
+                detail: format!("participant {node} submissions [{}]", touched.join(", ")),
+            });
+        }
+        Ok(applied)
+    }
+
+    fn record_submissions(&mut self, index: usize, ids: Vec<SubmissionId>) {
+        for id in &ids {
+            self.owner_of.insert(*id, index);
+        }
+        self.intents[index].submissions.extend(ids);
+    }
+
+    /// A command that was dropped or held can still arrive, or be sent again, later: the
+    /// workload stops depending on the exact state of what it names.
+    fn taint_after(&mut self, step: &Step) {
+        if let Some(party) = Self::acting_party(step) {
+            self.dir.taint_party(party);
+        }
+        match step {
+            Step::Transfer { contract, .. }
+            | Step::Redeem { contract, .. }
+            | Step::WrongParty { contract, .. } => self.dir.taint_contract(*contract),
+            Step::Propose { treasury, .. } => self.dir.taint_contract(*treasury),
+            Step::Approve { proposal, .. } | Step::Execute { proposal, .. } => {
+                self.dir.taint_contract(*proposal)
+            }
+            Step::ExpiredWindow { lane, .. }
+            | Step::RevokedLane { lane, .. }
+            | Step::ClassicalAfterCutover { lane, .. }
+            | Step::SpentKey { lane, .. } => self.dir.taint_lane(*lane),
+            _ => {}
+        }
+    }
+
+    /// `execute`, with the acting participant's link open to faults, and every fault it
+    /// carries out logged against the step.
+    fn run_step(&mut self, intent: usize, step: &Step) -> Result<Vec<SubmissionId>, Failure> {
+        let node = Self::acting_party(step).and_then(|p| self.dir.host_of(&p));
+        if let Some(n) = node {
+            self.world.set_gate(n, true).map_err(Failure::Other)?;
+        }
+        // Every participant that signs for the step: one with a withheld feed signs on what it
+        // has seen, which is behind the ledger, and may pick a lane that has since been
+        // revoked. Written down as a fault that touched this step.
+        let mut signers: Vec<PartyId> = Self::acting_party(step).into_iter().collect();
+        if let Step::TreasuryCreate { members, .. } = step {
+            signers.extend(members.iter().copied());
+        }
+        for party in signers {
+            if let Some(n) = self.dir.host_of(&party)
+                && self.world.feed_held(n)
+            {
+                self.dir.taint_party(party);
+                self.faults.push(FaultRecord {
+                    step_no: self.intents[intent].step_no,
+                    kind: "feed-delayed-step".to_string(),
+                    detail: format!("participant {n} signed while its feed was withheld"),
+                });
+            }
+        }
+        let result = self.execute(step);
+        if let Some(n) = node {
+            self.world.set_gate(n, false).map_err(Failure::Other)?;
+            let step_no = self.intents[intent].step_no;
+            let ids = result.as_ref().map(|v| v.clone()).unwrap_or_default();
+            let applied = self.log_applied(n, step_no, &ids).map_err(|f| match f {
+                Fail::Error(e) => Failure::Other(e),
+                Fail::Violation(v) => Failure::Other(v.detail),
+            })?;
+            if applied
+                .iter()
+                .any(|f| matches!(f, Fault::Drop | Fault::HoldLate { .. }))
+            {
+                self.taint_after(step);
+            }
+        }
+        result
     }
 
     fn fresh_submission_id(&mut self) -> SubmissionId {
@@ -671,9 +822,29 @@ impl Runner {
         self.world.tick()?;
         self.world.sync_all().map_err(sync_fail)?;
         self.dir.set_now(self.world.node(0).now_micros());
+        self.taint_resubmitted();
         self.observe_new_batches()?;
         self.pump_retries();
         Ok(())
+    }
+
+    /// A participant that sends a failed command again may sequence it after later steps:
+    /// the workload stops depending on the state of what that command names.
+    fn taint_resubmitted(&mut self) {
+        for index in 0..self.intents.len() {
+            if self.resubmission_seen.contains(&index) {
+                continue;
+            }
+            let ids = self.intents[index].submissions.clone();
+            let moved = ids.iter().any(|id| {
+                (0..self.world.parties()).any(|n| self.world.node(n).resubmitted_as(id).is_some())
+            });
+            if moved {
+                self.resubmission_seen.insert(index);
+                let step = self.intents[index].step.clone();
+                self.taint_after(&step);
+            }
+        }
     }
 
     fn violation_at(&self, mut v: Violation) -> Fail {
@@ -692,11 +863,23 @@ impl Runner {
             .batches_from(self.observed + 1);
         for batch in fresh {
             for entry in &batch.entries {
+                if !matches!(entry.envelope, Envelope::PartyRegistration(_)) {
+                    self.activity = true;
+                }
                 let outcome = entry
                     .outcome()
                     .unwrap_or(Outcome::Rejected(hw_types::reject::Reject::Malformed));
                 self.model
                     .observe(entry.record_time, &entry.envelope, outcome);
+                // A lane-level refusal is not the command's verdict: the participant will
+                // sign it again, perhaps after later steps, so the workload lets it be.
+                if outcome == Outcome::Rejected(hw_types::reject::Reject::CommitmentMismatch)
+                    && let Envelope::Submission(sub) = &entry.envelope
+                    && let Some(index) = self.owner_of.get(&sub.submission_id).copied()
+                {
+                    let step = self.intents[index].step.clone();
+                    self.taint_after(&step);
+                }
             }
             self.observed = batch.header.height;
             let height = batch.header.height;
@@ -783,20 +966,13 @@ impl Runner {
         }
     }
 
-    /// Steps that found no lane are tried again, up to a bound.
+    /// Steps that found no lane are tried again after every tick; the drain gives up.
     fn pump_retries(&mut self) {
         let queue = std::mem::take(&mut self.retries);
-        for mut retry in queue {
-            match self.execute(&retry.step) {
-                Ok(ids) => self.intents[retry.intent].submissions.extend(ids),
-                Err(Failure::Busy) if retry.attempts + 1 < MAX_RETRY_ATTEMPTS => {
-                    retry.attempts += 1;
-                    self.retries.push(retry);
-                }
-                Err(Failure::Busy) => {
-                    self.intents[retry.intent].not_submitted =
-                        Some("no lane became available".into());
-                }
+        for retry in queue {
+            match self.run_step(retry.intent, &retry.step) {
+                Ok(ids) => self.record_submissions(retry.intent, ids),
+                Err(Failure::Busy) => self.retries.push(retry),
                 Err(Failure::Other(why)) => self.intents[retry.intent].not_submitted = Some(why),
             }
         }
@@ -831,9 +1007,35 @@ impl Runner {
     fn drain(&mut self) -> Result<(), Fail> {
         let interval = self.config.batch.interval_ms.max(1);
         let window = self.config.submit.max_sequencing_ms;
+        self.world.release_due(u64::MAX, true)?;
+        // What is already queued is ordered before time jumps, so that the jump does not
+        // make a fresh resubmission stale.
+        for _ in 0..self.config.lane.pipeline_depth {
+            let queued = self
+                .world
+                .sequencer()
+                .lock()
+                .map(|s| s.queue_snapshot().len())
+                .unwrap_or(0);
+            if queued == 0 {
+                break;
+            }
+            self.world.advance_ms(interval);
+            self.world.tick()?;
+            self.world.sync_all().map_err(sync_fail)?;
+            self.dir.set_now(self.world.node(0).now_micros());
+            self.taint_resubmitted();
+            self.observe_new_batches()?;
+        }
         self.world.advance_ms(window.saturating_add(interval));
-        let rounds = window.div_ceil(interval).saturating_add(DRAIN_SLACK_ROUNDS);
+        let rounds = window
+            .div_ceil(interval)
+            .saturating_add(DRAIN_SLACK_ROUNDS)
+            .saturating_add(u64::from(self.config.lane.pipeline_depth))
+            .saturating_add(u64::from(DRAIN_QUIET_ROUNDS));
+        let mut quiet = 0;
         for _ in 0..rounds {
+            self.activity = false;
             self.parties_made += 1;
             let label = format!("drain{}", self.parties_made);
             self.world
@@ -844,11 +1046,20 @@ impl Runner {
             self.world.tick()?;
             self.world.sync_all().map_err(sync_fail)?;
             self.dir.set_now(self.world.node(0).now_micros());
+            self.taint_resubmitted();
             self.observe_new_batches()?;
             self.pump_retries();
-            if self.pending_commands() == 0 {
-                break;
+            if self.pending_commands() == 0 && !self.world.faults_pending() && !self.activity {
+                quiet += 1;
+                if quiet >= DRAIN_QUIET_ROUNDS {
+                    break;
+                }
+            } else {
+                quiet = 0;
             }
+        }
+        for retry in std::mem::take(&mut self.retries) {
+            self.intents[retry.intent].not_submitted = Some("no lane became available".into());
         }
         Ok(())
     }

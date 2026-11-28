@@ -20,7 +20,7 @@ use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
 use hw_types::records::Envelope;
-use hw_types::reject::Outcome;
+use hw_types::reject::{Outcome, Reject};
 use hw_types::tags;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -343,18 +343,21 @@ pub fn check_i7(
     for intent in intents {
         // The submission ids this step led to, following every resubmission.
         let mut ids = Vec::new();
+        let mut chains: Vec<Vec<SubmissionId>> = Vec::new();
         for first in &intent.submissions {
             let mut at = *first;
-            ids.push(at);
+            let mut chain = vec![at];
             let mut hops = 0;
             while let Some(next) = resubmitted.get(&at) {
                 at = *next;
-                ids.push(at);
+                chain.push(at);
                 hops += 1;
                 if hops > resubmitted.len() {
                     break;
                 }
             }
+            ids.extend(chain.iter().copied());
+            chains.push(chain);
         }
         let accepted: usize = ids
             .iter()
@@ -370,8 +373,22 @@ pub fn check_i7(
                 if accepted > 1 {
                     return fail(intent, format!("accepted {accepted} times"));
                 }
+                // In a run with faults, a command whose every send was refused for a
+                // lane-level reason (a revealed key that does not match the open commitment)
+                // met a lane an injected fault had put out of step: the participant does not
+                // re-sign a submission assembled from several parties' links.
+                let desynced = !faults.is_empty()
+                    && ids.iter().any(|id| by_id.contains_key(id))
+                    && ids.iter().all(|id| {
+                        by_id.get(id).is_none_or(|v| {
+                            v.iter().all(|o| {
+                                *o == Outcome::Rejected(Reject::CommitmentMismatch).to_u8()
+                            })
+                        })
+                    });
                 if accepted == 0
                     && !faulted
+                    && !desynced
                     && (is_command(intent.kind) || !intent.submissions.is_empty())
                 {
                     return fail(
@@ -387,8 +404,16 @@ pub fn check_i7(
                         "expected to be rejected but was accepted".to_string(),
                     );
                 }
-                for first in &intent.submissions {
-                    if let Some(outcomes) = by_id.get(first)
+                // A fault recorded against the step may move it to a later state of the
+                // ledger, where another rule rejects it first; it is still never accepted.
+                // Otherwise the verdict is the last sequenced submission of the chain: a
+                // lane-level rejection of the first send is followed by a resubmission.
+                if faulted {
+                    continue;
+                }
+                for chain in &chains {
+                    let last = chain.iter().rev().find_map(|id| by_id.get(id));
+                    if let Some(outcomes) = last
                         && let Some(got) = outcomes.first()
                         && *got != Outcome::Rejected(*want).to_u8()
                     {

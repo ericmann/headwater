@@ -254,6 +254,13 @@ pub struct Directory {
     nodes: usize,
     hosts: BTreeMap<PartyId, usize>,
     pinned: BTreeSet<DelegationId>,
+    /// Lanes and contracts a fault may still change behind the workload's back: a command
+    /// that was dropped or held can arrive, or be sent again, later.
+    tainted_lanes: BTreeSet<DelegationId>,
+    tainted_contracts: BTreeSet<ContractId>,
+    /// Parties whose lanes a fault may have put out of step: a participant that repairs a
+    /// lane supersedes it, so a step that depends on the lane staying open is not generated.
+    tainted_parties: BTreeSet<PartyId>,
 }
 
 impl Directory {
@@ -294,6 +301,32 @@ impl Directory {
 
     pub fn is_pinned(&self, lane: &DelegationId) -> bool {
         self.pinned.contains(lane)
+    }
+
+    /// Stop the workload naming `lane` in a step that depends on its exact state.
+    pub fn taint_lane(&mut self, lane: DelegationId) {
+        self.tainted_lanes.insert(lane);
+    }
+
+    /// Stop the workload naming `contract`.
+    pub fn taint_contract(&mut self, contract: ContractId) {
+        self.tainted_contracts.insert(contract);
+    }
+
+    pub fn taint_party(&mut self, party: PartyId) {
+        self.tainted_parties.insert(party);
+    }
+
+    pub fn party_tainted(&self, party: &PartyId) -> bool {
+        self.tainted_parties.contains(party)
+    }
+
+    pub fn lane_tainted(&self, lane: &DelegationId) -> bool {
+        self.tainted_lanes.contains(lane)
+    }
+
+    pub fn contract_tainted(&self, contract: &ContractId) -> bool {
+        self.tainted_contracts.contains(contract)
     }
 }
 
@@ -525,7 +558,7 @@ impl Generator {
             }
             StepKind::Transfer => {
                 for iou in model.ious() {
-                    if ready.contains(&iou.owner) {
+                    if ready.contains(&iou.owner) && !dir.contract_tainted(&iou.id) {
                         for new_owner in parties.iter().filter(|p| **p != iou.owner) {
                             out.push(Step::Transfer {
                                 actor: iou.owner,
@@ -538,7 +571,7 @@ impl Generator {
             }
             StepKind::Redeem => {
                 for iou in model.ious() {
-                    if ready.contains(&iou.owner) {
+                    if ready.contains(&iou.owner) && !dir.contract_tainted(&iou.id) {
                         out.push(Step::Redeem {
                             actor: iou.owner,
                             contract: iou.id,
@@ -567,6 +600,9 @@ impl Generator {
             StepKind::Propose => {
                 if model.proposals().len() < MAX_PROPOSALS {
                     for (id, c) in model.treasuries() {
+                        if dir.contract_tainted(&id) {
+                            continue;
+                        }
                         if let ModelContract::Treasury { members, .. } = c {
                             for member in members.iter().filter(|m| ready.contains(m)) {
                                 for owner in &parties {
@@ -585,6 +621,9 @@ impl Generator {
             }
             StepKind::Approve => {
                 for (id, c) in model.proposals() {
+                    if dir.contract_tainted(&id) {
+                        continue;
+                    }
                     if let ModelContract::Proposal {
                         members, approvals, ..
                     } = c
@@ -604,6 +643,9 @@ impl Generator {
             StepKind::Execute => {
                 let guard = DEADLINE_GUARD_MS * MICROS_PER_MS;
                 for (id, c) in model.proposals() {
+                    if dir.contract_tainted(&id) {
+                        continue;
+                    }
                     if let ModelContract::Proposal {
                         members,
                         expires_at,
@@ -651,7 +693,7 @@ impl Generator {
                 }
             }
             StepKind::WrongParty => {
-                for iou in model.ious() {
+                for iou in model.ious().iter().filter(|i| !dir.contract_tainted(&i.id)) {
                     for actor in ready.iter().filter(|p| **p != iou.owner) {
                         out.push(Step::WrongParty {
                             actor: *actor,
@@ -661,7 +703,7 @@ impl Generator {
                 }
             }
             StepKind::SpentKey => {
-                for (party, _) in dir.hosted() {
+                for (party, _) in dir.hosted().filter(|(p, _)| !dir.party_tainted(p)) {
                     for (id, l) in model.lanes_of(party) {
                         if l.kind == LaneKind::Chain
                             && l.status == LaneStatus::Open
@@ -683,6 +725,7 @@ impl Generator {
                 for (party, _) in dir.hosted() {
                     for (id, l) in model.lanes_of(party) {
                         if dir.is_pinned(&id)
+                            && !dir.lane_tainted(&id)
                             && l.status == LaneStatus::Open
                             && !l.unknown
                             && l.kind == LaneKind::Chain
@@ -699,7 +742,7 @@ impl Generator {
             StepKind::RevokedLane => {
                 for (party, _) in dir.hosted() {
                     for (id, l) in model.lanes_of(party) {
-                        if l.status == LaneStatus::Revoked && !l.unknown {
+                        if l.status == LaneStatus::Revoked && !l.unknown && !dir.lane_tainted(&id) {
                             out.push(Step::RevokedLane {
                                 party: *party,
                                 lane: id,
@@ -711,11 +754,12 @@ impl Generator {
             StepKind::ClassicalAfterCutover => {
                 if cutover {
                     let guard = LANE_GUARD_MS * MICROS_PER_MS;
-                    for (party, _) in dir.hosted() {
+                    for (party, _) in dir.hosted().filter(|(p, _)| !dir.party_tainted(p)) {
                         for (id, l) in model.lanes_of(party) {
                             if l.kind == LaneKind::Chain
                                 && l.status == LaneStatus::Open
                                 && !l.unknown
+                                && !dir.lane_tainted(&id)
                                 && l.not_before <= now
                                 && now.saturating_add(guard) <= l.not_after
                             {

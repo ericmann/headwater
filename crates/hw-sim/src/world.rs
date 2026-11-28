@@ -3,6 +3,7 @@
 //! The in-memory network of one sequencer and one participant per party, all built
 //! from one seed.
 
+use crate::faults::{Fault, FeedHold, Held, LinkControl, SharedControl};
 use crate::rng::SimRng;
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{root_scheme, seal};
@@ -27,15 +28,22 @@ const WORLD_STREAM: u64 = 0;
 /// Participant `i` draws from stream `NODE_STREAM_BASE + i`.
 pub const NODE_STREAM_BASE: u64 = 1;
 
-/// A participant's link to the sequencer. For now it passes everything through; faults
-/// are injected here.
+/// A participant's link to the sequencer. It passes traffic through unless its
+/// control says otherwise: that is how the network faults are carried out.
 pub struct SimLink {
     inner: InMemoryLink,
+    control: SharedControl,
 }
 
 impl SimLink {
-    pub fn new(inner: InMemoryLink) -> SimLink {
-        SimLink { inner }
+    pub fn new(inner: InMemoryLink, control: SharedControl) -> SimLink {
+        SimLink { inner, control }
+    }
+
+    fn locked(&self) -> Result<std::sync::MutexGuard<'_, LinkControl>, String> {
+        self.control
+            .lock()
+            .map_err(|_| "link control poisoned".to_string())
     }
 }
 
@@ -45,11 +53,44 @@ impl SequencerLink for SimLink {
     }
 
     fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String> {
-        self.inner.submit(body, sealed)
+        let fault = {
+            let mut c = self.locked()?;
+            if c.gate { c.armed.pop_front() } else { None }
+        };
+        let Some(fault) = fault else {
+            return self.inner.submit(body, sealed);
+        };
+        let mut c = self.locked()?;
+        c.applied.push(fault);
+        match fault {
+            Fault::Drop => Ok([0; 16]),
+            Fault::Duplicate => {
+                drop(c);
+                let first = self.inner.submit(body, sealed)?;
+                // The second delivery may be refused outright; that is the point.
+                let _ = self.inner.submit(body, sealed);
+                Ok(first)
+            }
+            Fault::HoldLate { steps } => {
+                let release_at = c.step.saturating_add(steps);
+                c.held.push(Held {
+                    release_at,
+                    body: body.to_vec(),
+                    sealed,
+                });
+                Ok([0; 16])
+            }
+            // Not link faults: they are never armed here.
+            Fault::FeedDelay { .. } | Fault::RestartParticipant | Fault::RestartSequencer => {
+                drop(c);
+                self.inner.submit(body, sealed)
+            }
+        }
     }
 
     fn batches(&mut self, from: u64, wait_ms: u64) -> Result<Vec<Batch>, String> {
-        self.inner.batches(from, wait_ms)
+        let all = self.inner.batches(from, wait_ms)?;
+        Ok(self.locked()?.filter_feed(all))
     }
 }
 
@@ -60,6 +101,7 @@ pub struct World {
     log: BatchLog,
     log_path: PathBuf,
     nodes: Vec<Participant>,
+    controls: Vec<SharedControl>,
     governance: Vec<KeyPair>,
     genesis: Genesis,
 }
@@ -124,11 +166,14 @@ impl World {
         let log = BatchLog::open(&log_path)?;
 
         let mut nodes = Vec::new();
+        let mut controls = Vec::new();
         for i in 0..parties {
             let mut rng = SimRng::new(seed, NODE_STREAM_BASE + i as u64);
             let entropy: Entropy = Box::new(move |buf: &mut [u8]| rng.fill(buf));
+            let control: SharedControl = Arc::new(Mutex::new(LinkControl::default()));
+            controls.push(control.clone());
             let node = Participant::with_applier(
-                Box::new(SimLink::new(InMemoryLink::new(seq.clone()))),
+                Box::new(SimLink::new(InMemoryLink::new(seq.clone()), control)),
                 config.clone(),
                 Some(dir.join(format!("p{i}"))),
                 clock.clone(),
@@ -145,6 +190,7 @@ impl World {
             log,
             log_path,
             nodes,
+            controls,
             governance,
             genesis,
         })
@@ -195,6 +241,84 @@ impl World {
 
     pub fn node(&mut self, i: usize) -> &mut Participant {
         &mut self.nodes[i]
+    }
+
+    fn control(&self, i: usize) -> Result<std::sync::MutexGuard<'_, LinkControl>, String> {
+        self.controls
+            .get(i)
+            .ok_or_else(|| format!("no participant {i}"))?
+            .lock()
+            .map_err(|_| "link control poisoned".to_string())
+    }
+
+    /// Open or close the gate of participant `i`'s link: faults apply only while open.
+    pub fn set_gate(&self, i: usize, open: bool) -> Result<(), String> {
+        self.control(i)?.gate = open;
+        Ok(())
+    }
+
+    /// Queue a link fault for participant `i`'s next gated submission, or start a feed
+    /// delay at once. The restart faults are the runner's business.
+    pub fn inject(&self, i: usize, fault: Fault) -> Result<(), String> {
+        match fault {
+            Fault::Drop | Fault::Duplicate | Fault::HoldLate { .. } => {
+                self.control(i)?.armed.push_back(fault);
+            }
+            Fault::FeedDelay { batches } => {
+                let head = self.batches().len() as u64;
+                self.control(i)?.feed_hold = Some(FeedHold {
+                    visible: head,
+                    until_head: head.saturating_add(batches),
+                });
+                self.control(i)?.applied.push(fault);
+            }
+            Fault::RestartParticipant | Fault::RestartSequencer => {}
+        }
+        Ok(())
+    }
+
+    /// The faults participant `i`'s link has carried out since the last call.
+    pub fn take_applied(&self, i: usize) -> Result<Vec<Fault>, String> {
+        Ok(std::mem::take(&mut self.control(i)?.applied))
+    }
+
+    /// Deliver every held submission due at `step` (all of them when `all`), to the
+    /// sequencer, as if the network had finally brought them. A refusal is normal.
+    pub fn release_due(&self, step: u64, all: bool) -> Result<usize, String> {
+        let mut sent = 0;
+        for i in 0..self.controls.len() {
+            let due: Vec<Held> = {
+                let mut c = self.control(i)?;
+                c.step = step;
+                let (due, keep): (Vec<Held>, Vec<Held>) = std::mem::take(&mut c.held)
+                    .into_iter()
+                    .partition(|h| all || h.release_at <= step);
+                c.held = keep;
+                due
+            };
+            let mut link = InMemoryLink::new(self.seq.clone());
+            for h in due {
+                let _ = link.submit(&h.body, h.sealed);
+                sent += 1;
+            }
+        }
+        Ok(sent)
+    }
+
+    /// Whether participant `i`'s feed is being withheld right now.
+    pub fn feed_held(&self, i: usize) -> bool {
+        self.control(i)
+            .map(|c| c.feed_hold.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Whether any participant's feed is still withheld or any submission still held.
+    pub fn faults_pending(&self) -> bool {
+        self.controls.iter().any(|c| {
+            c.lock()
+                .map(|c| c.feed_hold.is_some() || !c.held.is_empty())
+                .unwrap_or(false)
+        })
     }
 
     pub fn parties(&self) -> usize {
