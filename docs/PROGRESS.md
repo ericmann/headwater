@@ -84,7 +84,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-19 Guide coverage of protocol sections and vocabulary
 - [x] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
 - [x] P4-21 scripts/fresh-clone.sh
-- [ ] P4-22 Phase 4 end: fresh clone and the CI dispatch
+- [x] P4-22 Phase 4 end: fresh clone and the CI dispatch
 
 ## Log
 
@@ -426,3 +426,8 @@ Interpretation: diagram kinds checked per page. Codebase note: the no-unsafe con
 
 scripts/fresh-clone.sh and 6 tests in fresh_clone_script.rs (stub preflight in a throwaway git repo). Clone is --no-hardlinks --no-checkout then checkout of the exact HEAD (fetch by hash fallback); warns on a dirty tree; passes args; prints last preflight line; exit trap removes the dir; exits 1 if the clone has no scripts/preflight.sh. verify green incl. demo all.
 Interpretation: compose project naming is left to preflight/demo.sh (derived from checkout path).
+
+### P4-22 — 649c297
+
+Full verify green. fresh-clone.sh --bench at e519f3e: 1525 s wall, last line "preflight: PASS". Branch pushed. Dispatch 1 (run 46162011974) failed in soak: No space left on device on the runner; fixed with a "Free disk space" step in preflight.yml (repo_docs workflow tests still pass). Dispatch 2 https://github.com/ericmann/headwater/actions/runs/46164363973 conclusion: success. CHANGELOG 0.2.0 has the Phase 4 lines. Push: done.
+Manual check: NOT VERIFIED (human); none required, covered by ./scripts/preflight.sh. Owner still to cut the video from out/tour/tour.json.
