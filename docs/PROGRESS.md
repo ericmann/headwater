@@ -28,7 +28,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-15 demo.sh compares compose transcripts with the goldens
 - [x] P1-16 scripts/mutants.sh
 - [x] P1-17 Mutation pass: run and record
-- [ ] P1-18 Mutation survivors in hw-types and hw-contracts
+- [x] P1-18 Mutation survivors in hw-types and hw-contracts
 - [ ] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
 - [ ] P1-20 Phase 1 end: preflight green, push
 - [ ] P2-01 Config keys for the simulation and the benchmark floor
@@ -183,3 +183,7 @@ scripts/mutants.sh with --list, --check, full run; pinned cargo-mutants 27.1.0 (
 ### P1-17 — 36216a8
 
 docs/testing/mutants.md committed. Restricted scope (full = 682 mutants, projected ~4.2 h from the first 48): hw-ledger + hw-types canon.rs = 328 mutants in 2h13m (3 jobs, 120 s timeout, cargo-mutants 27.1.0): 271 caught, 21 missed, 4 timeout, 32 unviable. 25 open survivors: hw-ledger hashes.rs (revocation_hash, command_hash, quantum_day_hash, batch_hash replaced by [0;32]/[1;32]), merkle.rs (^ -> | in root_from_path; 4 timeouts on > mutants in merkle_root/merkle_path/root_from_path), submission.rs:39 (> -> >= in structural_checks); hw-types canon.rs (Display for CanonError, Writer::raw/is_empty/as_slice, Reader::max_len, Reader::count > -> >=, Encode for str). Killed table: 4 R1-02 mutants (> == / < in Reader::count and decode_items), verified caught by their two tests alone; --check exits 0 (~8 min). The R1-02 saturating_mul mutant is not one cargo-mutants generates. P1-18/P1-19 take the survivors. Lesson: pkill -f matches the shell's own command line - kill by pid.
+
+### P1-18 — 42a2465
+
+7 new tests in hw-types/tests/canon.rs kill all 11 canon.rs survivors (Display, Writer::raw/is_empty/as_slice, Reader::max_len, Reader::count >=, Encode for str); rows moved to the Killed table (now 15 rows); hw-contracts not in the restricted pass so no rows (stated in the file; hw-contracts, rest of hw-types and lane_key.rs remain unmutated - open item for the handoff). mutants.sh --check batched into one cargo-mutants run (regex per row joined by |; rows judged against caught/missed/timeout lists; a row that generates no mutant fails): 15 rows in 8m24s, exit 0. mutants_script.rs: 10 tests; fake-cargo.sh FAKE_MUTANTS_CAUGHT_LIST / _MISSED_LIST replace FAKE_MUTANTS_MISS_RE.
