@@ -60,7 +60,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-09 docs/api.md and the route test
 - [x] P3-10 Claims ledger and README claim ids
 - [x] P3-11 Storyboard and hw tour check
-- [ ] P3-12 hw tour build and docs/video/README.md
+- [x] P3-12 hw tour build and docs/video/README.md
 - [ ] P3-13 scripts/tour.sh and the tour step of preflight
 - [ ] P3-14 Phase 3 end: preflight green, push
 - [ ] P4-01 Guide skeleton: actors, glossary and the test file
@@ -313,3 +313,7 @@ docs/CLAIMS.md: 38 claims (11 properties, 8 sizes incl. p256 129/209/351 and bas
 ### P3-11 — b65b5ab
 
 docs/video/storyboard.toml: 9 scenes in SPEC order, 581 words, 8 placeholders (6 claim, 2 S8 measured), no digit. hw tour check [--storyboard --claims --root] via commands::tour_check; tour/{mod,storyboard,check}.rs; toml 0.8 added to hw-cli. Check covers scene list, digit/qubit, undeclared placeholder, unknown claim, unregistered assertion, bench key grammar, protocol section, word range. tour_check.rs 15 tests + claims.rs claim_ids_used_in_the_storyboard_exist. Interpretations: scene 1 compares baselines to the p256 envelope (claims C-16..C-18 exist, ECDSA-denominated ratios do not and CLAIMS.md is outside this task); machine shown via shows bench machine.cpu_model; grammar mirrored in check.rs (benchkeys.rs out of scope) with a consistency test. verify green.
+
+### P3-12 — 565008c
+
+hw tour build [--storyboard --transcripts --bench --claims --root -o] via commands::tour_build and tour/build.rs: runs every tour check rule, resolves claim placeholders from results keys (sizes exact, else 3 sig figs), measured placeholders from S<n>.json, transcript shows via demo::blocks (fails if an assertion did not hold), bench shows with unit, file shows with the protocol section text; writes nothing on failure. docs/video/README.md documents every tour.json key (tested). tour_build.rs 11 tests (in-process full run once, ~18 s). Interpretation: tour title constant; unit_of mirrored (hw-bench not importable). verify green.
