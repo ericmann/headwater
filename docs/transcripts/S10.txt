@@ -61,7 +61,7 @@
 [S10] t=<t16> outcome=Accepted batch=<batch>
 [S10] assert S10-E6 held: B executes on Static lanes (expected Accepted, got Accepted)
 [S10] assert S10-E6 held: the Treasury keeps its contract id across the quantum day
-[S10] measured packages_checked=190
+[S10] measured banned_packages_listed=16
 [S10] measured banned_packages_found=0
 [S10] assert S10-E7 held: the workspace links no threshold, MPC or aggregate signature crate
 [S10] measured elapsed_secs=<dur>

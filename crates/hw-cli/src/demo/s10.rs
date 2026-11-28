@@ -584,11 +584,14 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .iter()
         .filter(|b| names.iter().any(|n| n == **b))
         .collect();
-    t.measured_count("packages_checked", names.len() as u64);
+    // The size of the dependency list changes with every dependency, so it is not
+    // printed (the golden transcript would change with it); the number of names looked
+    // for is fixed.
+    t.measured_count("banned_packages_listed", BANNED_PACKAGES.len() as u64);
     t.measured_count("banned_packages_found", found.len() as u64);
     t.assert_that(
         "S10-E7",
-        found.is_empty(),
+        found.is_empty() && !names.is_empty(),
         "the workspace links no threshold, MPC or aggregate signature crate",
     );
     Ok(())

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+#![forbid(unsafe_code)]
+
+//! The deterministic simulation: a seeded workload, injected faults and independent
+//! invariant checks against an in-memory network (SPEC 6.3). Everything it does comes
+//! from one `u64` seed: it reads no clock and no operating-system randomness.
+
+pub mod rng;
+pub mod world;
+
+pub use rng::SimRng;
+pub use world::{SimLink, World};

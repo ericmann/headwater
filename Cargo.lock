@@ -828,6 +828,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-sim"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "hw-contracts",
+ "hw-crypto",
+ "hw-ledger",
+ "hw-participant",
+ "hw-sequencer",
+ "hw-types",
+ "tempfile",
+]
+
+[[package]]
 name = "hw-types"
 version = "0.2.0"
 dependencies = [

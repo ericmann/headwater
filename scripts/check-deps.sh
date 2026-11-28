@@ -25,11 +25,11 @@ allowed() {
     hw-crypto) echo "hw-types" ;;
     hw-contracts) echo "hw-types" ;;
     hw-ledger) echo "hw-types hw-crypto hw-contracts" ;;
-    hw-sequencer | hw-participant | hw-cli | hw-adversary | hw-bench) echo "ANY" ;;
+    hw-sequencer | hw-participant | hw-cli | hw-adversary | hw-bench | hw-sim) echo "ANY" ;;
     *) echo "" ;;
   esac
 }
-workspace_crates="hw-types hw-crypto hw-contracts hw-ledger hw-sequencer hw-participant hw-cli hw-adversary hw-bench"
+workspace_crates="hw-types hw-crypto hw-contracts hw-ledger hw-sequencer hw-participant hw-cli hw-adversary hw-bench hw-sim"
 crypto_crates="ml-dsa slh-dsa ml-kem p256 ed25519-dalek x25519-dalek fn-dsa sha3 sha2 chacha20poly1305"
 
 # Dependency names declared in a manifest.

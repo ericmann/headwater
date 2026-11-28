@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The in-memory network of one sequencer and one participant per party, all built
+//! from one seed.
+
+use crate::rng::SimRng;
+use hw_crypto::mldsa::MlDsa65Attestor;
+use hw_crypto::registry::{root_scheme, seal};
+use hw_crypto::traits::{Attestor, KeyPair};
+use hw_ledger::Applier;
+use hw_participant::{Entropy, InMemoryLink, NodeError, Participant, SequencerLink};
+use hw_sequencer::log::BatchLog;
+use hw_sequencer::{Sequencer, TestClock, make_genesis};
+use hw_types::alg::AlgId;
+use hw_types::batch::Batch;
+use hw_types::config::Config;
+use hw_types::genesis::Genesis;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// Record time the world's clock starts at, in microseconds (2025-12-01, UTC).
+pub const START_MICROS: u64 = 1_764_612_000_000_000;
+/// Microseconds per millisecond.
+const MICROS_PER_MS: u64 = 1_000;
+/// The stream the world's own keys come from.
+const WORLD_STREAM: u64 = 0;
+/// Participant `i` draws from stream `NODE_STREAM_BASE + i`.
+pub const NODE_STREAM_BASE: u64 = 1;
+
+/// A participant's link to the sequencer. For now it passes everything through; faults
+/// are injected here.
+pub struct SimLink {
+    inner: InMemoryLink,
+}
+
+impl SimLink {
+    pub fn new(inner: InMemoryLink) -> SimLink {
+        SimLink { inner }
+    }
+}
+
+impl SequencerLink for SimLink {
+    fn genesis(&mut self) -> Result<Vec<u8>, String> {
+        self.inner.genesis()
+    }
+
+    fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String> {
+        self.inner.submit(body, sealed)
+    }
+
+    fn batches(&mut self, from: u64, wait_ms: u64) -> Result<Vec<Batch>, String> {
+        self.inner.batches(from, wait_ms)
+    }
+}
+
+pub struct World {
+    config: Config,
+    clock: Arc<TestClock>,
+    seq: Arc<Mutex<Sequencer>>,
+    log: BatchLog,
+    log_path: PathBuf,
+    nodes: Vec<Participant>,
+    governance: Vec<KeyPair>,
+    genesis: Genesis,
+}
+
+fn node_error(e: NodeError) -> String {
+    e.to_string()
+}
+
+impl World {
+    /// Build a world from `seed`: the ordering, seal and governance keys, the genesis,
+    /// a clock, a sequencer that logs every batch under `dir/sequencer`, and
+    /// `parties` participants with data directories `dir/p<i>`. The world runs its own
+    /// copy of `config` with `ML-DSA-65` roots, because SLH-DSA is too slow to simulate.
+    pub fn new(
+        seed: u64,
+        config: Config,
+        parties: usize,
+        applier: Arc<dyn Applier>,
+        dir: &Path,
+    ) -> Result<World, String> {
+        let mut config = config;
+        config.algs.root = AlgId::MlDsa65.name().to_string();
+
+        let mut keys = SimRng::new(seed, WORLD_STREAM);
+        let mut ordering_seed = [0u8; 32];
+        keys.fill(&mut ordering_seed);
+        let attestor = MlDsa65Attestor::from_seed(&ordering_seed);
+        let mut seal_seed = [0u8; 96];
+        keys.fill(&mut seal_seed);
+        let seal_keys = seal().keygen(&seal_seed);
+        let scheme = root_scheme(AlgId::MlDsa65).ok_or("no ML-DSA-65 scheme")?;
+        let mut governance = Vec::new();
+        for _ in 0..config.governance.members {
+            let mut member_seed = vec![0u8; scheme.seed_len()];
+            keys.fill(&mut member_seed);
+            governance.push(
+                scheme
+                    .keygen(&member_seed)
+                    .ok_or("governance keygen failed")?,
+            );
+        }
+        let genesis = make_genesis(
+            &config,
+            &attestor.public_key(),
+            &seal_keys,
+            governance.iter().map(|k| k.pk.clone()).collect(),
+            START_MICROS,
+        );
+        let clock = Arc::new(TestClock::new(START_MICROS));
+        let seq = Arc::new(Mutex::new(Sequencer::with_applier(
+            genesis.clone(),
+            config.clone(),
+            Box::new(MlDsa65Attestor::from_seed(&ordering_seed)),
+            seal_keys,
+            clock.clone(),
+            applier.clone(),
+        )));
+        let log_dir = dir.join("sequencer");
+        std::fs::create_dir_all(&log_dir)
+            .map_err(|e| format!("create {}: {e}", log_dir.display()))?;
+        let log_path = log_dir.join("batches.log");
+        let log = BatchLog::open(&log_path)?;
+
+        let mut nodes = Vec::new();
+        for i in 0..parties {
+            let mut rng = SimRng::new(seed, NODE_STREAM_BASE + i as u64);
+            let entropy: Entropy = Box::new(move |buf: &mut [u8]| rng.fill(buf));
+            let node = Participant::with_applier(
+                Box::new(SimLink::new(InMemoryLink::new(seq.clone()))),
+                config.clone(),
+                Some(dir.join(format!("p{i}"))),
+                clock.clone(),
+                entropy,
+                applier.clone(),
+            )
+            .map_err(node_error)?;
+            nodes.push(node);
+        }
+        Ok(World {
+            config,
+            clock,
+            seq,
+            log,
+            log_path,
+            nodes,
+            governance,
+            genesis,
+        })
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn genesis(&self) -> &Genesis {
+        &self.genesis
+    }
+
+    /// The sequencer's batch log on disk.
+    pub fn log_path(&self) -> &Path {
+        &self.log_path
+    }
+
+    /// The sequencer orders what is queued; the batch, if any, is logged.
+    pub fn tick(&mut self) -> Result<Option<Batch>, String> {
+        let batch = self
+            .seq
+            .lock()
+            .map_err(|_| "sequencer lock poisoned".to_string())?
+            .tick();
+        if let Some(b) = &batch {
+            self.log.append(b)?;
+        }
+        Ok(batch)
+    }
+
+    /// Participant `i` fetches and replays what the sequencer has ordered.
+    pub fn sync(&mut self, i: usize) -> Result<usize, NodeError> {
+        self.nodes[i].sync(0)
+    }
+
+    pub fn sync_all(&mut self) -> Result<(), NodeError> {
+        for node in &mut self.nodes {
+            node.sync(0)?;
+        }
+        Ok(())
+    }
+
+    /// Let `ms` milliseconds of simulated time pass.
+    pub fn advance_ms(&mut self, ms: u64) {
+        self.clock.advance(ms.saturating_mul(MICROS_PER_MS));
+    }
+
+    pub fn node(&mut self, i: usize) -> &mut Participant {
+        &mut self.nodes[i]
+    }
+
+    pub fn parties(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn sequencer(&self) -> &Arc<Mutex<Sequencer>> {
+        &self.seq
+    }
+
+    /// Every batch the sequencer has built, in order.
+    pub fn batches(&self) -> Vec<Batch> {
+        self.seq
+            .lock()
+            .map(|s| s.batches_from(1))
+            .unwrap_or_default()
+    }
+
+    /// The governance members' keys, whose public halves are in the genesis.
+    pub fn governance(&self) -> &[KeyPair] {
+        &self.governance
+    }
+}
