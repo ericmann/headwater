@@ -37,7 +37,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-04 hw-sim crate: seeded randomness and the in-memory world
 - [x] P2-05 hw-sim model written from the protocol
 - [x] P2-06 hw-sim workload generator and expected outcomes
-- [ ] P2-07 hw-sim runner
+- [x] P2-07 hw-sim runner
 - [ ] P2-08 hw-sim invariants I1 to I7
 - [ ] P2-09 hw-sim network faults
 - [ ] P2-10 hw-sim restart faults
@@ -221,3 +221,7 @@ hw-sim/src/model.rs: Model::observe(record_time, envelope, outcome) with the PRO
 ### P2-06 — 07f2894
 
 workload.rs: StepKind (17, is_invalid), Step (concrete args), Directory (nodes, hosts, pinned lanes, now), Generator{new(rng,config), next_step(rng,model,dir), plans_a_quantum_day, steps}; options per kind from the model, weights by named constants, migration steps after a scheduled quantum day (create Static lane then revoke Chain lanes; ready() needs a usable Static lane and no open unpinned Chain lane once a day is scheduled). oracle.rs: expect(model, step) -> Expect::{Accepted, Rejected(Reject), RefusedAtIntake} with PROTO rule comments; Execute/ScheduleQuantumDay carry issued time. 6 tests (3.5 s, ML-DSA fixture keys). P2-07 executor: SpentKey has index 1 fixed (a consumed key always exists when uses>=1); pinned lanes are created with LaneRequest not_after = now + ttl and must be recorded with Directory::mark_pinned; Execute/Approve etc name the acting member; TreasuryCreate needs one authorization per party via Participant::authorize.
+
+### P2-07 — 0ad577f
+
+runner.rs: Params::from_config, run(seed,&Params,&Config,applier,dir)->RunResult{seed,params,intents,batches,faults,violations}; Intent{step_no,kind,step,expect,submissions,refused_at_intake,not_submitted}; Violation{invariant,step_no,message}; FaultRecord (empty until P2-09). Valid steps via participant API (create_party, create_lanes, submit_command, authorize, revoke); SpentKey built with ChainSigner::authorize_at from the keystore seed; quantum day signed with world governance keys; each step under catch_unwind -> I8. Drain advances past submit.max_sequencing_ms with throwaway registrations. 5 tests pass (3.4 s). Lesson: `gen` is a reserved keyword in edition 2024, field named `generator`. P2-08 invariants: read RunResult.batches/intents and Model; faults hook into Runner::settle and World SimLink.
