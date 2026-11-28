@@ -41,7 +41,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-08 hw-sim invariants I1 to I7
 - [x] P2-09 hw-sim network faults
 - [x] P2-10 hw-sim restart faults
-- [ ] P2-11 hw-sim command line, fixed seed list and simulation.md
+- [x] P2-11 hw-sim command line, fixed seed list and simulation.md
 - [ ] P2-12 Sabotage tests
 - [ ] P2-13 scripts/soak.sh
 - [ ] P2-14 Tuning: simulation fault rate and soak size
@@ -237,3 +237,7 @@ faults.rs: Fault{Drop,Duplicate,HoldLate{steps},FeedDelay{batches},RestartPartic
 ### P2-10 — 59ffc87
 
 World::restart_participant(i) (same data dir, same link control and applier, entropy stream 2_000_000+n), restart_sequencer() (read_batches + Sequencer::restore_with_applier, returns lost queue length), queued(). Runner: RestartParticipant at step start (unresolved in-flight steps of that node's parties logged + tainted, pinned lanes and parties tainted), RestartSequencer pending until the queue holds only submissions, then executed before the tick with each lost command logged against its step; resub_map kept in the runner. 7 tests; 8 seeds x 250 steps at 100000 ppm with all six faults hold I1-I8, and 72 further seeds (8..80) passed in a throwaway sweep. Lesson: a participant does not re-sign lost delegations/registrations (only commands), hence the deferral rule; worth a line in simulation.md (P2-12).
+
+### P2-11 — 39a2016
+
+cli.rs: run_cli(args, applier, out) (config from boot::load_config) and run_cli_with(args, &Config, ...); `run --seed [--steps --parties --fault-rate-ppm]` prints "hw-sim: seed=.. steps=.. parties=.. fault_rate_ppm=.. batches=.. faults=.." then "every invariant held" or "violation: invariant=.. step=.. height=..: ..", "seed=<n>", "replay: hw-sim run --seed .."; exit 1 on violation. `soak [--seeds n] [--from n]` thread pool over available_parallelism, one line per failing seed, "soak: <n> seeds, <k> failed", exit non-zero when k>0 or n==0. main.rs calls it with Canonical. tests/common SEEDS[32] (Fibonacci) and TEST_STEPS=120: fixed_seeds.rs 47.6 s alone. docs/testing/simulation.md written (what a run does, steps, faults, invariants, limits, participant recovery limits, Defects found: none in ledger/sequencer/participant). 7 tests pass. Participant recovery limits recorded, not fixed: E_MAX_SEQUENCING_TIME / E_REVOKED rejections not re-signed; lost registration/delegation not re-sent; restart forgets in-flight and pinned flags.
