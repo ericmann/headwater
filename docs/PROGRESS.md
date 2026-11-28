@@ -36,7 +36,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-03 Participant restart: lanes after a restart
 - [x] P2-04 hw-sim crate: seeded randomness and the in-memory world
 - [x] P2-05 hw-sim model written from the protocol
-- [ ] P2-06 hw-sim workload generator and expected outcomes
+- [x] P2-06 hw-sim workload generator and expected outcomes
 - [ ] P2-07 hw-sim runner
 - [ ] P2-08 hw-sim invariants I1 to I7
 - [ ] P2-09 hw-sim network faults
@@ -217,3 +217,7 @@ hw-sim crate (lib only for now): rng.rs (SimRng: next_u64 = H("hw-sim/rng/v1", s
 ### P2-05 — 13a47b8
 
 hw-sim/src/model.rs: Model::observe(record_time, envelope, outcome) with the PROTO effects (registration, delegation+supersession, revocation, quantum day, submission link effects by outcome code, contract table of PROTO 10, contract_id(sid, index) pub fn). Queries: is_registered/parties/lane/lanes/lanes_of/contract/contracts/ious/ious_of/treasuries/proposals/quantum_day/quantum_day_effective_at/quantum_day_pending/issued/redeemed/supply. Types exported from lib.rs (Model, ModelLane, ModelContract, IouView, LaneKind). BadSignature: Chain lane Closed, link not consumed. Multi-authorization rejection sets lane.unknown. 10 tests. The strings hw_ledger / hw_contracts::interpreter appear nowhere in model.rs (constraint).
+
+### P2-06 — 07f2894
+
+workload.rs: StepKind (17, is_invalid), Step (concrete args), Directory (nodes, hosts, pinned lanes, now), Generator{new(rng,config), next_step(rng,model,dir), plans_a_quantum_day, steps}; options per kind from the model, weights by named constants, migration steps after a scheduled quantum day (create Static lane then revoke Chain lanes; ready() needs a usable Static lane and no open unpinned Chain lane once a day is scheduled). oracle.rs: expect(model, step) -> Expect::{Accepted, Rejected(Reject), RefusedAtIntake} with PROTO rule comments; Execute/ScheduleQuantumDay carry issued time. 6 tests (3.5 s, ML-DSA fixture keys). P2-07 executor: SpentKey has index 1 fixed (a consumed key always exists when uses>=1); pinned lanes are created with LaneRequest not_after = now + ttl and must be recorded with Directory::mark_pinned; Execute/Approve etc name the acting member; TreasuryCreate needs one authorization per party via Participant::authorize.
