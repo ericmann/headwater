@@ -251,6 +251,7 @@ impl Step {
 #[derive(Clone, Debug, Default)]
 pub struct Directory {
     now_micros: u64,
+    guard_micros: Option<u64>,
     nodes: usize,
     hosts: BTreeMap<PartyId, usize>,
     pinned: BTreeSet<DelegationId>,
@@ -269,6 +270,17 @@ impl Directory {
             nodes,
             ..Directory::default()
         }
+    }
+
+    /// How far past `now` a command may be sequenced, in microseconds: a time within this
+    /// distance of a deadline is not used to expect an outcome. Defaults to
+    /// `LANE_GUARD_MS`; the runner sets it from the batch interval.
+    pub fn guard(&self) -> u64 {
+        self.guard_micros.unwrap_or(LANE_GUARD_MS * MICROS_PER_MS)
+    }
+
+    pub fn set_guard(&mut self, micros: u64) {
+        self.guard_micros = Some(micros);
     }
 
     pub fn nodes(&self) -> usize {
@@ -333,7 +345,7 @@ impl Directory {
 /// An open, known lane of `party` that a participant may pick for an ordinary command now.
 fn usable_lanes(model: &Model, dir: &Directory, party: &PartyId) -> Vec<DelegationId> {
     let now = dir.now();
-    let guard = LANE_GUARD_MS * MICROS_PER_MS;
+    let guard = dir.guard();
     model
         .lanes_of(party)
         .into_iter()
@@ -641,7 +653,7 @@ impl Generator {
                 }
             }
             StepKind::Execute => {
-                let guard = DEADLINE_GUARD_MS * MICROS_PER_MS;
+                let guard = dir.guard();
                 for (id, c) in model.proposals() {
                     if dir.contract_tainted(&id) {
                         continue;
@@ -753,7 +765,7 @@ impl Generator {
             }
             StepKind::ClassicalAfterCutover => {
                 if cutover {
-                    let guard = LANE_GUARD_MS * MICROS_PER_MS;
+                    let guard = dir.guard();
                     for (party, _) in dir.hosted().filter(|(p, _)| !dir.party_tainted(p)) {
                         for (id, l) in model.lanes_of(party) {
                             if l.kind == LaneKind::Chain

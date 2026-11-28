@@ -41,6 +41,8 @@ const WORKLOAD_STREAM: u64 = 1_000_000;
 const TIMING_STREAM: u64 = 1_000_001;
 const SIGNING_STREAM: u64 = 1_000_002;
 const INVARIANT_STREAM: u64 = 1_000_003;
+/// A command is sequenced within this many batch intervals of the time it was issued.
+const GUARD_INTERVALS: u64 = 3;
 /// Extra drain rounds beyond what `submit.max_sequencing_ms` needs.
 const DRAIN_SLACK_ROUNDS: u64 = 4;
 /// The drain stops only after this many rounds in a row with nothing pending and nothing
@@ -261,6 +263,11 @@ pub fn run(
         world,
     };
     runner.dir.set_now(runner.world.node(0).now_micros());
+    runner.dir.set_guard(
+        GUARD_INTERVALS
+            .saturating_mul(runner.config.batch.interval_ms)
+            .saturating_mul(MICROS_PER_MS),
+    );
     runner.execute_all(params.steps);
     result.genesis = Some(runner.world.genesis().clone());
     result.config = runner.config.clone();
