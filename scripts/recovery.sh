@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+# Recovery over compose: restart participant b, then the sequencer, in the middle of a
+# workload of Iou self-issues, and check that nothing was lost or doubled.
+#   ./scripts/recovery.sh
+#   HW_BIN=<path to hw>           use this binary instead of building one
+#   RECOVERY_BLOCK                commands per participant in each block (default 3)
+#   RECOVERY_POLLS, RECOVERY_PAUSE   bound of every wait: tries, and seconds between them
+#   RECOVERY_BATCH_INTERVAL_MS    batch.interval_ms of the stack (default 1000)
+# Exits non-zero on any failed step. The stack is always taken down (`down -v`) on the way
+# out, whatever the exit status.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+# Block size and the bound of every wait.
+block="${RECOVERY_BLOCK:-3}"
+polls="${RECOVERY_POLLS:-120}"
+pause="${RECOVERY_PAUSE:-1}"
+# While commands are unresolved after the sequencer came back, one more command is sent
+# after this many polls, so that record time moves and a participant can see a lost command
+# go stale (the sequencer orders nothing while its queue is empty).
+nudge_every="${RECOVERY_NUDGE_EVERY:-5}"
+# A batch interval long enough that commands sent just before the sequencer stops are still
+# in its queue, which is not persisted: they must come back through the holder rule.
+# SPEC 5: the key is varied only through its environment variable.
+export HW_BATCH_INTERVAL_MS="${RECOVERY_BATCH_INTERVAL_MS:-1000}"
+
+base="hw-$(printf '%s' "$root" | sha256sum | cut -c1-12)"
+project="${base}-recovery"
+export HW_IMAGE="headwater:${base}"
+# Empty means "let Docker pick a free port".
+export HW_SEQ_PORT="" HW_PA_PORT="" HW_PB_PORT="" HW_PC_PORT=""
+
+compose_file="deploy/compose.yaml"
+env_file="deploy/scenarios/default.env"
+
+compose() {
+  docker compose -p "$project" -f "$compose_file" --env-file "$env_file" "$@"
+}
+
+started=0
+cleanup() {
+  local status=$?
+  if [ "$started" -eq 1 ]; then
+    compose down -v >&2 || true
+    started=0
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+fail() {
+  echo "recovery: $*" >&2
+  exit 1
+}
+
+hw="${HW_BIN:-}"
+if [ -z "$hw" ]; then
+  cargo build --locked -q -p hw-cli --bin hw >&2
+  hw="${CARGO_TARGET_DIR:-$root/target}/debug/hw"
+fi
+
+echo "recovery: building the image ($HW_IMAGE)" >&2
+compose build >&2 || fail "the image did not build"
+started=1
+compose up -d --wait >&2 || fail "the stack did not become healthy"
+
+# The host port Docker chose for a service's container port. A restarted container may be
+# given another, so it is read again after every start.
+host_port() {
+  local line
+  line="$(compose port "$1" "$2")" || fail "no published port for $1"
+  [ -n "$line" ] || fail "no published port for $1"
+  printf '%s' "${line##*:}"
+}
+url_of() { printf 'http://127.0.0.1:%s' "$(host_port "$1" "$2")"; }
+seq_url="$(url_of sequencer 7000)"
+a_url="$(url_of participant-a 7100)"
+b_url="$(url_of participant-b 7100)"
+c_url="$(url_of participant-c 7100)"
+echo "recovery: sequencer $seq_url, participants $a_url $b_url $c_url" >&2
+
+is_hex() { [[ "$1" =~ ^[0-9a-f]+$ ]] && [ "${#1}" -eq "$2" ]; }
+
+field() { # field <name> <line>
+  local w
+  for w in $2; do
+    case "$w" in "$1="*) printf '%s' "${w#"$1="}" ;; esac
+  done
+}
+
+create_party() { # create_party <url> <label>
+  local out id
+  out="$("$hw" party create --participant "$1" --label "$2")" || fail "party $2 was not created"
+  id="${out#party_id=}"
+  is_hex "$id" 64 || fail "party $2 has an unreadable id: $out"
+  printf '%s' "$id"
+}
+
+# Every command the workload sends, and every submission accepted so far with its height.
+sent=0
+accepted_log=()
+
+# send <url> <party id>: one self-issue without waiting, retried while no lane is open.
+# Prints the submission id and counts the command.
+send() {
+  local url="$1" party="$2" i out sid
+  for ((i = 0; i < polls; i++)); do
+    if out="$("$hw" iou issue --participant "$url" --issuer "$party" --owner "$party" --amount 1 --no-wait 2>/dev/null)"; then
+      sid="${out#submission=}"
+      is_hex "$sid" 32 || fail "an issue printed no submission id: $out"
+      printf '%s' "$sid"
+      return 0
+    fi
+    sleep "$pause"
+  done
+  fail "no lane opened for a command through $url in $polls tries"
+}
+
+# wait_accepted <url> <sid> <what>: poll until accepted; print the height.
+wait_accepted() {
+  local i line
+  for ((i = 0; i < polls; i++)); do
+    line="$("$hw" submission --participant "$1" "$2" 2>/dev/null)" || line="pending"
+    case "$line" in
+      pending*) ;;
+      Accepted\ *)
+        printf '%s' "$(field height "$line")"
+        return 0
+        ;;
+      *) fail "$3 was not accepted: $line" ;;
+    esac
+    sleep "$pause"
+  done
+  fail "$3 was not sequenced in $polls polls"
+}
+
+# issue_block <url> <party id> <what>: send a block and wait for every command; record them.
+issue_block() {
+  local url="$1" party="$2" what="$3" n sid height
+  for ((n = 0; n < block; n++)); do
+    sid="$(send "$url" "$party")"
+    sent=$((sent + 1))
+    height="$(wait_accepted "$url" "$sid" "$what")"
+    accepted_log+=("$sid $height")
+  done
+}
+
+# send_block <url> <party id>: send a block without waiting; append "<url> <sid>" to pending.
+pending=()
+send_block() {
+  local url="$1" party="$2" n sid
+  for ((n = 0; n < block; n++)); do
+    sid="$(send "$url" "$party")"
+    sent=$((sent + 1))
+    pending+=("$url $sid")
+  done
+}
+
+sequencer_height() {
+  field height "$("$hw" status --sequencer "$seq_url")"
+}
+
+id_a="$(create_party "$a_url" A)"
+id_b="$(create_party "$b_url" B)"
+id_c="$(create_party "$c_url" C)"
+for pair in "$a_url $id_a" "$b_url $id_b" "$c_url $id_c"; do
+  # shellcheck disable=SC2086
+  set -- $pair
+  "$hw" lane create --participant "$1" --party "$2" >/dev/null || fail "no lanes for $2"
+done
+
+echo "recovery: step 1, a first block through a, b and c" >&2
+issue_block "$a_url" "$id_a" "a first command of A"
+issue_block "$b_url" "$id_b" "a first command of B"
+issue_block "$c_url" "$id_c" "a first command of C"
+
+echo "recovery: step 2, participant b restarts" >&2
+compose stop participant-b >&2 || fail "participant b did not stop"
+issue_block "$a_url" "$id_a" "a command of A while b is down"
+issue_block "$c_url" "$id_c" "a command of C while b is down"
+compose start participant-b >&2 || fail "participant b did not start"
+b_url="$(url_of participant-b 7100)"
+samples=()
+caught_up=0
+for ((i = 0; i < polls; i++)); do
+  if line="$("$hw" status --participant "$b_url" 2>/dev/null)"; then
+    samples+=("$(field height "$line") $(field state_digest "$line")")
+    if [ "$(field height "$line")" = "$(sequencer_height)" ]; then
+      caught_up=1
+      break
+    fi
+  fi
+  sleep "$pause"
+done
+[ "$caught_up" -eq 1 ] || fail "participant b did not reach the sequencer's height in $polls polls"
+# It has superseded its Chain lanes; a block through it needs the new ones.
+issue_block "$b_url" "$id_b" "a command of B after its restart"
+
+echo "recovery: step 3, the sequencer restarts with commands in flight" >&2
+send_block "$a_url" "$id_a"
+send_block "$c_url" "$id_c"
+compose stop sequencer >&2 || fail "the sequencer did not stop"
+compose start sequencer >&2 || fail "the sequencer did not start"
+seq_url="$(url_of sequencer 7000)"
+for ((i = 0; i < polls; i++)); do
+  "$hw" status --sequencer "$seq_url" >/dev/null 2>&1 && break
+  sleep "$pause"
+done
+
+echo "recovery: step 4, every command of step 3 resolves" >&2
+# resolve <url> <sid>: accepted itself, or sent again and that one accepted.
+resolve() {
+  local url="$1" sid="$2" i line nudge
+  for ((i = 0; i < polls; i++)); do
+    line="$("$hw" submission --participant "$url" "$sid" 2>/dev/null)" || line="pending"
+    case "$line" in
+      Accepted\ *)
+        accepted_log+=("$sid $(field height "$line")")
+        return 0
+        ;;
+    esac
+    case "$line" in
+      *resubmitted_as=*) sid="${line##*resubmitted_as=}" ;;
+      *)
+        # Still pending, or refused and not yet signed again: give the participant time, and
+        # keep record time moving so that it can see a lost command go stale.
+        if [ "$nudge_every" -gt 0 ] && [ $((i % nudge_every)) -eq $((nudge_every - 1)) ]; then
+          nudge="$(send "$a_url" "$id_a")"
+          sent=$((sent + 1))
+          accepted_log+=("$nudge $(wait_accepted "$a_url" "$nudge" "a nudge")")
+        fi
+        sleep "$pause"
+        ;;
+    esac
+  done
+  fail "a command of step 3 did not resolve in $polls polls (last: $line)"
+}
+for entry in "${pending[@]}"; do
+  # shellcheck disable=SC2086
+  set -- $entry
+  resolve "$1" "$2"
+done
+
+echo "recovery: checking" >&2
+# Every participant reports the sequencer's height, and their digests are compared.
+digest_a="" digest_b="" digest_c=""
+settled=0
+for ((i = 0; i < polls; i++)); do
+  seq_h="$(sequencer_height)"
+  line_a="$("$hw" status --participant "$a_url")"
+  line_b="$("$hw" status --participant "$b_url")"
+  line_c="$("$hw" status --participant "$c_url")"
+  if [ -n "$seq_h" ] && [ "$(field height "$line_a")" = "$seq_h" ] \
+    && [ "$(field height "$line_b")" = "$seq_h" ] \
+    && [ "$(field height "$line_c")" = "$seq_h" ]; then
+    digest_a="$(field state_digest "$line_a")"
+    digest_b="$(field state_digest "$line_b")"
+    digest_c="$(field state_digest "$line_c")"
+    settled=1
+    break
+  fi
+  sleep "$pause"
+done
+[ "$settled" -eq 1 ] || fail "the participants did not reach the sequencer's height in $polls polls"
+[ -n "$digest_a" ] && [ -n "$digest_b" ] && [ -n "$digest_c" ] \
+  || fail "a participant reported an empty state digest (a=$digest_a b=$digest_b c=$digest_c)"
+[ "$digest_a" = "$digest_b" ] && [ "$digest_b" = "$digest_c" ] \
+  || fail "the state digests differ (a=$digest_a b=$digest_b c=$digest_c)"
+
+# The log: heights 1 to n without a gap or a repeat, record time increasing, and the digest
+# of each height is what every sample taken on b showed.
+declare -A header_digest=()
+expected=1
+last_time=""
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  h="$(field height "$line")"
+  t="$(field last_time "$line")"
+  [ "$h" = "$expected" ] || fail "the batch log has height $h where $expected was expected"
+  if [ -n "$last_time" ] && [ "$t" -le "$last_time" ]; then
+    fail "last_time does not increase at height $h ($t after $last_time)"
+  fi
+  header_digest[$h]="$(field state_digest "$line")"
+  last_time="$t"
+  expected=$((expected + 1))
+done < <("$hw" batches --sequencer "$seq_url")
+[ "$expected" -gt 1 ] || fail "the sequencer lists no batch"
+[ "$((expected - 1))" = "$seq_h" ] || fail "the batch log ends at $((expected - 1)), not at the sequencer's height $seq_h"
+
+for sample in "${samples[@]}"; do
+  # shellcheck disable=SC2086
+  set -- $sample
+  [ "${header_digest[$1]:-}" = "$2" ] \
+    || fail "b reported digest $2 at height $1; the header says ${header_digest[$1]:-nothing}"
+done
+
+# Everything accepted before it was recorded is still accepted, at the same height.
+for entry in "${accepted_log[@]}"; do
+  # shellcheck disable=SC2086
+  set -- $entry
+  line="$("$hw" submission --participant "$a_url" "$1")" || fail "hw submission failed for $1"
+  case "$line" in
+    Accepted\ *) ;;
+    *) fail "submission $1 was accepted and is now: $line" ;;
+  esac
+  [ "$(field height "$line")" = "$2" ] \
+    || fail "submission $1 was accepted at height $2 and is now at $(field height "$line")"
+done
+
+# Each command was accepted exactly once: as many active Ious as commands sent.
+contracts="$("$hw" contracts --participant "$a_url" --template Iou)" || fail "hw contracts failed"
+count=0
+if [ -n "$contracts" ]; then
+  count="$(printf '%s\n' "$contracts" | wc -l)"
+fi
+[ "$count" -eq "$sent" ] || fail "$count active Ious for $sent commands sent"
+
+echo "recovery: height $seq_h, $sent commands, $count Ious, three equal digests $digest_a"
+echo "recovery: ok"

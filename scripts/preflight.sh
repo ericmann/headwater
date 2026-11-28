@@ -65,6 +65,7 @@ steps=(
   "vectors|${vectors_cmd}|"
   "demo|./scripts/demo.sh ${scenarios}|late docker"
   "smoke|./scripts/smoke.sh|late docker"
+  "recovery|./scripts/recovery.sh|late docker"
   "soak|./scripts/soak.sh|late"
   "bench|./scripts/bench.sh --quick|late docker bench"
   "mutants|./scripts/mutants.sh --check|late full"
