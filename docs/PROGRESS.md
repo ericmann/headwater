@@ -27,7 +27,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-14 Expectation coverage, golden transcripts and bless-transcripts.sh
 - [x] P1-15 demo.sh compares compose transcripts with the goldens
 - [x] P1-16 scripts/mutants.sh
-- [ ] P1-17 Mutation pass: run and record
+- [x] P1-17 Mutation pass: run and record
 - [ ] P1-18 Mutation survivors in hw-types and hw-contracts
 - [ ] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
 - [ ] P1-20 Phase 1 end: preflight green, push
@@ -179,3 +179,7 @@ demo.sh: HW_GOLDEN_DIR (default docs/transcripts), removes a stale <id>.norm.txt
 ### P1-16 — dca9524
 
 scripts/mutants.sh with --list, --check, full run; pinned cargo-mutants 27.1.0 (installed locally). Options used: -f globs, --test-package x4, --timeout, --jobs, -o out/mutants, -F regex, --list --line-col false. Output lands in <outdir>/mutants.out/{caught,missed,timeout,unviable}.txt. --list counts: hw-types 294, hw-ledger 233, hw-contracts 152, hw-crypto 3 (lane_key.rs). A single-mutant --check run takes ~2 min (build + the four packages' tests). Rows in docs/testing/mutants.md: `| file | mutation text | test |` under `## Killed by new tests`; mutation text may contain `|`. fake-cargo.sh extended (FAKE_MUTANTS_* env). Not a preflight step yet.
+
+### P1-17 — 36216a8
+
+docs/testing/mutants.md committed. Restricted scope (full = 682 mutants, projected ~4.2 h from the first 48): hw-ledger + hw-types canon.rs = 328 mutants in 2h13m (3 jobs, 120 s timeout, cargo-mutants 27.1.0): 271 caught, 21 missed, 4 timeout, 32 unviable. 25 open survivors: hw-ledger hashes.rs (revocation_hash, command_hash, quantum_day_hash, batch_hash replaced by [0;32]/[1;32]), merkle.rs (^ -> | in root_from_path; 4 timeouts on > mutants in merkle_root/merkle_path/root_from_path), submission.rs:39 (> -> >= in structural_checks); hw-types canon.rs (Display for CanonError, Writer::raw/is_empty/as_slice, Reader::max_len, Reader::count > -> >=, Encode for str). Killed table: 4 R1-02 mutants (> == / < in Reader::count and decode_items), verified caught by their two tests alone; --check exits 0 (~8 min). The R1-02 saturating_mul mutant is not one cargo-mutants generates. P1-18/P1-19 take the survivors. Lesson: pkill -f matches the shell's own command line - kill by pid.
