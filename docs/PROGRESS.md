@@ -42,7 +42,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-09 hw-sim network faults
 - [x] P2-10 hw-sim restart faults
 - [x] P2-11 hw-sim command line, fixed seed list and simulation.md
-- [ ] P2-12 Sabotage tests
+- [x] P2-12 Sabotage tests
 - [ ] P2-13 scripts/soak.sh
 - [ ] P2-14 Tuning: simulation fault rate and soak size
 - [ ] P2-15 Command-line pieces the scripts need
@@ -241,3 +241,7 @@ World::restart_participant(i) (same data dir, same link control and applier, ent
 ### P2-11 — 39a2016
 
 cli.rs: run_cli(args, applier, out) (config from boot::load_config) and run_cli_with(args, &Config, ...); `run --seed [--steps --parties --fault-rate-ppm]` prints "hw-sim: seed=.. steps=.. parties=.. fault_rate_ppm=.. batches=.. faults=.." then "every invariant held" or "violation: invariant=.. step=.. height=..: ..", "seed=<n>", "replay: hw-sim run --seed .."; exit 1 on violation. `soak [--seeds n] [--from n]` thread pool over available_parallelism, one line per failing seed, "soak: <n> seeds, <k> failed", exit non-zero when k>0 or n==0. main.rs calls it with Canonical. tests/common SEEDS[32] (Fibonacci) and TEST_STEPS=120: fixed_seeds.rs 47.6 s alone. docs/testing/simulation.md written (what a run does, steps, faults, invariants, limits, participant recovery limits, Defects found: none in ledger/sequencer/participant). 7 tests pass. Participant recovery limits recorded, not fixed: E_MAX_SEQUENCING_TIME / E_REVOKED rejections not re-signed; lost registration/delegation not re-sent; restart forgets in-flight and pinned flags.
+
+### P2-12 — 583904d
+
+tests/sabotage.rs: AcceptsSpentKey (Chain lane, index <= lane.state.uses with canonical E_COMMITMENT_MISMATCH -> Accepted), SkipsRevocation (accepted Revocation on a scratch clone reported Accepted, not applied), MisreportsDigest (one bit flipped); each installed as the shared applier of sequencer and participants. Caught on seed 1 of SEEDS: I2, I7, I1 respectively; canonical passes all 32 seeds. common/mod.rs: run_seeds(applier, stop_at_first) and first_failure. simulation.md gained ## Sabotage. 4 tests, ~49 s together. No generator or invariant change was needed.
