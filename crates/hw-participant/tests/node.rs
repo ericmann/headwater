@@ -3,6 +3,8 @@
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::seal;
 use hw_crypto::traits::Attestor;
+use hw_ledger::Applier;
+use hw_ledger::State;
 use hw_ledger::build::{new_registration, new_submission};
 use hw_ledger::evidence::verify_evidence;
 use hw_participant::{InMemoryLink, NodeError, Participant, SequencerLink, SubmissionStatus};
@@ -419,4 +421,103 @@ fn contracts_filter_by_template_and_party() {
     assert_eq!(only_out.len(), 1);
     assert!(only_out[0].signatories.contains(&h2.id));
     assert!(a.contracts(None, Some(PartyId([0xAB; 32]))).is_empty());
+}
+
+/// A ledger that accepts everything and keeps no state: its digest is a constant.
+struct AcceptAll;
+
+impl Applier for AcceptAll {
+    fn apply(&self, _state: &mut State, _record_time: u64, _envelope: &Envelope) -> Outcome {
+        Outcome::Accepted
+    }
+
+    fn state_digest(&self, _state: &State) -> [u8; 32] {
+        [9; 32]
+    }
+}
+
+/// A sequencer that runs `AcceptAll`, with one batch holding a registration no party
+/// signed validly: the canonical ledger rejects it, the installed one accepts it.
+fn sabotaged_sequencer(config: &Config) -> Arc<Mutex<Sequencer>> {
+    let attestor = MlDsa65Attestor::from_seed(&[5; 32]);
+    let seal_keys = seal().keygen(&[7; 96]);
+    let genesis = make_genesis(config, &attestor.public_key(), &seal_keys, vec![], START);
+    let seq = Arc::new(Mutex::new(Sequencer::with_applier(
+        genesis,
+        config.clone(),
+        Box::new(MlDsa65Attestor::from_seed(&[5; 32])),
+        seal_keys,
+        Arc::new(TestClock::new(START)),
+        Arc::new(AcceptAll),
+    )));
+    let forged = hw_types::records::PartyRegistration {
+        root_alg: 1,
+        root_pk: vec![1; 8],
+        label: "forged".into(),
+        self_sig: vec![2; 8],
+    };
+    seq.lock()
+        .unwrap()
+        .submit_bytes(
+            &hw_types::canon::to_bytes(&Envelope::PartyRegistration(forged)),
+            false,
+        )
+        .unwrap();
+    tick(&seq);
+    seq
+}
+
+fn node_applier(
+    seq: &Arc<Mutex<Sequencer>>,
+    dir: Option<std::path::PathBuf>,
+    applier: Arc<dyn Applier>,
+) -> Result<Participant, NodeError> {
+    Participant::with_applier(
+        Box::new(InMemoryLink::new(seq.clone())),
+        config(),
+        dir,
+        Arc::new(TestClock::new(START)),
+        entropy(1),
+        applier,
+    )
+}
+
+#[test]
+fn participant_replays_with_the_installed_applier() {
+    let seq = sabotaged_sequencer(&config());
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = node_applier(&seq, Some(dir.path().to_path_buf()), Arc::new(AcceptAll)).unwrap();
+    assert_eq!(a.sync(0).unwrap(), 1);
+    assert_eq!(a.health(), (1, [9; 32]));
+    // A restart replays batches.log through the same applier.
+    drop(a);
+    let again = node_applier(&seq, Some(dir.path().to_path_buf()), Arc::new(AcceptAll)).unwrap();
+    assert_eq!(again.health(), (1, [9; 32]));
+}
+
+#[test]
+fn participant_with_the_canonical_applier_rejects_a_sabotaged_batch() {
+    let seq = sabotaged_sequencer(&config());
+    let mut a = node(&seq, 1);
+    let err = a.sync(0).unwrap_err();
+    assert!(matches!(err, NodeError::Divergence(_)), "{err:?}");
+    assert_eq!(a.height(), 0);
+    // The stored log is judged the same way: a canonical participant cannot replay
+    // what an AcceptAll one kept.
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = node_applier(&seq, Some(dir.path().to_path_buf()), Arc::new(AcceptAll)).unwrap();
+    b.sync(0).unwrap();
+    drop(b);
+    let canonical = Participant::new(
+        Box::new(InMemoryLink::new(seq.clone())),
+        config(),
+        Some(dir.path().to_path_buf()),
+        Arc::new(TestClock::new(START)),
+        entropy(1),
+    );
+    assert!(
+        matches!(canonical, Err(NodeError::Divergence(_))),
+        "{:?}",
+        canonical.err()
+    );
 }

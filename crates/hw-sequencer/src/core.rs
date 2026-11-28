@@ -7,7 +7,7 @@ use crate::clock::Clock;
 use hw_crypto::registry::seal;
 use hw_crypto::traits::{Attestor, SealKeyPair};
 use hw_ledger::state::genesis_state;
-use hw_ledger::{State, build_batch, verify_and_replay};
+use hw_ledger::{Applier, Canonical, State, build_batch_with, verify_and_replay_with};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, BatchHeader};
 use hw_types::canon::from_bytes;
@@ -53,6 +53,7 @@ pub struct Sequencer {
     batches: Vec<Batch>,
     last_record_time: u64,
     receipts: u128,
+    applier: Arc<dyn Applier>,
 }
 
 impl Sequencer {
@@ -62,6 +63,25 @@ impl Sequencer {
         attestor: Box<dyn Attestor + Send>,
         seal_keys: SealKeyPair,
         clock: Arc<dyn Clock>,
+    ) -> Self {
+        Sequencer::with_applier(
+            genesis,
+            config,
+            attestor,
+            seal_keys,
+            clock,
+            Arc::new(Canonical),
+        )
+    }
+
+    /// `new` with the ledger supplied by the caller (the simulation's sabotaged one).
+    pub fn with_applier(
+        genesis: Genesis,
+        config: Config,
+        attestor: Box<dyn Attestor + Send>,
+        seal_keys: SealKeyPair,
+        clock: Arc<dyn Clock>,
+        applier: Arc<dyn Applier>,
     ) -> Self {
         let state = genesis_state(&genesis, &config);
         Sequencer {
@@ -75,6 +95,7 @@ impl Sequencer {
             batches: Vec::new(),
             last_record_time: 0,
             receipts: 0,
+            applier,
         }
     }
 
@@ -88,11 +109,32 @@ impl Sequencer {
         clock: Arc<dyn Clock>,
         batches: Vec<Batch>,
     ) -> Result<Self, String> {
-        let mut seq = Sequencer::new(genesis, config, attestor, seal_keys, clock);
+        Sequencer::restore_with_applier(
+            genesis,
+            config,
+            attestor,
+            seal_keys,
+            clock,
+            batches,
+            Arc::new(Canonical),
+        )
+    }
+
+    /// `restore` with the ledger supplied by the caller.
+    pub fn restore_with_applier(
+        genesis: Genesis,
+        config: Config,
+        attestor: Box<dyn Attestor + Send>,
+        seal_keys: SealKeyPair,
+        clock: Arc<dyn Clock>,
+        batches: Vec<Batch>,
+        applier: Arc<dyn Applier>,
+    ) -> Result<Self, String> {
+        let mut seq = Sequencer::with_applier(genesis, config, attestor, seal_keys, clock, applier);
         let pk = seq.attestor.public_key();
         let mut prev: Option<BatchHeader> = None;
         for batch in &batches {
-            verify_and_replay(&mut seq.state, prev.as_ref(), batch, &pk)
+            verify_and_replay_with(&*seq.applier, &mut seq.state, prev.as_ref(), batch, &pk)
                 .map_err(|e| format!("batch {} does not replay: {e}", batch.header.height))?;
             prev = Some(batch.header.clone());
         }
@@ -147,7 +189,13 @@ impl Sequencer {
             entries.push((t, envelope));
         }
         let prev = self.batches.last().map(|b| b.header.clone());
-        let batch = build_batch(&mut self.state, prev.as_ref(), entries, &*self.attestor);
+        let batch = build_batch_with(
+            &*self.applier,
+            &mut self.state,
+            prev.as_ref(),
+            entries,
+            &*self.attestor,
+        );
         self.batches.push(batch.clone());
         Some(batch)
     }

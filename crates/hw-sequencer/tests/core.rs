@@ -5,7 +5,7 @@ use hw_crypto::registry::{root_scheme, seal};
 use hw_crypto::traits::{Attestor, SealKeyPair};
 use hw_ledger::build::new_registration;
 use hw_ledger::state::genesis_state;
-use hw_ledger::verify_and_replay;
+use hw_ledger::{Applier, Canonical, State, state_digest, verify_and_replay};
 use hw_sequencer::{Sequencer, TestClock, make_genesis};
 use hw_types::alg::AlgId;
 use hw_types::canon::to_bytes;
@@ -14,6 +14,7 @@ use hw_types::ids::{DelegationId, PartyId};
 use hw_types::records::{Envelope, Revocation};
 use hw_types::reject::{Outcome, Reject};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const START: u64 = 1_000_000;
 
@@ -274,4 +275,99 @@ fn replica_replays_sequencer_batches() {
         prev = Some(b.header);
     }
     assert_eq!(&replica, r.seq.state());
+}
+
+/// A ledger that accepts everything and keeps no state; it counts its calls.
+struct CountingAcceptAll(AtomicUsize);
+
+impl Applier for CountingAcceptAll {
+    fn apply(&self, _state: &mut State, _record_time: u64, _envelope: &Envelope) -> Outcome {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Outcome::Accepted
+    }
+
+    fn state_digest(&self, _state: &State) -> [u8; 32] {
+        [9; 32]
+    }
+}
+
+fn rig_with_applier(applier: Arc<dyn Applier>) -> (Sequencer, SealKeyPair) {
+    let config = Config::default();
+    let attestor = MlDsa65Attestor::from_seed(&[5; 32]);
+    let seal_keys = seal().keygen(&[7; 96]);
+    let genesis = make_genesis(
+        &config,
+        &attestor.public_key(),
+        &seal_keys,
+        vec![vec![1]],
+        START,
+    );
+    let seq = Sequencer::with_applier(
+        genesis,
+        config,
+        Box::new(MlDsa65Attestor::from_seed(&[5; 32])),
+        seal_keys.clone(),
+        Arc::new(TestClock::new(START)),
+        applier,
+    );
+    (seq, seal_keys)
+}
+
+#[test]
+fn sequencer_uses_the_installed_applier() {
+    let counting = Arc::new(CountingAcceptAll(AtomicUsize::new(0)));
+    let (mut seq, seal_keys) = rig_with_applier(counting.clone());
+    seq.submit_bytes(&to_bytes(&bad_revocation()), false)
+        .unwrap();
+    let batch = seq.tick().unwrap();
+    // The canonical ledger rejects this revocation; the installed one accepted it.
+    assert_eq!(batch.entries[0].outcome(), Some(Outcome::Accepted));
+    assert_eq!(batch.header.state_digest, [9; 32]);
+    assert_eq!(counting.0.load(Ordering::SeqCst), 1);
+
+    // A restart rebuilds the sequencer with the same applier, or not at all.
+    let config = Config::default();
+    let genesis = seq.genesis().clone();
+    let again = Sequencer::restore_with_applier(
+        genesis.clone(),
+        config.clone(),
+        Box::new(MlDsa65Attestor::from_seed(&[5; 32])),
+        seal_keys.clone(),
+        Arc::new(TestClock::new(START)),
+        seq.batches_from(1),
+        counting.clone(),
+    )
+    .unwrap();
+    assert_eq!(again.height(), 1);
+    assert_eq!(counting.0.load(Ordering::SeqCst), 2);
+    let canonical = Sequencer::restore(
+        genesis,
+        config,
+        Box::new(MlDsa65Attestor::from_seed(&[5; 32])),
+        seal_keys,
+        Arc::new(TestClock::new(START)),
+        seq.batches_from(1),
+    );
+    assert!(canonical.is_err());
+}
+
+#[test]
+fn default_sequencer_is_canonical() {
+    let mut r = rig();
+    push(&mut r, &bad_revocation());
+    let batch = r.seq.tick().unwrap();
+    assert_eq!(
+        batch.entries[0].outcome(),
+        Some(Outcome::Rejected(Reject::UnknownParty))
+    );
+    assert_eq!(batch.header.state_digest, state_digest(r.seq.state()));
+    // The same envelope through `Canonical` installed by hand behaves identically.
+    let (mut other, _) = rig_with_applier(Arc::new(Canonical));
+    other
+        .submit_bytes(&to_bytes(&bad_revocation()), false)
+        .unwrap();
+    assert_eq!(
+        other.tick().unwrap().entries[0].outcome,
+        batch.entries[0].outcome
+    );
 }

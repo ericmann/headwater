@@ -13,7 +13,7 @@ use hw_ledger::build::{new_registration, party_of};
 use hw_ledger::evidence::try_evidence;
 use hw_ledger::hashes::{delegation_id, party_id};
 use hw_ledger::state::genesis_state;
-use hw_ledger::{Divergence, State, state_digest, verify_and_replay};
+use hw_ledger::{Applier, Canonical, Divergence, State, verify_and_replay_with};
 use hw_sequencer::clock::Clock;
 use hw_sequencer::log::{BatchLog, read_batches};
 use hw_types::alg::AlgId;
@@ -111,17 +111,31 @@ pub struct Participant {
     pub(crate) hooks: DebugHooks,
     pub(crate) held: Vec<Vec<u8>>,
     delegation_times: BTreeMap<DelegationId, u64>,
+    applier: Arc<dyn Applier>,
 }
 
 impl Participant {
     /// Fetch genesis, open the keystore and the verified batch copy under
     /// `data_dir` (if any) and replay what is already there.
     pub fn new(
+        link: Box<dyn SequencerLink>,
+        config: Config,
+        data_dir: Option<PathBuf>,
+        clock: Arc<dyn Clock>,
+        entropy: Entropy,
+    ) -> Result<Participant, NodeError> {
+        Participant::with_applier(link, config, data_dir, clock, entropy, Arc::new(Canonical))
+    }
+
+    /// `new` with the ledger supplied by the caller (the simulation's sabotaged one);
+    /// it is used for every batch, including those replayed from `batches.log` here.
+    pub fn with_applier(
         mut link: Box<dyn SequencerLink>,
         config: Config,
         data_dir: Option<PathBuf>,
         clock: Arc<dyn Clock>,
         entropy: Entropy,
+        applier: Arc<dyn Applier>,
     ) -> Result<Participant, NodeError> {
         let bytes = link.genesis().map_err(NodeError::Link)?;
         let genesis: Genesis = from_bytes(&bytes, u32::MAX)
@@ -155,6 +169,7 @@ impl Participant {
             hooks: DebugHooks::none(),
             held: Vec::new(),
             delegation_times: BTreeMap::new(),
+            applier,
         };
         node.escrow.set_sink(EscrowSink::for_config(
             node.config.adversary.escrow,
@@ -184,7 +199,8 @@ impl Participant {
     /// Verify, replay and index one batch. A divergence stops the node for good.
     fn accept(&mut self, batch: Batch) -> Result<(), NodeError> {
         let prev: Option<BatchHeader> = self.batches.last().map(|b| b.header.clone());
-        if let Err(d) = verify_and_replay(
+        if let Err(d) = verify_and_replay_with(
+            &*self.applier,
             &mut self.state,
             prev.as_ref(),
             &batch,
@@ -340,7 +356,7 @@ impl Participant {
     }
 
     pub fn health(&self) -> (u64, [u8; 32]) {
-        (self.height(), state_digest(&self.state))
+        (self.height(), self.applier.state_digest(&self.state))
     }
 
     pub fn submission(&self, id: &SubmissionId) -> SubmissionStatus {

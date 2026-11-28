@@ -11,14 +11,17 @@ use hw_ledger::evidence::{try_evidence, verify_evidence};
 use hw_ledger::hashes::{batch_hash, leaf_hash};
 use hw_ledger::merkle::merkle_root;
 use hw_ledger::state::genesis_state;
-use hw_ledger::{Divergence, State, build_batch, state_digest, verify_and_replay};
+use hw_ledger::{
+    Applier, Canonical, Divergence, State, build_batch, build_batch_with, state_digest,
+    verify_and_replay, verify_and_replay_with,
+};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, BatchHeader};
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
 use hw_types::records::{Command, DelegationKind, Envelope, Revocation, Scope};
-use hw_types::reject::Reject;
+use hw_types::reject::{Outcome, Reject};
 
 fn attestor() -> MlDsa65Attestor {
     MlDsa65Attestor::from_seed(&[9; 32])
@@ -323,4 +326,74 @@ fn divergence_display_is_distinct() {
     ];
     let set: std::collections::BTreeSet<String> = all.iter().map(|d| d.to_string()).collect();
     assert_eq!(set.len(), all.len());
+}
+
+/// A ledger that accepts everything and keeps no state: its digest is a constant.
+struct AcceptAll;
+
+impl Applier for AcceptAll {
+    fn apply(&self, _state: &mut State, _record_time: u64, _envelope: &Envelope) -> Outcome {
+        Outcome::Accepted
+    }
+
+    fn state_digest(&self, _state: &State) -> [u8; 32] {
+        [9; 32]
+    }
+}
+
+#[test]
+fn canonical_applier_builds_the_same_batch_as_build_batch() {
+    let mut a = fresh();
+    let mut b = fresh();
+    let (ea, eb) = (first_entries(&a), first_entries(&b));
+    let plain = build_batch(&mut a, None, ea, &attestor());
+    let with = build_batch_with(&Canonical, &mut b, None, eb, &attestor());
+    assert_eq!(plain, with);
+    assert_eq!(state_digest(&a), state_digest(&b));
+    // And replays the same way through either entry point.
+    let pk = attestor().public_key();
+    let mut r1 = fresh();
+    let mut r2 = fresh();
+    assert_eq!(verify_and_replay(&mut r1, None, &plain, &pk), Ok(()));
+    assert_eq!(
+        verify_and_replay_with(&Canonical, &mut r2, None, &with, &pk),
+        Ok(())
+    );
+    assert_eq!(state_digest(&r1), state_digest(&r2));
+}
+
+#[test]
+fn a_custom_applier_decides_the_recorded_outcomes() {
+    let mut st = fresh();
+    let entries = first_entries(&st);
+    let n = entries.len();
+    let batch = build_batch_with(&AcceptAll, &mut st, None, entries, &attestor());
+    // The revocation the canonical ledger rejects is recorded as accepted.
+    assert_eq!(batch.entries.len(), n);
+    assert!(batch.entries.iter().all(|e| e.outcome == 0));
+    assert_eq!(batch.header.state_digest, [9; 32]);
+    // The canonical build of the same entries records at least one rejection.
+    let mut canonical = fresh();
+    let entries = first_entries(&canonical);
+    let real = build_batch(&mut canonical, None, entries, &attestor());
+    assert!(real.entries.iter().any(|e| e.outcome != 0));
+}
+
+#[test]
+fn replay_with_a_different_applier_diverges() {
+    let mut st = fresh();
+    let entries = first_entries(&st);
+    let batch = build_batch_with(&AcceptAll, &mut st, None, entries, &attestor());
+    let pk = attestor().public_key();
+
+    // The applier that built it agrees with it.
+    let mut same = fresh();
+    assert_eq!(
+        verify_and_replay_with(&AcceptAll, &mut same, None, &batch, &pk),
+        Ok(())
+    );
+    // The canonical ledger finds the first entry it would not have accepted.
+    let mut canonical = fresh();
+    let err = verify_and_replay(&mut canonical, None, &batch, &pk).unwrap_err();
+    assert!(matches!(err, Divergence::OutcomeMismatch { .. }), "{err:?}");
 }
