@@ -85,7 +85,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
 - [x] P4-21 scripts/fresh-clone.sh
 - [x] P4-22 Phase 4 end: fresh clone and the CI dispatch
-- [ ] R1-01 I7 excuses a commitment-mismatch loss only for multi-party submissions
+- [x] R1-01 I7 excuses a commitment-mismatch loss only for multi-party submissions
 - [ ] R1-02 Seed-named hw-sim regression test for the P2-14 participant restart defect
 - [ ] R1-03 Failing fixtures for the qubit, brace and placeholder-name rules of hw tour check
 
@@ -434,3 +434,7 @@ Interpretation: compose project naming is left to preflight/demo.sh (derived fro
 
 Full verify green. fresh-clone.sh --bench at e519f3e: 1525 s wall, last line "preflight: PASS". Branch pushed. Dispatch 1 (run 46162011974) failed in soak: No space left on device on the runner; fixed with a "Free disk space" step in preflight.yml (repo_docs workflow tests still pass). Dispatch 2 https://github.com/ericmann/headwater/actions/runs/46164363973 conclusion: success. CHANGELOG 0.2.0 has the Phase 4 lines. Push: done.
 Manual check: NOT VERIFIED (human); none required, covered by ./scripts/preflight.sh. Owner still to cut the video from out/tour/tour.json.
+
+### R1-01 — 7cad348
+
+check_i7 now collects multi_party submission ids (distinct auth parties > 1) and the desynced excuse requires one of the intent's sequenced ids in that set. Tests added: two i7_* tests. Verify green incl. soak. kukulu_mutate not available to me; mutation check not run.
