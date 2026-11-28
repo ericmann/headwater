@@ -34,29 +34,20 @@ of `hw-types` and `lane_key.rs` were not mutated in this pass.
 | `hw-types` (`canon.rs` only) | 95 | 79 | 11 | 0 | 5 |
 | Total | 328 | 271 | 21 | 4 | 32 |
 
+Of the 25 mutants that were missed or timed out: 20 are killed by a new test (11 in
+`hw-types`, 9 in `hw-ledger`), 5 are equivalent (1 missed, 4 timeouts that are loops that
+cannot end), 0 are open. Together with the 4 mutants that 0.1 review fix R1-02 killed,
+the table below lists 24 mutants for `--check`.
+
 ## Survivors
 
-One row for each mutant that was missed or timed out. `open` means no test kills it yet.
-The `hw-types` rows that this pass found were killed by new tests and moved to the next
-section. `hw-contracts` was outside the restricted scope, so it has no row here: it was
-not examined, not found clean.
+One row for each mutant that was missed or timed out and has not been dealt with. The
+pass left 25; each is now either killed by a new test or classified equivalent, so the
+table is empty. `hw-contracts`, the rest of `hw-types` and `lane_key.rs` were outside the
+restricted scope, so they have no row here: they were not examined, not found clean.
 
 | File | Mutation | Status |
 |---|---|---|
-| crates/hw-ledger/src/hashes.rs | replace revocation_hash -> [u8; 32] with [0; 32] | open |
-| crates/hw-ledger/src/hashes.rs | replace revocation_hash -> [u8; 32] with [1; 32] | open |
-| crates/hw-ledger/src/hashes.rs | replace command_hash -> [u8; 32] with [0; 32] | open |
-| crates/hw-ledger/src/hashes.rs | replace command_hash -> [u8; 32] with [1; 32] | open |
-| crates/hw-ledger/src/hashes.rs | replace quantum_day_hash -> [u8; 32] with [0; 32] | open |
-| crates/hw-ledger/src/hashes.rs | replace quantum_day_hash -> [u8; 32] with [1; 32] | open |
-| crates/hw-ledger/src/hashes.rs | replace batch_hash -> [u8; 32] with [0; 32] | open |
-| crates/hw-ledger/src/hashes.rs | replace batch_hash -> [u8; 32] with [1; 32] | open |
-| crates/hw-ledger/src/merkle.rs | replace ^ with | in root_from_path | open |
-| crates/hw-ledger/src/submission.rs | replace > with >= in structural_checks | open |
-| crates/hw-ledger/src/merkle.rs | replace > with == in merkle_root | open |
-| crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_root | open |
-| crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_path | open |
-| crates/hw-ledger/src/merkle.rs | replace > with >= in root_from_path | open |
 
 ## Killed by new tests
 
@@ -64,7 +55,9 @@ Mutants that a test written for them now kills. `./scripts/mutants.sh --check` r
 exactly these. The first four are the length guards of `crates/hw-types/src/canon.rs`
 that 0.1 review fix R1-02 wrote two tests for. The next eleven are the `canon.rs`
 survivors of the pass, killed by the tests added in `crates/hw-types/tests/canon.rs`.
-Each was re-run with only its test file selected and was caught.
+The last nine are the `hw-ledger` survivors, killed by `crates/hw-ledger/tests/hashes.rs`
+and `crates/hw-ledger/tests/submission_link.rs`. `./scripts/mutants.sh --check` re-ran
+every row and caught it.
 
 | File | Mutation | Test |
 |---|---|---|
@@ -83,6 +76,15 @@ Each was re-run with only its test file selected and was caught.
 | crates/hw-types/src/canon.rs | replace Reader<'a>::max_len -> u32 with 1 | reader_reports_the_limit_it_was_given |
 | crates/hw-types/src/canon.rs | replace > with >= in Reader<'a>::count | length_prefix_equal_to_max_is_allowed |
 | crates/hw-types/src/canon.rs | replace <impl Encode for str>::encode with () | a_borrowed_str_encodes_like_a_string |
+| crates/hw-ledger/src/hashes.rs | replace revocation_hash -> [u8; 32] with [0; 32] | revocation_hash_is_the_tagged_hash_of_its_signing_preimage |
+| crates/hw-ledger/src/hashes.rs | replace revocation_hash -> [u8; 32] with [1; 32] | revocation_hash_is_the_tagged_hash_of_its_signing_preimage |
+| crates/hw-ledger/src/hashes.rs | replace command_hash -> [u8; 32] with [0; 32] | command_hash_is_the_tagged_hash_of_its_canonical_bytes |
+| crates/hw-ledger/src/hashes.rs | replace command_hash -> [u8; 32] with [1; 32] | command_hash_is_the_tagged_hash_of_its_canonical_bytes |
+| crates/hw-ledger/src/hashes.rs | replace quantum_day_hash -> [u8; 32] with [0; 32] | quantum_day_hash_is_the_tagged_hash_of_its_signing_preimage |
+| crates/hw-ledger/src/hashes.rs | replace quantum_day_hash -> [u8; 32] with [1; 32] | quantum_day_hash_is_the_tagged_hash_of_its_signing_preimage |
+| crates/hw-ledger/src/hashes.rs | replace batch_hash -> [u8; 32] with [0; 32] | batch_hash_is_the_tagged_hash_of_its_header |
+| crates/hw-ledger/src/hashes.rs | replace batch_hash -> [u8; 32] with [1; 32] | batch_hash_is_the_tagged_hash_of_its_header |
+| crates/hw-ledger/src/submission.rs | replace > with >= in structural_checks | authorization_count_at_the_limit_is_not_malformed |
 
 ## Equivalent
 
@@ -90,3 +92,8 @@ Survivors that cannot change observable behaviour, each with the reason.
 
 | File | Mutation | Reason |
 |---|---|---|
+| crates/hw-ledger/src/merkle.rs | replace ^ with \| in root_from_path | `sib` is only compared with `n`; `idx` is always below `n`, so for an odd `idx` both `idx ^ 1` and `idx \| 1` are below `n`, and for an even `idx` they are the same number. |
+| crates/hw-ledger/src/merkle.rs | replace > with == in merkle_root | The mutated loop never ends on a one-leaf tree (a one-node level maps to itself), so the first test that hashes a single leaf hangs and is killed by the timeout: the mutant is detected, not by an assertion. |
+| crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_root | A one-node level satisfies `>=` and maps to itself, so the loop cannot end; detected by the timeout. |
+| crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_path | The same loop that cannot end on a one-node level; detected by the timeout. |
+| crates/hw-ledger/src/merkle.rs | replace > with >= in root_from_path | `n.div_ceil(2)` of 1 is 1, so the loop cannot end; detected by the timeout. |

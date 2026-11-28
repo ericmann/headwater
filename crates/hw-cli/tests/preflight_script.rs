@@ -43,6 +43,7 @@ fn checkout() -> Checkout {
         "check-vectors",
         "demo",
         "bench",
+        "mutants",
     ] {
         executable(
             &root.join(format!("scripts/{name}.sh")),
@@ -102,9 +103,9 @@ fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).to_string()
 }
 
-/// The summary lines: `preflight: <step> <verdict...>` for the nine steps.
+/// The summary lines: `preflight: <step> <verdict...>` for the ten steps.
 fn summary(out: &str) -> Vec<String> {
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 10] = [
         "typecheck",
         "fmt",
         "clippy",
@@ -114,6 +115,7 @@ fn summary(out: &str) -> Vec<String> {
         "vectors",
         "demo",
         "bench",
+        "mutants",
     ];
     NAMES
         .iter()
@@ -137,7 +139,7 @@ fn summary(out: &str) -> Vec<String> {
 #[test]
 fn last_line_is_pass_when_every_step_passes() {
     let c = checkout();
-    let o = c.run(&["--bench"], &[]);
+    let o = c.run(&["--bench", "--full"], &[]);
     let out = stdout(&o);
     assert!(o.status.success(), "{out}");
     assert_eq!(out.lines().last(), Some("preflight: PASS"));
@@ -258,10 +260,10 @@ fn unknown_flag_is_a_usage_error() {
 #[test]
 fn prints_one_line_per_step_with_a_duration() {
     let c = checkout();
-    let o = c.run(&["--bench"], &[]);
+    let o = c.run(&["--bench", "--full"], &[]);
     let out = stdout(&o);
     let s = summary(&out);
-    assert_eq!(s.len(), 9);
+    assert_eq!(s.len(), 10);
     for line in &s {
         let last = line.split_whitespace().last().unwrap();
         assert!(
@@ -298,4 +300,41 @@ fn vectors_step_runs_online_in_a_full_run() {
         c.calls()
     );
     assert!(!c.calls().iter().any(|l| l.contains("--offline")));
+}
+
+#[test]
+fn mutants_step_runs_only_under_full() {
+    let c = checkout();
+    let o = c.run(&[], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let s = summary(&stdout(&o));
+    assert!(s[9].ends_with("SKIPPED (no --full)"), "{}", s[9]);
+    assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
+
+    let c = checkout();
+    let o = c.run(&["--full"], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let s = summary(&stdout(&o));
+    assert!(s[9].contains(" PASS "), "{}", s[9]);
+    assert!(
+        c.calls().iter().any(|l| l == "mutants --check"),
+        "{:?}",
+        c.calls()
+    );
+
+    // A failing re-check fails the run and names the step.
+    let c = checkout();
+    let o = c.run(&["--full"], &[("FAKE_FAIL", "mutants")]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(stdout(&o).lines().last(), Some("preflight: FAIL mutants"));
+}
+
+#[test]
+fn mutants_step_is_skipped_under_quick_even_with_full() {
+    let c = checkout();
+    let o = c.run(&["--quick", "--full"], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let s = summary(&stdout(&o));
+    assert!(s[9].ends_with("SKIPPED (--quick)"), "{}", s[9]);
+    assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
 }

@@ -3,7 +3,7 @@
 # failure, and prints one summary line per step.
 #   ./scripts/preflight.sh [--quick] [--full] [--no-docker] [--scenarios "<ids>"] [--bench]
 #     --quick       nothing after the vectors step, which then checks offline
-#     --full        accepted; adds the slower checks as they join the table
+#     --full        also run the slower checks (the mutation re-check)
 #     --no-docker   skip every step that needs compose
 #     --scenarios   scenario ids for the demo step (default: all)
 #     --bench       also run the quick benchmark step
@@ -52,7 +52,8 @@ if [ "$quick" -eq 1 ]; then
 fi
 
 # The step table: name | command | flags. Flags: `late` (skipped by --quick),
-# `docker` (skipped by --no-docker), `bench` (runs only with --bench). Add a row here
+# `docker` (skipped by --no-docker), `bench` (runs only with --bench), `full` (runs
+# only with --full). Add a row here
 # when a new check joins.
 steps=(
   "typecheck|cargo check --workspace --all-targets --locked|"
@@ -64,6 +65,7 @@ steps=(
   "vectors|${vectors_cmd}|"
   "demo|./scripts/demo.sh ${scenarios}|late docker"
   "bench|./scripts/bench.sh --quick|late docker bench"
+  "mutants|./scripts/mutants.sh --check|late full"
 )
 
 logdir="out/preflight"
@@ -84,6 +86,9 @@ for row in "${steps[@]}"; do
   fi
   if [ -z "$reason" ]; then
     case " $flags " in *" bench "*) [ "$with_bench" -eq 0 ] && reason="no --bench" ;; esac
+  fi
+  if [ -z "$reason" ]; then
+    case " $flags " in *" full "*) [ "$full" -eq 0 ] && reason="no --full" ;; esac
   fi
   if [ -z "$reason" ] && [ -n "$failed" ]; then
     reason="after failure"

@@ -357,6 +357,23 @@ fn authorization_count_limits_are_malformed() {
 }
 
 #[test]
+fn authorization_count_at_the_limit_is_not_malformed() {
+    let mut st = new_state();
+    let p = register(&mut st, 1);
+    let mut c = chain_lane(&mut st, &p, AlgId::P256, 3);
+    let command = cmd(&p);
+    let a = c.authorize(&st.domain, &sid(1), 500, &command);
+    // Exactly the limit passes the count check; it is then rejected for repeating a
+    // party, not for its size.
+    let n = st.rules.max_authorizations as usize;
+    let at_limit = new_submission(st.domain, sid(1), 500, command, vec![a; n]);
+    assert_eq!(
+        run(&mut st, at_limit),
+        Outcome::Rejected(Reject::DuplicateParty)
+    );
+}
+
+#[test]
 fn chain_of_ten_submissions_accepts_in_order() {
     for alg in [AlgId::P256, AlgId::Ed25519] {
         let mut st = new_state();
