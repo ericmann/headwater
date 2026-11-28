@@ -68,18 +68,18 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [x] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [x] P4-05 Guide page: submissions {stream: guide-protocol}
-- [~] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
+- [x] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [x] P4-09 Guide page: adversary {stream: guide-system}
 - [x] P4-10 Guide page: running and operating {stream: guide-system}
 - [x] P4-11 Guide page: code map {stream: guide-system}
-- [ ] P4-12 Guide page: verification {stream: guide-system}
+- [~] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
 - [x] P4-14 Guide page: limitations {stream: guide-context}
 - [x] P4-15 Guide page: white paper map {stream: guide-context}
 - [x] P4-16 Guide page: prior art {stream: guide-context}
-- [ ] P4-17 Guide page: design rationale {stream: guide-context}
+- [~] P4-17 Guide page: design rationale {stream: guide-context}
 - [ ] P4-18 Guide index, glossary completion and link checks
 - [ ] P4-19 Guide coverage of protocol sections and vocabulary
 - [ ] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
@@ -387,3 +387,8 @@ docs/guide/15-prior-art.md written: 6-row table plus combination paragraph; veri
 
 docs/guide/12-code-map.md written: ten-crate table, dependency flowchart from Cargo.toml, PROTO section to file/function table (rows for 1..13 incl. 4.1-4.5, 6.1-6.3; every fn checked to exist; section 13 names readme.rs test). verify green; check-docs ok.
 Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-06 — c7c3192
+
+docs/guide/06-ordering-and-evidence.md: record time, ordering service role, header table, Merkle, attestation, 8 divergences, evidence bundle and its 4 errors, genesis/domain, restart (sequencer files, participant lane restore), flows submission-end-to-end (3 participants), evidence-offline, participant-restart-catch-up. guide.rs 10 pass, check-docs 3 blocks ok, verify green.
+Interpretation: names Divergence/EvidenceError variants as the code has them (backticked); restart section follows open_or_init and restore_lane_book.
