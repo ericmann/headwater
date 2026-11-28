@@ -5,6 +5,7 @@
 //! measurements. Every scheme is reached through `hw_crypto`.
 
 pub mod arithmetic;
+pub mod check;
 pub mod e2e;
 pub mod inprocess;
 pub mod machine;
@@ -14,6 +15,7 @@ pub mod primitives;
 pub mod report;
 pub mod sizes;
 pub mod sweeps;
+pub mod thresholds;
 
 use hw_types::config::Config;
 use model::Results;

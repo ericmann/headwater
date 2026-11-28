@@ -106,9 +106,9 @@ fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).to_string()
 }
 
-/// The summary lines: `preflight: <step> <verdict...>` for the thirteen steps.
+/// The summary lines: `preflight: <step> <verdict...>` for the fourteen steps.
 fn summary(out: &str) -> Vec<String> {
-    const NAMES: [&str; 13] = [
+    const NAMES: [&str; 14] = [
         "typecheck",
         "fmt",
         "clippy",
@@ -121,6 +121,7 @@ fn summary(out: &str) -> Vec<String> {
         "recovery",
         "soak",
         "bench",
+        "bench-check",
         "mutants",
     ];
     NAMES
@@ -371,7 +372,7 @@ fn prints_one_line_per_step_with_a_duration() {
     let o = c.run(&["--bench", "--full"], &[]);
     let out = stdout(&o);
     let s = summary(&out);
-    assert_eq!(s.len(), 13);
+    assert_eq!(s.len(), 14);
     for line in &s {
         let last = line.split_whitespace().last().unwrap();
         assert!(
@@ -416,14 +417,14 @@ fn mutants_step_runs_only_under_full() {
     let o = c.run(&[], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[12].ends_with("SKIPPED (no --full)"), "{}", s[12]);
+    assert!(s[13].ends_with("SKIPPED (no --full)"), "{}", s[13]);
     assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
 
     let c = checkout();
     let o = c.run(&["--full"], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[12].contains(" PASS "), "{}", s[12]);
+    assert!(s[13].contains(" PASS "), "{}", s[13]);
     assert!(
         c.calls().iter().any(|l| l == "mutants --check"),
         "{:?}",
@@ -443,6 +444,58 @@ fn mutants_step_is_skipped_under_quick_even_with_full() {
     let o = c.run(&["--quick", "--full"], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[12].ends_with("SKIPPED (--quick)"), "{}", s[12]);
+    assert!(s[13].ends_with("SKIPPED (--quick)"), "{}", s[13]);
     assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
+}
+
+#[test]
+fn bench_check_follows_bench_and_shares_its_skips() {
+    // With --bench and docker it runs right after bench, on the quick results and the
+    // committed thresholds.
+    let c = checkout();
+    let o = c.run(&["--bench"], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let s = summary(&stdout(&o));
+    assert!(
+        s[11].contains(" PASS ") && s[12].contains(" PASS "),
+        "{s:?}"
+    );
+    let calls = c.calls();
+    let at = |needle: &str| calls.iter().position(|l| l.contains(needle)).unwrap();
+    assert!(at("bench --quick") < at("hw-bench -- check"), "{calls:?}");
+    let check = calls
+        .iter()
+        .find(|l| l.contains("hw-bench -- check"))
+        .unwrap();
+    assert_eq!(
+        check,
+        "cargo run --locked -q -p hw-bench --bin hw-bench -- check --results out/bench/quick/results.json --thresholds docs/bench/thresholds.toml"
+    );
+
+    // It is skipped for every reason bench is, and under the same wording.
+    for (args, reason) in [
+        (vec![], "SKIPPED (no --bench)"),
+        (vec!["--bench", "--quick"], "SKIPPED (--quick)"),
+        (vec!["--bench", "--no-docker"], "SKIPPED (--no-docker)"),
+    ] {
+        let c = checkout();
+        let o = c.run(&args, &[]);
+        let s = summary(&stdout(&o));
+        assert!(s[11].ends_with(reason), "{args:?}: {}", s[11]);
+        assert!(s[12].ends_with(reason), "{args:?}: {}", s[12]);
+        assert!(!c.calls().iter().any(|l| l.contains("hw-bench -- check")));
+    }
+
+    // A failing check fails the run and names the step; a failing bench stops it first.
+    let c = checkout();
+    let o = c.run(&["--bench"], &[("FAKE_CARGO_FAIL", "run")]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        stdout(&o).lines().last(),
+        Some("preflight: FAIL bench-check")
+    );
+    let c = checkout();
+    let o = c.run(&["--bench"], &[("FAKE_FAIL", "bench")]);
+    assert_eq!(stdout(&o).lines().last(), Some("preflight: FAIL bench"));
+    assert!(summary(&stdout(&o))[12].ends_with("SKIPPED (after failure)"));
 }

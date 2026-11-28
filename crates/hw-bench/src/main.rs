@@ -4,10 +4,12 @@
 //! `hw-bench`: run the benchmarks and write `results.json`.
 
 use clap::{Parser, Subcommand};
+use hw_bench::check::check;
 use hw_bench::e2e::{HttpFeed, Rig};
 use hw_bench::median::{Median, reduce};
 use hw_bench::model::Results;
 use hw_bench::report::{render, render_side_by_side};
+use hw_bench::thresholds::Thresholds;
 use hw_bench::{
     config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess, run_static,
     write_results,
@@ -64,6 +66,22 @@ enum Cmd {
         #[arg(long, num_args = 1..)]
         runs: Vec<PathBuf>,
         /// The Markdown file to write.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Compare a results file with the committed thresholds.
+    Check {
+        #[arg(long)]
+        results: PathBuf,
+        #[arg(long)]
+        thresholds: PathBuf,
+    },
+    /// Write `[sizes]` and the baseline table of a median file into a thresholds file.
+    Thresholds {
+        /// The `median.json` to take the values from.
+        #[arg(long)]
+        median: PathBuf,
+        /// The thresholds file to create or update; its other tables are kept.
         #[arg(long)]
         out: PathBuf,
     },
@@ -153,6 +171,35 @@ fn run(cli: &Cli) -> Result<(), String> {
                 _ => return Err("name --in, or --median with --runs".to_string()),
             };
             write_text(out, &report)
+        }
+        Cmd::Check {
+            results,
+            thresholds,
+        } => {
+            let config = config_from_env()?;
+            let results = read_results(results)?;
+            let text = std::fs::read_to_string(thresholds)
+                .map_err(|e| format!("read {}: {e}", thresholds.display()))?;
+            let thresholds = Thresholds::parse(&text)?;
+            let outcome = check(&results, &thresholds, config.bench.floor_ratio_ppm);
+            print!("{}", outcome.render());
+            if outcome.verdict().1 {
+                Ok(())
+            } else {
+                std::process::exit(1)
+            }
+        }
+        Cmd::Thresholds { median, out } => {
+            let text = std::fs::read_to_string(median)
+                .map_err(|e| format!("read {}: {e}", median.display()))?;
+            let median =
+                Median::from_json(&text).map_err(|e| format!("{}: {e}", median.display()))?;
+            let base = match std::fs::read_to_string(out) {
+                Ok(text) => Thresholds::parse(&text)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Thresholds::default(),
+                Err(e) => return Err(format!("read {}: {e}", out.display())),
+            };
+            write_text(out, &base.from_median(&median).to_toml()?)
         }
         Cmd::Median { runs, out } => {
             let runs: Vec<Results> = runs

@@ -1,0 +1,54 @@
+# Benchmark thresholds, written by `hw-bench thresholds` and read by `hw-bench check`.
+# [sizes] are exact; [quick] and [full] are baselines a run must reach a share of
+# (`bench.floor_ratio_ppm`); [timings] and [machine] are recorded, not gated.
+
+[full]
+
+[machine]
+
+[quick]
+"derivation.ed25519.keys_per_second" = 45671.276420833405
+"derivation.p256.keys_per_second" = 10847.975388113438
+"e2e.direct-ecdsa.tps" = 353.3333333333333
+"e2e.direct-mldsa44.tps" = 300.0
+"e2e.headwater-ed25519.tps" = 671.3333333333334
+"e2e.headwater-p256.tps" = 431.3333333333333
+"inprocess.direct-ecdsa.apply_per_second" = 2386.334531217587
+"inprocess.direct-mldsa44.apply_per_second" = 4837.599019302576
+"inprocess.headwater-ed25519.apply_per_second" = 9709.633884175428
+"inprocess.headwater-p256.apply_per_second" = 2203.221517454499
+"lane_sweep.headwater-p256.1.tps_per_party" = 88.44444444444444
+"lane_sweep.headwater-p256.2.tps_per_party" = 86.0
+
+[sizes]
+"delegations.ml-dsa-65.delegation_bytes" = 3457
+"delegations.slh-dsa-sha2-128s.delegation_bytes" = 8004
+"schemes.ed25519.pk_bytes" = 32
+"schemes.ed25519.sig_bytes" = 64
+"schemes.falcon-512.pk_bytes" = 897
+"schemes.falcon-512.sig_bytes" = 666
+"schemes.ml-dsa-44.pk_bytes" = 1312
+"schemes.ml-dsa-44.sig_bytes" = 2420
+"schemes.ml-dsa-65.pk_bytes" = 1952
+"schemes.ml-dsa-65.sig_bytes" = 3309
+"schemes.p256.pk_bytes" = 33
+"schemes.p256.sig_bytes" = 64
+"schemes.slh-dsa-sha2-128s.pk_bytes" = 32
+"schemes.slh-dsa-sha2-128s.sig_bytes" = 7856
+"sizes.direct-ecdsa.authorization_bytes" = 176
+"sizes.direct-ecdsa.core_bytes" = 96
+"sizes.direct-ecdsa.envelope_bytes" = 318
+"sizes.direct-falcon512.authorization_bytes" = 778
+"sizes.direct-falcon512.core_bytes" = 698
+"sizes.direct-falcon512.envelope_bytes" = 920
+"sizes.direct-mldsa44.authorization_bytes" = 2532
+"sizes.direct-mldsa44.core_bytes" = 2452
+"sizes.direct-mldsa44.envelope_bytes" = 2674
+"sizes.headwater-ed25519.authorization_bytes" = 208
+"sizes.headwater-ed25519.core_bytes" = 128
+"sizes.headwater-ed25519.envelope_bytes" = 350
+"sizes.headwater-p256.authorization_bytes" = 209
+"sizes.headwater-p256.core_bytes" = 129
+"sizes.headwater-p256.envelope_bytes" = 351
+
+[timings]

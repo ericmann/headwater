@@ -68,6 +68,7 @@ steps=(
   "recovery|./scripts/recovery.sh|late docker"
   "soak|./scripts/soak.sh|late"
   "bench|./scripts/bench.sh --quick|late docker bench"
+  "bench-check|cargo run --locked -q -p hw-bench --bin hw-bench -- check --results out/bench/quick/results.json --thresholds docs/bench/thresholds.toml|late docker bench"
   "mutants|./scripts/mutants.sh --check|late full"
 )
 
