@@ -51,6 +51,13 @@ if [ "$quick" -eq 1 ]; then
   vectors_cmd="./scripts/check-vectors.sh --offline"
 fi
 
+# The docs step renders every Mermaid block. It needs the network, not compose: with
+# --no-docker it uses npx instead of the container runner.
+docs_cmd="./scripts/check-docs.sh"
+if [ "$no_docker" -eq 1 ]; then
+  docs_cmd="./scripts/check-docs.sh --runner npx"
+fi
+
 # The step table: name | command | flags. Flags: `late` (skipped by --quick),
 # `docker` (skipped by --no-docker), `bench` (runs only with --bench), `tour` (skipped
 # when --scenarios leaves out a scenario of the tour), `full` (runs only with --full).
@@ -64,6 +71,7 @@ steps=(
   "deps|./scripts/check-deps.sh|"
   "test|cargo test --workspace --locked|"
   "vectors|${vectors_cmd}|"
+  "docs|${docs_cmd}|late"
   "demo|./scripts/demo.sh ${scenarios}|late docker"
   "smoke|./scripts/smoke.sh|late docker"
   "recovery|./scripts/recovery.sh|late docker"

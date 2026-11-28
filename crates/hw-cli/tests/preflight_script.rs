@@ -41,6 +41,7 @@ fn checkout() -> Checkout {
         "check-headers",
         "check-deps",
         "check-vectors",
+        "check-docs",
         "demo",
         "smoke",
         "recovery",
@@ -117,9 +118,9 @@ fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).to_string()
 }
 
-/// The summary lines: `preflight: <step> <verdict...>` for the fifteen steps.
+/// The summary lines: `preflight: <step> <verdict...>` for the sixteen steps.
 fn summary(out: &str) -> Vec<String> {
-    const NAMES: [&str; 15] = [
+    const NAMES: [&str; 16] = [
         "typecheck",
         "fmt",
         "clippy",
@@ -127,6 +128,7 @@ fn summary(out: &str) -> Vec<String> {
         "deps",
         "test",
         "vectors",
+        "docs",
         "demo",
         "smoke",
         "recovery",
@@ -202,11 +204,11 @@ fn quick_runs_nothing_after_test() {
     let s = summary(&out);
     assert!(s[5].contains(" PASS "));
     assert!(s[6].contains(" PASS "), "{}", s[6]);
-    assert!(s[7].ends_with("SKIPPED (--quick)"), "{}", s[7]);
     assert!(s[8].ends_with("SKIPPED (--quick)"), "{}", s[8]);
     assert!(s[9].ends_with("SKIPPED (--quick)"), "{}", s[9]);
     assert!(s[10].ends_with("SKIPPED (--quick)"), "{}", s[10]);
     assert!(s[11].ends_with("SKIPPED (--quick)"), "{}", s[11]);
+    assert!(s[12].ends_with("SKIPPED (--quick)"), "{}", s[12]);
     assert!(!c.calls().iter().any(|l| l.starts_with("demo")));
     assert!(!c.calls().iter().any(|l| l.starts_with("smoke")));
     assert!(!c.calls().iter().any(|l| l.starts_with("recovery")));
@@ -222,8 +224,8 @@ fn no_docker_skips_compose_steps_and_says_so() {
     let out = stdout(&o);
     assert!(o.status.success(), "{out}");
     let s = summary(&out);
-    assert!(s[7].ends_with("SKIPPED (--no-docker)"), "{}", s[7]);
-    assert!(s[11].ends_with("SKIPPED (--no-docker)"), "{}", s[11]);
+    assert!(s[8].ends_with("SKIPPED (--no-docker)"), "{}", s[8]);
+    assert!(s[12].ends_with("SKIPPED (--no-docker)"), "{}", s[12]);
     assert!(!c.calls().iter().any(|l| l.starts_with("demo")));
 }
 
@@ -234,7 +236,7 @@ fn recovery_step_follows_smoke_and_is_skipped_without_docker() {
     let out = stdout(&o);
     assert!(o.status.success(), "{out}");
     let s = summary(&out);
-    assert!(s[9].ends_with("SKIPPED (--no-docker)"), "{}", s[9]);
+    assert!(s[10].ends_with("SKIPPED (--no-docker)"), "{}", s[10]);
     assert!(!c.calls().iter().any(|l| l.starts_with("recovery")));
 
     // With docker it runs after smoke and before soak, with no arguments, and its failure
@@ -243,7 +245,7 @@ fn recovery_step_follows_smoke_and_is_skipped_without_docker() {
     let o = c.run(&[], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[8].contains(" PASS ") && s[9].contains(" PASS "), "{s:?}");
+    assert!(s[9].contains(" PASS ") && s[10].contains(" PASS "), "{s:?}");
     let calls = c.calls();
     let at = |name: &str| calls.iter().position(|l| l.starts_with(name)).unwrap();
     assert!(
@@ -258,10 +260,10 @@ fn recovery_step_follows_smoke_and_is_skipped_without_docker() {
     // --quick leaves it out, and a smoke failure stops the run before it.
     let c = checkout();
     let o = c.run(&["--quick"], &[]);
-    assert!(summary(&stdout(&o))[9].ends_with("SKIPPED (--quick)"));
+    assert!(summary(&stdout(&o))[10].ends_with("SKIPPED (--quick)"));
     let c = checkout();
     let o = c.run(&[], &[("FAKE_FAIL", "smoke")]);
-    assert!(summary(&stdout(&o))[9].ends_with("SKIPPED (after failure)"));
+    assert!(summary(&stdout(&o))[10].ends_with("SKIPPED (after failure)"));
     assert!(!c.calls().iter().any(|l| l.starts_with("recovery")));
 }
 
@@ -272,14 +274,14 @@ fn smoke_step_is_skipped_without_docker() {
     let out = stdout(&o);
     assert!(o.status.success(), "{out}");
     let s = summary(&out);
-    assert!(s[8].ends_with("SKIPPED (--no-docker)"), "{}", s[8]);
+    assert!(s[9].ends_with("SKIPPED (--no-docker)"), "{}", s[9]);
     assert!(!c.calls().iter().any(|l| l.starts_with("smoke")));
 
     // With docker it runs after demo, with no arguments, and its failure names it.
     let c = checkout();
     let o = c.run(&[], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
-    assert!(summary(&stdout(&o))[8].contains(" PASS "));
+    assert!(summary(&stdout(&o))[9].contains(" PASS "));
     let calls = c.calls();
     let at = |name: &str| calls.iter().position(|l| l.starts_with(name)).unwrap();
     assert!(
@@ -294,7 +296,7 @@ fn smoke_step_is_skipped_without_docker() {
     // --quick leaves it out.
     let c = checkout();
     let o = c.run(&["--quick"], &[]);
-    assert!(summary(&stdout(&o))[8].ends_with("SKIPPED (--quick)"));
+    assert!(summary(&stdout(&o))[9].ends_with("SKIPPED (--quick)"));
 }
 
 #[test]
@@ -304,8 +306,8 @@ fn soak_step_runs_without_docker() {
     let out = stdout(&o);
     assert!(o.status.success(), "{out}");
     let s = summary(&out);
-    assert!(s[7].ends_with("SKIPPED (--no-docker)"), "{}", s[7]);
-    assert!(s[10].contains(" PASS "), "{}", s[10]);
+    assert!(s[8].ends_with("SKIPPED (--no-docker)"), "{}", s[8]);
+    assert!(s[11].contains(" PASS "), "{}", s[11]);
     // It comes after demo and runs the script with no arguments: the seed count is the
     // binary's configuration, not the script's.
     let calls = c.calls();
@@ -319,7 +321,7 @@ fn soak_step_runs_without_docker() {
     // --quick leaves it out.
     let c = checkout();
     let o = c.run(&["--quick"], &[]);
-    assert!(summary(&stdout(&o))[10].ends_with("SKIPPED (--quick)"));
+    assert!(summary(&stdout(&o))[11].ends_with("SKIPPED (--quick)"));
     assert!(!c.calls().iter().any(|l| l.starts_with("soak")));
 }
 
@@ -328,8 +330,8 @@ fn bench_step_runs_only_with_the_bench_flag() {
     let c = checkout();
     let o = c.run(&[], &[]);
     let s = summary(&stdout(&o));
-    assert!(s[7].contains(" PASS "), "{}", s[7]);
-    assert!(s[11].ends_with("SKIPPED (no --bench)"), "{}", s[11]);
+    assert!(s[8].contains(" PASS "), "{}", s[8]);
+    assert!(s[12].ends_with("SKIPPED (no --bench)"), "{}", s[12]);
     assert!(!c.calls().iter().any(|l| l.starts_with("bench")));
 
     let c = checkout();
@@ -365,8 +367,8 @@ fn a_skipped_step_is_never_printed_as_passed() {
         }
     }
     let s = summary(&out);
-    assert!(s[7].contains("SKIPPED") && !s[7].contains("PASS"));
-    assert!(s[11].contains("SKIPPED") && !s[11].contains("PASS"));
+    assert!(s[8].contains("SKIPPED") && !s[8].contains("PASS"));
+    assert!(s[12].contains("SKIPPED") && !s[12].contains("PASS"));
 }
 
 #[test]
@@ -384,7 +386,7 @@ fn prints_one_line_per_step_with_a_duration() {
     let o = c.run(&["--bench", "--full"], &[]);
     let out = stdout(&o);
     let s = summary(&out);
-    assert_eq!(s.len(), 15);
+    assert_eq!(s.len(), 16);
     for line in &s {
         let last = line.split_whitespace().last().unwrap();
         assert!(
@@ -429,14 +431,14 @@ fn mutants_step_runs_only_under_full() {
     let o = c.run(&[], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[14].ends_with("SKIPPED (no --full)"), "{}", s[14]);
+    assert!(s[15].ends_with("SKIPPED (no --full)"), "{}", s[15]);
     assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
 
     let c = checkout();
     let o = c.run(&["--full"], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[14].contains(" PASS "), "{}", s[14]);
+    assert!(s[15].contains(" PASS "), "{}", s[15]);
     assert!(
         c.calls().iter().any(|l| l == "mutants --check"),
         "{:?}",
@@ -456,7 +458,7 @@ fn mutants_step_is_skipped_under_quick_even_with_full() {
     let o = c.run(&["--quick", "--full"], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[14].ends_with("SKIPPED (--quick)"), "{}", s[14]);
+    assert!(s[15].ends_with("SKIPPED (--quick)"), "{}", s[15]);
     assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
 }
 
@@ -469,7 +471,7 @@ fn bench_check_follows_bench_and_shares_its_skips() {
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
     assert!(
-        s[11].contains(" PASS ") && s[12].contains(" PASS "),
+        s[12].contains(" PASS ") && s[13].contains(" PASS "),
         "{s:?}"
     );
     let calls = c.calls();
@@ -493,8 +495,8 @@ fn bench_check_follows_bench_and_shares_its_skips() {
         let c = checkout();
         let o = c.run(&args, &[]);
         let s = summary(&stdout(&o));
-        assert!(s[11].ends_with(reason), "{args:?}: {}", s[11]);
         assert!(s[12].ends_with(reason), "{args:?}: {}", s[12]);
+        assert!(s[13].ends_with(reason), "{args:?}: {}", s[13]);
         assert!(!c.calls().iter().any(|l| l.contains("hw-bench -- check")));
     }
 
@@ -509,7 +511,7 @@ fn bench_check_follows_bench_and_shares_its_skips() {
     let c = checkout();
     let o = c.run(&["--bench"], &[("FAKE_FAIL", "bench")]);
     assert_eq!(stdout(&o).lines().last(), Some("preflight: FAIL bench"));
-    assert!(summary(&stdout(&o))[12].ends_with("SKIPPED (after failure)"));
+    assert!(summary(&stdout(&o))[13].ends_with("SKIPPED (after failure)"));
 }
 
 #[test]
@@ -518,9 +520,9 @@ fn tour_step_follows_bench_check() {
     let o = c.run(&["--bench"], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[12].contains(" PASS "), "{}", s[12]);
     assert!(s[13].contains(" PASS "), "{}", s[13]);
-    assert!(s[13].starts_with("preflight: tour "));
+    assert!(s[14].contains(" PASS "), "{}", s[14]);
+    assert!(s[14].starts_with("preflight: tour "));
     let calls = c.calls();
     let at = |needle: &str| calls.iter().position(|l| l.contains(needle)).unwrap();
     assert!(
@@ -538,7 +540,7 @@ fn tour_step_follows_bench_check() {
     let o = c.run(&["--bench", "--full"], &[("FAKE_TOUR_FAIL", "1")]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     assert_eq!(stdout(&o).lines().last(), Some("preflight: FAIL tour"));
-    assert!(summary(&stdout(&o))[14].ends_with("SKIPPED (after failure)"));
+    assert!(summary(&stdout(&o))[15].ends_with("SKIPPED (after failure)"));
 }
 
 #[test]
@@ -559,7 +561,7 @@ fn tour_step_is_skipped_with_a_reason_without_bench() {
         let c = checkout();
         let o = c.run(&args, &[]);
         let s = summary(&stdout(&o));
-        assert!(s[13].ends_with(reason), "{args:?}: {}", s[13]);
+        assert!(s[14].ends_with(reason), "{args:?}: {}", s[14]);
         assert!(
             !c.calls().iter().any(|l| l.contains("tour build")),
             "{args:?}"
@@ -572,5 +574,48 @@ fn tour_step_is_skipped_with_a_reason_without_bench() {
         &[],
     );
     let s = summary(&stdout(&o));
-    assert!(s[13].contains(" PASS "), "{}", s[13]);
+    assert!(s[14].contains(" PASS "), "{}", s[14]);
+}
+
+#[test]
+fn docs_step_follows_vectors() {
+    let c = checkout();
+    let o = c.run(&[], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let s = summary(&stdout(&o));
+    assert!(s[6].starts_with("preflight: vectors "), "{}", s[6]);
+    assert!(s[7].starts_with("preflight: docs "), "{}", s[7]);
+    assert!(s[7].contains(" PASS "), "{}", s[7]);
+    let calls = c.calls();
+    let at = |needle: &str| calls.iter().position(|l| l.starts_with(needle)).unwrap();
+    assert!(at("check-vectors") < at("check-docs"), "{calls:?}");
+    assert!(at("check-docs") < at("demo"), "{calls:?}");
+    // With compose it runs the default runner, with no arguments.
+    assert_eq!(calls[at("check-docs")].trim_end(), "check-docs");
+    // It is a late step: --quick skips it. A failure fails the run and names the step.
+    let c = checkout();
+    let o = c.run(&["--quick"], &[]);
+    assert!(summary(&stdout(&o))[7].ends_with("SKIPPED (--quick)"));
+    assert!(!c.calls().iter().any(|l| l.starts_with("check-docs")));
+    let c = checkout();
+    let o = c.run(&[], &[("FAKE_FAIL", "check-docs")]);
+    assert_eq!(stdout(&o).lines().last(), Some("preflight: FAIL docs"));
+    assert!(summary(&stdout(&o))[8].ends_with("SKIPPED (after failure)"));
+}
+
+#[test]
+fn docs_step_uses_npx_without_docker() {
+    let c = checkout();
+    let o = c.run(&["--no-docker"], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let s = summary(&stdout(&o));
+    // The docs step still runs, but through npx; the compose steps are skipped.
+    assert!(s[7].contains(" PASS "), "{}", s[7]);
+    assert!(s[8].ends_with("SKIPPED (--no-docker)"), "{}", s[8]);
+    let docs = c
+        .calls()
+        .into_iter()
+        .find(|l| l.starts_with("check-docs"))
+        .unwrap();
+    assert_eq!(docs.trim_end(), "check-docs --runner npx");
 }
