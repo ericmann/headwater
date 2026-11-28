@@ -144,3 +144,134 @@ fn readme_has_citation_and_license_sections() {
             .contains("Post-Quantum Financial Ledgers at Contemporary Speed")
     );
 }
+
+/// What stays in a line once the things that are allowed to hold digits are removed.
+fn without_allowed_digits(line: &str) -> String {
+    let mut out = String::new();
+    let mut in_code = false;
+    for part in line.split('`') {
+        if !in_code {
+            out.push_str(part);
+            out.push(' ');
+        }
+        in_code = !in_code;
+    }
+    let mut words: Vec<String> = Vec::new();
+    let tokens: Vec<&str> = out.split_whitespace().collect();
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i].trim_matches(|c: char| ",.;:()[]*<>!-".contains(c));
+        let bare = tok.trim_start_matches('S').trim_start_matches('C');
+        let scenario =
+            tok.starts_with('S') && !bare.is_empty() && bare.chars().all(|c| c.is_ascii_digit());
+        let claim = tok.starts_with("C-") && tok[2..].chars().all(|c| c.is_ascii_digit());
+        let version = !tok.is_empty()
+            && tok.chars().all(|c| c.is_ascii_digit() || c == '.')
+            && tok.contains('.')
+            && tok.chars().filter(|c| *c == '.').count() <= 2;
+        let section_ref = matches!(
+            tokens[i]
+                .to_lowercase()
+                .trim_matches(|c: char| !c.is_alphanumeric()),
+            "section" | "sections" | "§"
+        ) && tokens
+            .get(i + 1)
+            .is_some_and(|n| n.chars().any(|c| c.is_ascii_digit()));
+        let standard = matches!(tok, "FIPS" | "RFC")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|n| n.chars().any(|c| c.is_ascii_digit()));
+        if section_ref || standard {
+            i += 2;
+            continue;
+        }
+        if tok.starts_with("Apache-2") || scenario || claim || version {
+            i += 1;
+            continue;
+        }
+        words.push(tokens[i].to_string());
+        i += 1;
+    }
+    words.join(" ")
+}
+
+/// The claim ids a line names, from a trailing `<!-- claim: C-01, C-02 -->`.
+fn claim_ids(line: &str) -> Vec<String> {
+    let Some(rest) = line.split("<!-- claim:").nth(1) else {
+        return Vec::new();
+    };
+    rest.split("-->")
+        .next()
+        .unwrap_or("")
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect()
+}
+
+fn existing_claim_ids() -> Vec<String> {
+    let doc =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/CLAIMS.md"))
+            .unwrap();
+    doc.lines()
+        .filter(|l| l.starts_with("| C-"))
+        .map(|l| {
+            l.trim_start_matches("| ")
+                .split(' ')
+                .next()
+                .unwrap()
+                .to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn readme_number_lines_carry_existing_claim_ids() {
+    let existing = existing_claim_ids();
+    assert!(!existing.is_empty());
+    let mut fenced = false;
+    let mut checked = 0;
+    for line in readme().lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let ids = claim_ids(line);
+        let prose = line.split("<!--").next().unwrap();
+        // Link targets are file names, not prose.
+        let mut prose = prose.to_string();
+        while let Some(at) = prose.find("](") {
+            let end = prose[at..].find(')').map_or(prose.len(), |e| at + e + 1);
+            prose.replace_range(at..end, "]");
+        }
+        let stripped = without_allowed_digits(&prose);
+        let has_digit = stripped.chars().any(|c| c.is_ascii_digit());
+        if has_digit {
+            checked += 1;
+            assert!(!ids.is_empty(), "a number without a claim id: {line}");
+        }
+        for id in ids {
+            assert!(
+                existing.contains(&id),
+                "{id} is not in docs/CLAIMS.md: {line}"
+            );
+        }
+    }
+    assert!(
+        checked >= 1,
+        "the README states at least one measured number"
+    );
+}
+
+#[test]
+fn readme_links_to_the_claims_ledger() {
+    let text = readme();
+    assert!(text.contains("](docs/CLAIMS.md)"));
+    assert!(text.lines().any(|l| l == "## What is claimed"));
+    let lower = text.to_lowercase();
+    for word in ["bitcoin", "ethereum", "blockchain"] {
+        assert!(!lower.contains(word), "{word}");
+    }
+}
