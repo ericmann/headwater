@@ -64,6 +64,7 @@ steps=(
   "test|cargo test --workspace --locked|"
   "vectors|${vectors_cmd}|"
   "demo|./scripts/demo.sh ${scenarios}|late docker"
+  "soak|./scripts/soak.sh|late"
   "bench|./scripts/bench.sh --quick|late docker bench"
   "mutants|./scripts/mutants.sh --check|late full"
 )
