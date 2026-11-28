@@ -62,6 +62,10 @@
     "guide-context": {
       "branch": "build/2026-11-27-2--guide-context",
       "preexistingUntracked": []
+    },
+    "guide-system": {
+      "branch": "build/2026-11-27-2--guide-system",
+      "preexistingUntracked": []
     }
   }
 }
