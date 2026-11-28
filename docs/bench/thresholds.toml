@@ -3,22 +3,45 @@
 # (`bench.floor_ratio_ppm`); [timings] and [machine] are recorded, not gated.
 
 [full]
+"derivation.ed25519.keys_per_second" = 41713.13127119908
+"derivation.p256.keys_per_second" = 10281.196058419731
+"e2e.direct-ecdsa.tps" = 69.73333333333333
+"e2e.direct-mldsa44.tps" = 61.53333333333333
+"e2e.headwater-ed25519.tps" = 174.8
+"e2e.headwater-p256.tps" = 293.03333333333336
+"inprocess.direct-ecdsa.apply_per_second" = 2724.2168221930674
+"inprocess.direct-mldsa44.apply_per_second" = 4926.647633584993
+"inprocess.headwater-ed25519.apply_per_second" = 10374.290117607212
+"inprocess.headwater-p256.apply_per_second" = 2695.9598771646865
+"lane_sweep.headwater-p256.1.tps_per_party" = 20.288888888888888
+"lane_sweep.headwater-p256.16.tps_per_party" = 16.48888888888889
+"lane_sweep.headwater-p256.2.tps_per_party" = 20.444444444444446
+"lane_sweep.headwater-p256.4.tps_per_party" = 20.2
+"lane_sweep.headwater-p256.8.tps_per_party" = 15.4
 
 [machine]
+commit = "38125f9"
+container_cpu_limit = "unlimited"
+container_memory_limit = "unlimited"
+cores = 8
+cpu_model = "AMD Ryzen 5 3400G with Radeon Vega Graphics"
+docker_server_version = "29.10.1"
+kernel = "7.2.15-76070215-generic"
+memory_bytes = 33568694272
 
 [quick]
-"derivation.ed25519.keys_per_second" = 45671.276420833405
-"derivation.p256.keys_per_second" = 10847.975388113438
-"e2e.direct-ecdsa.tps" = 353.3333333333333
-"e2e.direct-mldsa44.tps" = 300.0
-"e2e.headwater-ed25519.tps" = 671.3333333333334
-"e2e.headwater-p256.tps" = 431.3333333333333
-"inprocess.direct-ecdsa.apply_per_second" = 2386.334531217587
-"inprocess.direct-mldsa44.apply_per_second" = 4837.599019302576
-"inprocess.headwater-ed25519.apply_per_second" = 9709.633884175428
-"inprocess.headwater-p256.apply_per_second" = 2203.221517454499
-"lane_sweep.headwater-p256.1.tps_per_party" = 88.44444444444444
-"lane_sweep.headwater-p256.2.tps_per_party" = 86.0
+"derivation.ed25519.keys_per_second" = 40892.30276006687
+"derivation.p256.keys_per_second" = 9803.348745504674
+"e2e.direct-ecdsa.tps" = 358.6666666666667
+"e2e.direct-mldsa44.tps" = 307.0
+"e2e.headwater-ed25519.tps" = 658.3333333333334
+"e2e.headwater-p256.tps" = 432.6666666666667
+"inprocess.direct-ecdsa.apply_per_second" = 2658.838726395511
+"inprocess.direct-mldsa44.apply_per_second" = 4543.402579634943
+"inprocess.headwater-ed25519.apply_per_second" = 9925.858305097161
+"inprocess.headwater-p256.apply_per_second" = 2258.406460722732
+"lane_sweep.headwater-p256.1.tps_per_party" = 88.22222222222223
+"lane_sweep.headwater-p256.2.tps_per_party" = 84.33333333333333
 
 [sizes]
 "delegations.ml-dsa-65.delegation_bytes" = 3457
@@ -52,3 +75,31 @@
 "sizes.headwater-p256.envelope_bytes" = 351
 
 [timings]
+"delegations.ml-dsa-65.verify_median_ns" = 270457
+"delegations.ml-dsa-65.verify_p99_ns" = 451052
+"delegations.slh-dsa-sha2-128s.verify_median_ns" = 162825
+"delegations.slh-dsa-sha2-128s.verify_p99_ns" = 185375
+"primitives.ed25519.sign.median_ns" = 48311
+"primitives.ed25519.sign.p99_ns" = 69082
+"primitives.ed25519.verify.median_ns" = 73942
+"primitives.ed25519.verify.p99_ns" = 134974
+"primitives.falcon-512.sign.median_ns" = 312979
+"primitives.falcon-512.sign.p99_ns" = 473703
+"primitives.falcon-512.verify.median_ns" = 19491
+"primitives.falcon-512.verify.p99_ns" = 29211
+"primitives.ml-dsa-44.sign.median_ns" = 880744
+"primitives.ml-dsa-44.sign.p99_ns" = 3767941
+"primitives.ml-dsa-44.verify.median_ns" = 186585
+"primitives.ml-dsa-44.verify.p99_ns" = 271507
+"primitives.ml-dsa-65.sign.median_ns" = 1384767
+"primitives.ml-dsa-65.sign.p99_ns" = 6340922
+"primitives.ml-dsa-65.verify.median_ns" = 289378
+"primitives.ml-dsa-65.verify.p99_ns" = 445942
+"primitives.p256.sign.median_ns" = 195936
+"primitives.p256.sign.p99_ns" = 278368
+"primitives.p256.verify.median_ns" = 346619
+"primitives.p256.verify.p99_ns" = 587736
+"primitives.slh-dsa-sha2-128s.sign.median_ns" = 165109437
+"primitives.slh-dsa-sha2-128s.sign.p99_ns" = 183505385
+"primitives.slh-dsa-sha2-128s.verify.median_ns" = 157724
+"primitives.slh-dsa-sha2-128s.verify.p99_ns" = 194605

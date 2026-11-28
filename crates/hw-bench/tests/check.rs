@@ -332,3 +332,47 @@ fn committed_thresholds_parse_and_use_known_keys() {
         assert!(known.contains(key), "{key} is not a key a results file has");
     }
 }
+
+#[test]
+fn committed_thresholds_have_all_five_tables() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/bench/thresholds.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let root: toml::Table = text.parse().unwrap();
+    for name in [
+        TABLE_SIZES,
+        TABLE_FULL,
+        TABLE_QUICK,
+        TABLE_TIMINGS,
+        TABLE_MACHINE,
+    ] {
+        let table = root
+            .get(name)
+            .and_then(toml::Value::as_table)
+            .unwrap_or_else(|| panic!("the thresholds have no [{name}]"));
+        assert!(!table.is_empty(), "[{name}] is empty");
+    }
+    let t = Thresholds::parse(&text).unwrap();
+    // A full run's baselines cover every kind of rate a quick run's do.
+    let kinds = |table: &std::collections::BTreeMap<String, serde_json::Number>| {
+        table
+            .keys()
+            .map(|k| k.split('.').next().unwrap().to_string())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(kinds(&t.full), kinds(&t.quick));
+    // The machine table describes the machine the baselines were taken on.
+    for field in [
+        "cpu_model",
+        "cores",
+        "memory_bytes",
+        "kernel",
+        "docker_server_version",
+        "commit",
+    ] {
+        assert!(t.machine.contains_key(field), "[machine] has no {field}");
+    }
+    assert!(t.machine["cores"].as_integer().is_some_and(|c| c >= 1));
+    // Timings are recorded for every primitive and every delegation verification.
+    assert!(t.timings.keys().any(|k| k.starts_with("primitives.")));
+    assert!(t.timings.keys().any(|k| k.starts_with("delegations.")));
+}
