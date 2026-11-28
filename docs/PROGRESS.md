@@ -66,7 +66,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-01 Guide skeleton: actors, glossary and the test file
 - [x] P4-02 scripts/check-docs.sh
 - [x] P4-03 Guide page: cryptography {stream: guide-protocol}
-- [ ] P4-04 Guide page: identity and lanes {stream: guide-protocol}
+- [~] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [ ] P4-05 Guide page: submissions {stream: guide-protocol}
 - [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
@@ -76,7 +76,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [ ] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
-- [~] P4-14 Guide page: limitations {stream: guide-context}
+- [x] P4-14 Guide page: limitations {stream: guide-context}
 - [ ] P4-15 Guide page: white paper map {stream: guide-context}
 - [ ] P4-16 Guide page: prior art {stream: guide-context}
 - [ ] P4-17 Guide page: design rationale {stream: guide-context}
@@ -349,3 +349,7 @@ docs/guide/03-cryptography.md written: primitives table (ids 0-8), sizes table (
 Interpretation: example blocks are `key = value` lines; `example canon` has templates (comma list), max_amount, and a `canonical` hex line; `example key-chain` has alg=p256, seed=00..1f, pk_1..c_3. Hex from an uncommitted scratch test (Scope{Iou,Treasury;1000}).
 Later guide test must parse: 'example canon' keys templates/max_amount/canonical; 'example key-chain' keys alg/seed/pk_i/c_i. Sizes table has a 'x25519+ml-kem-768' row giving ML-KEM pk 1184 and ct 1088, and fn-dsa-512 897/666.
 Defect/disagreement PROTO vs code: none found.
+
+### P4-14 — 9611ea5
+
+docs/guide/10-limitations.md written, 8 ranked items plus 5 non-goals, each with claim id (C-33..C-38) and production need; verify green. Interpretation: omitted PROTO §13's white-paper sentence (only the paper map may mention it); seal bill uses MLKEM_CT_LEN 1088 from hw_types; items 6-8 have no claim row, stated as such.
