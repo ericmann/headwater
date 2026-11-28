@@ -30,7 +30,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-17 Mutation pass: run and record
 - [x] P1-18 Mutation survivors in hw-types and hw-contracts
 - [x] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
-- [ ] P1-20 Phase 1 end: preflight green, push
+- [x] P1-20 Phase 1 end: preflight green, push
 - [ ] P2-01 Config keys for the simulation and the benchmark floor
 - [ ] P2-02 Applier hook for a ledger under test
 - [ ] P2-03 Participant restart: lanes after a restart
@@ -191,3 +191,9 @@ docs/testing/mutants.md committed. Restricted scope (full = 682 mutants, project
 ### P1-19 — 9ff1a9a
 
 hw-ledger: tests/hashes.rs (4 tests, hash == h(tag, preimage) and distinct inputs differ) kills 8 hashes.rs mutants; submission_link.rs boundary test kills structural_checks >=. Equivalent (5): root_from_path ^ -> | (sib only compared with n; idx < n invariant) and 4 merkle loops that cannot end (timeouts). Survivors table empty; Totals gained the final classification line; Killed table has 24 rows. mutants.sh --check on all 24: caught, 11m53s. preflight.sh: step `mutants` (flags late full) -> `SKIPPED (no --full)`; precedence --quick, --no-docker, no --bench, no --full, after failure. preflight_script.rs now 10 steps / 14 tests. Open item for handoff: hw-contracts, rest of hw-types and lane_key.rs were not mutated (restricted scope).
+
+### P1-20 — a89cf88
+
+Phase 1 end. CHANGELOG 0.2.0 extended with four bullets (vector provenance, transcripts and goldens, assertion ids and negative controls, mutation pass). kukulu_verify (no files) green; ./scripts/preflight.sh --bench: demo 145s, bench 78s, mutants SKIPPED (no --full), preflight: PASS. docs/testing/mutants.md exists with an empty Survivors table. Push: pushed to origin.
+Manual check: none; covered by ./scripts/preflight.sh
+Manual check: NOT VERIFIED (human)
