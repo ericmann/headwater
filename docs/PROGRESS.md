@@ -86,7 +86,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-21 scripts/fresh-clone.sh
 - [x] P4-22 Phase 4 end: fresh clone and the CI dispatch
 - [x] R1-01 I7 excuses a commitment-mismatch loss only for multi-party submissions
-- [ ] R1-02 Seed-named hw-sim regression test for the P2-14 participant restart defect
+- [x] R1-02 Seed-named hw-sim regression test for the P2-14 participant restart defect
 - [ ] R1-03 Failing fixtures for the qubit, brace and placeholder-name rules of hw tour check
 
 ## Log
@@ -438,3 +438,7 @@ Manual check: NOT VERIFIED (human); none required, covered by ./scripts/prefligh
 ### R1-01 — 7cad348
 
 check_i7 now collects multi_party submission ids (distinct auth parties > 1) and the desynced excuse requires one of the intent's sequenced ids in that set. Tests added: two i7_* tests. Verify green incl. soak. kukulu_mutate not available to me; mutation check not run.
+
+### R1-02 — 7644560
+
+Added regressions.rs seed_1_steps_60_parties_3_... (seed 1, 60 steps, 3 parties, 200000 ppm); docs updated. Mutant (restore_lane_book line deleted) checked in a throwaway git worktree outside the repo since kukulu_mutate is not available to me: test fails (killed); worktree removed. Verify green.
