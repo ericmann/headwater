@@ -81,7 +81,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-16 Guide page: prior art {stream: guide-context}
 - [x] P4-17 Guide page: design rationale {stream: guide-context}
 - [x] P4-18 Guide index, glossary completion and link checks
-- [ ] P4-19 Guide coverage of protocol sections and vocabulary
+- [x] P4-19 Guide coverage of protocol sections and vocabulary
 - [ ] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
 - [ ] P4-21 scripts/fresh-clone.sh
 - [ ] P4-22 Phase 4 end: fresh clone and the CI dispatch
@@ -411,3 +411,8 @@ Interpretation: 'no key/key hash/delegation id in contracts' stated as a propert
 
 docs/guide/README.md (reading order, one-page design, where-things-live map), root README link in first screen, glossary completed (ECDSA, Ed25519, ML-DSA, SLH-DSA added; max_sequencing_time spelled as in code). guide.rs 15 pass, readme.rs 8 pass, check-docs ok (21 blocks), full verify green except fmt/clippy nits fixed afterwards (rechecked).
 Interpretation: bold run-in labels ending in '.' are not terms; plural bold matches singular entry; un-bolded 'effective' and 'effective at t' in 08-quantum-day.md; index link label 'Paper map' avoids the words white paper outside page 14.
+
+### P4-19 — 8d6c592
+
+Five coverage tests added to guide.rs, all green on the existing pages (no page edits). Route reader shared via crates/hw-cli/tests/routes_reader/mod.rs (api_doc.rs now imports it). Config table checked against Config::KEYS order and Config::get defaults; hw spans resolved by walking Cli::command() with clap.
+Interpretation: a backticked `hw ...` span counts every prefix path it resolves; an unknown word under a group command fails, words after a leaf are arguments. Spec issues: none. verify green incl. demo all.
