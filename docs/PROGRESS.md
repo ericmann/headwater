@@ -50,7 +50,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-17 scripts/recovery.sh
 - [x] P2-18 Phase 2 end: preflight green, push
 - [x] P3-01 Benchmark keys, scheme sizes and the Docker version
-- [ ] P3-02 hw-bench median and the side-by-side report
+- [x] P3-02 hw-bench median and the side-by-side report
 - [ ] P3-03 hw-bench check and thresholds.toml
 - [ ] P3-04 Tuning: state digest cost
 - [ ] P3-05 Evidence slots
@@ -273,3 +273,7 @@ Phase 2 end. kukulu_verify (no files) green. ./scripts/preflight.sh --bench: pre
 ### P3-01 — 960d43b
 
 hw-cli benchkeys.rs: lookup(results, key) and numeric_keys(results), table-driven grammar (documented in the module comment): machine.<field>, sizes/schemes/primitives/inprocess/e2e/lane_sweep/derivation/delegations/storage/merkle per the task. hw-bench: Results.schemes (SchemeRow pk_bytes/sig_bytes measured from real keys and signatures for the five PROTO 3 schemes with sizes plus falcon-512), Machine.docker_server_version (serde default unknown; HW_DOCKER_VERSION), report shows both (scheme table under measurement 1; Docker row in the machine table). bench.sh exports HW_DOCKER_VERSION from `docker version --format {{.Server.Version}}`, compose.bench.yaml forwards it. Fixture results.json updated. Quick run produced out/bench/quick/results.json with schemes (6 rows) and docker_server_version 29.10.1. 8 new tests. kukulu_verify green incl. demo.sh all, smoke.sh, recovery.sh, bench.sh --quick.
+
+### P3-02 — 7cb8d90
+
+hw-bench median --runs <file>... -o <median.json>: median.rs (Median{runs,quick,commit,machine,values{key->Stat{median,min,max,spread_flag}}}, reduce(&[Results]), spread_flag(min,max)); SPREAD_PERCENT=10 in sweeps.rs; keys from hw_cli::benchkeys::numeric_keys of the first run; refuses no run, quick/full mix, different commits, a key missing/non-numeric in another run. hw-bench report --median <median.json> --runs <files> --out <md>: render_side_by_side (nine sections, one column per run, median/lowest/highest, "runs disagree" = yes), closing statement kept; `report --in` unchanged. 11 new tests. kukulu_verify green incl. bench.sh --quick.
