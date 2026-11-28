@@ -73,12 +73,12 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [x] P4-09 Guide page: adversary {stream: guide-system}
 - [x] P4-10 Guide page: running and operating {stream: guide-system}
-- [ ] P4-11 Guide page: code map {stream: guide-system}
+- [~] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
 - [x] P4-14 Guide page: limitations {stream: guide-context}
 - [x] P4-15 Guide page: white paper map {stream: guide-context}
-- [~] P4-16 Guide page: prior art {stream: guide-context}
+- [x] P4-16 Guide page: prior art {stream: guide-context}
 - [ ] P4-17 Guide page: design rationale {stream: guide-context}
 - [ ] P4-18 Guide index, glossary completion and link checks
 - [ ] P4-19 Guide coverage of protocol sections and vocabulary
@@ -378,3 +378,7 @@ Interpretation: code checks authorization count (E_MALFORMED) before rule 1; doc
 docs/guide/11-running-and-operating.md written: compose flowchart + service table, 30-row config table (defaults from code: min_notice 1000, soak_seeds 10, floor_ratio_ppm 250000; SPEC table is stale on these), HW_ naming rule, all 24 routes linked to api.md anchors (GitHub slugs, repeated GET /v1/health as -1/-2), all hw/hw-bench/hw-sim commands, files on disk, 14 scripts. verify green; check-docs ok.
 Interpretation: code defaults over SPEC where they differ.
 Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-16 — 9227f64
+
+docs/guide/15-prior-art.md written: 6-row table plus combination paragraph; verify green. Only the detection-triggered algorithm switch row lacks a certain citation and says "citation needed (owner)"; the other five use the citations the task gave verbatim.
