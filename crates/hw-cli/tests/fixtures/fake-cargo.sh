@@ -71,4 +71,37 @@ if [ "${1:-}" = "${FAKE_CARGO_FAIL:-}" ]; then
   echo "fake cargo: $1 failed" >&2
   exit 1
 fi
+# It plays `hw-bench` for the evidence.sh tests: `cargo run ... hw-bench -- <sub> ...`.
+#   FAKE_HW_BENCH_FAIL   the hw-bench subcommand that exits 1
+# median, report, thresholds and evidence write what they are told to (-o / --out); the
+# others write nothing.
+if [ "${1:-}" = "run" ] && [[ " $* " == *" hw-bench "* ]]; then
+  args=("$@")
+  sub=""
+  dest=""
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    case "${args[$i]}" in
+      --) sub="${args[$((i + 1))]:-}" ;;
+      -o | --out) dest="${args[$((i + 1))]:-}" ;;
+    esac
+  done
+  if [ -n "${FAKE_HW_BENCH_FAIL:-}" ] && [ "$sub" = "$FAKE_HW_BENCH_FAIL" ]; then
+    echo "fake hw-bench: $sub failed" >&2
+    exit 1
+  fi
+  case "$sub" in
+    median | report | thresholds)
+      if [ -n "$dest" ]; then
+        mkdir -p "$(dirname "$dest")"
+        echo "fake $sub" > "$dest"
+      fi
+      ;;
+    evidence)
+      if [ -n "$dest" ]; then
+        mkdir -p "$dest"
+        for f in machine.json slots.json EVIDENCE.md; do echo "fake $f" > "$dest/$f"; done
+      fi
+      ;;
+  esac
+fi
 exit 0
