@@ -127,6 +127,24 @@ pub enum Cmd {
 
 #[derive(Subcommand, Debug)]
 pub enum TourCmd {
+    /// Resolve the storyboard against one run into `tour.json`.
+    Build {
+        #[arg(long, default_value = "docs/video/storyboard.toml")]
+        storyboard: PathBuf,
+        /// The directory of structured transcripts (`<id>.json`).
+        #[arg(long, default_value = "out/transcripts")]
+        transcripts: PathBuf,
+        /// A benchmark `results.json`.
+        #[arg(long, default_value = "out/bench/results.json")]
+        bench: PathBuf,
+        #[arg(long, default_value = "docs/CLAIMS.md")]
+        claims: PathBuf,
+        /// The repository root, where `docs/protocol.md` is.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        #[arg(short = 'o', long, default_value = "out/tour/tour.json")]
+        output: PathBuf,
+    },
     /// Check a storyboard against the claims ledger and the protocol, without a run.
     Check {
         #[arg(long, default_value = "docs/video/storyboard.toml")]
@@ -925,6 +943,60 @@ pub fn tour_check(
     )))
 }
 
+/// `hw tour build`: write `tour.json` only if every placeholder and reference resolves.
+pub fn tour_build(
+    storyboard: &std::path::Path,
+    transcripts: &std::path::Path,
+    bench: &std::path::Path,
+    claims: &std::path::Path,
+    root: &std::path::Path,
+    output: &std::path::Path,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let text = read_file("reading the storyboard", storyboard)?;
+    let claims_md = read_file("reading the claims", claims)?;
+    let protocol_md = read_file("reading the protocol", &root.join("docs/protocol.md"))?;
+    let results: serde_json::Value =
+        serde_json::from_str(&read_file("reading the results", bench)?)
+            .map_err(|e| io_err("parsing the results", bench, e))?;
+    let mut by_scenario = std::collections::BTreeMap::new();
+    for sc in crate::demo::registered() {
+        let path = transcripts.join(format!("{}.json", sc.id));
+        if path.exists() {
+            let value = serde_json::from_str(&read_file("reading a transcript", &path)?)
+                .map_err(|e| io_err("parsing a transcript", &path, e))?;
+            by_scenario.insert(sc.id.to_string(), value);
+        }
+    }
+    let inputs = crate::tour::build::Inputs {
+        storyboard: &text,
+        claims_md: &claims_md,
+        protocol_md: &protocol_md,
+        transcripts: &by_scenario,
+        results: &results,
+    };
+    match crate::tour::build::build(&inputs) {
+        Ok(tour) => {
+            if let Some(dir) = output.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir).map_err(|e| io_err("creating", dir, e))?;
+            }
+            let body = serde_json::to_string_pretty(&tour)
+                .map_err(|e| CliError::Io(format!("serializing the tour: {e}")))?;
+            std::fs::write(output, body + "\n").map_err(|e| io_err("writing", output, e))?;
+            write_line(out, format!("tour build: wrote {}", output.display()))
+        }
+        Err(problems) => {
+            for p in &problems {
+                write_line(out, p.clone())?;
+            }
+            Err(CliError::Usage(format!(
+                "tour build: {} problem(s); nothing was written",
+                problems.len()
+            )))
+        }
+    }
+}
+
 /// Run a parsed command line against real participants.
 pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
     match &cli.command {
@@ -1066,6 +1138,17 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     root,
                 },
         } => tour_check(storyboard, claims, root, out),
+        Cmd::Tour {
+            cmd:
+                TourCmd::Build {
+                    storyboard,
+                    transcripts,
+                    bench,
+                    claims,
+                    root,
+                    output,
+                },
+        } => tour_build(storyboard, transcripts, bench, claims, root, output, out),
         Cmd::Treasury { cmd } => run_treasury(cmd, out),
         Cmd::Governance {
             cmd:
