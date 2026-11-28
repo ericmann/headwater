@@ -1109,3 +1109,282 @@ fn hw_subcommands_in_the_guide_match_the_cli() {
     assert!(span_paths("hw party creat").is_err());
     assert!(span_paths("hw-bench run").unwrap().is_empty());
 }
+
+// ---- facts the guide shares with the code (SPEC 6.11, fourth to sixth, code map) -----------
+
+/// The rows of the markdown table that follows `heading` (up to the next heading): the cells,
+/// without the separator row and the header row.
+fn table_after(text: &str, heading: &str) -> Vec<Vec<String>> {
+    let after = text
+        .split(&format!("\n{heading}\n"))
+        .nth(1)
+        .unwrap_or_else(|| panic!("no heading {heading:?}"));
+    let section = after.split("\n#").next().unwrap();
+    section
+        .lines()
+        .filter(|l| l.starts_with('|'))
+        .map(|l| {
+            l.trim()
+                .trim_matches('|')
+                .split('|')
+                .map(|c| c.trim().trim_matches('`').to_string())
+                .collect::<Vec<String>>()
+        })
+        .skip(2)
+        .collect()
+}
+
+/// The `key = value` lines of the ```example <name>``` block of a page.
+fn example_block(text: &str, name: &str) -> std::collections::BTreeMap<String, String> {
+    let info = format!("example {name}");
+    fenced_blocks(text)
+        .into_iter()
+        .find(|(i, _)| *i == info)
+        .unwrap_or_else(|| panic!("no ```{info} block"))
+        .1
+        .iter()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+#[test]
+fn cryptography_sizes_match_hw_crypto() {
+    use hw_crypto::registry::{lane_scheme, root_scheme, seal};
+    use hw_types::alg::AlgId;
+    let rows = table_after(&read("docs/guide/03-cryptography.md"), "### Sizes");
+    assert_eq!(rows.len(), 7, "{rows:?}");
+    for row in &rows {
+        let (name, pk, sig): (&str, usize, usize) =
+            (&row[0], row[1].parse().unwrap(), row[2].parse().unwrap());
+        let (want_pk, want_sig) = match name {
+            "x25519+ml-kem-768" => {
+                let sl = seal();
+                let keys = sl.keygen(&[5u8; 96]);
+                let sealed = sl
+                    .seal(
+                        &keys.x25519_pk,
+                        &keys.mlkem_pk,
+                        b"sizes",
+                        &[3u8; 32],
+                        &[4u8; 32],
+                        &[1u8; 12],
+                    )
+                    .unwrap();
+                (keys.mlkem_pk.len(), sealed.mlkem_ct.len())
+            }
+            "fn-dsa-512" => {
+                let f = hw_crypto::falcon::Falcon512;
+                (f.pk_len(), f.sig_len())
+            }
+            other => {
+                let alg = AlgId::ALL
+                    .into_iter()
+                    .find(|a| a.name() == other)
+                    .unwrap_or_else(|| panic!("{other} is not an algorithm"));
+                match root_scheme(alg) {
+                    Some(s) => (s.pk_len(), s.sig_len()),
+                    None => {
+                        let s = lane_scheme(alg).unwrap();
+                        (s.pk_len(), s.sig_len())
+                    }
+                }
+            }
+        };
+        assert_eq!((pk, sig), (want_pk, want_sig), "{name}");
+    }
+}
+
+#[test]
+fn canon_worked_example_is_reproduced() {
+    use hw_types::canon::Writer;
+    use hw_types::records::Scope;
+    let block = example_block(&read("docs/guide/03-cryptography.md"), "canon");
+    let scope = Scope {
+        templates: block["templates"]
+            .split(',')
+            .map(|t| t.trim().to_string())
+            .collect(),
+        max_amount: Some(block["max_amount"].parse().unwrap()),
+    };
+    let mut w = Writer::new();
+    w.put(&scope);
+    let bytes = w.finish();
+    assert_eq!(hw_types::hexfmt::encode(&bytes), block["canonical"]);
+}
+
+#[test]
+fn key_chain_worked_example_is_reproduced() {
+    use hw_crypto::lane_key::derive_lane_key;
+    use hw_crypto::registry::lane_scheme;
+    use hw_types::alg::AlgId;
+    let block = example_block(&read("docs/guide/03-cryptography.md"), "key-chain");
+    let alg = AlgId::ALL
+        .into_iter()
+        .find(|a| a.name() == block["alg"])
+        .expect("the example names an algorithm");
+    let seed: [u8; 32] = hw_types::hexfmt::decode(&block["seed"])
+        .unwrap()
+        .try_into()
+        .expect("a 32-byte seed");
+    let scheme = lane_scheme(alg).unwrap();
+    for i in 1..=3u64 {
+        let pk = derive_lane_key(scheme, &seed, i).pk;
+        assert_eq!(
+            hw_types::hexfmt::encode(&pk),
+            block[&format!("pk_{i}")],
+            "pk_{i}"
+        );
+        let c = hw_ledger::build::commitment_at(alg, &seed, i);
+        assert_eq!(
+            hw_types::hexfmt::encode(&c),
+            block[&format!("c_{i}")],
+            "c_{i}"
+        );
+    }
+}
+
+/// Every function name defined with `fn` in a `.rs` file under `dir`.
+fn fns_under(dir: &Path, out: &mut std::collections::BTreeSet<String>) {
+    for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            fns_under(&path, out);
+        } else if path.extension().is_some_and(|x| x == "rs") {
+            out.extend(fn_names(&std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+}
+
+fn fn_names(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in source.lines() {
+        let t = line.trim_start();
+        let Some(at) = t.find("fn ") else { continue };
+        if !t[..at]
+            .split_whitespace()
+            .all(|w| matches!(w, "pub" | "async" | "const") || w.starts_with("pub("))
+        {
+            continue;
+        }
+        let name: String = t[at + 3..]
+            .chars()
+            .take_while(|c| is_word_char(*c))
+            .collect();
+        if !name.is_empty() {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// The `### Rule n` sections of `05-submissions.md`: the number and the text.
+fn rule_sections(text: &str) -> Vec<(u32, String)> {
+    let mut out: Vec<(u32, String)> = Vec::new();
+    for (_, line) in prose_lines(text) {
+        if let Some(n) = line.strip_prefix("### Rule ") {
+            out.push((n.trim().parse().unwrap(), String::new()));
+        } else if line.starts_with('#') {
+            out.push((0, String::new()));
+        } else if let Some(last) = out.last_mut() {
+            last.1.push_str(line);
+            last.1.push('\n');
+        }
+    }
+    out.retain(|(n, _)| *n != 0);
+    out
+}
+
+/// The test named on the section's `Test: ` line.
+fn named_test(section: &str) -> Option<String> {
+    section
+        .lines()
+        .find_map(|l| l.strip_prefix("Test: "))
+        .map(|t| t.trim().trim_matches('`').to_string())
+}
+
+#[test]
+fn every_submission_rule_has_an_entry_naming_a_real_test() {
+    let rules = rule_sections(&read("docs/guide/05-submissions.md"));
+    let numbers: Vec<u32> = rules.iter().map(|(n, _)| *n).collect();
+    assert_eq!(numbers, (1..=12).collect::<Vec<u32>>());
+    let mut tests = std::collections::BTreeSet::new();
+    fns_under(&root().join("crates/hw-ledger/tests"), &mut tests);
+    for (n, body) in &rules {
+        let name = named_test(body).unwrap_or_else(|| panic!("Rule {n} has no `Test: ` line"));
+        assert!(
+            tests.contains(&name),
+            "Rule {n} names {name}, which is no test"
+        );
+    }
+    assert_eq!(named_test("text\nTest: `a_b`\n"), Some("a_b".into()));
+    assert_eq!(named_test("no test"), None);
+    assert_eq!(
+        fn_names("    pub fn a_b() {}\n// fn c\nlet x = fn_d;"),
+        ["a_b"]
+    );
+}
+
+#[test]
+fn code_map_names_a_real_file_and_function_for_every_protocol_heading() {
+    let rows = table_after(
+        &read("docs/guide/12-code-map.md"),
+        "## Where each protocol section is implemented",
+    );
+    for n in protocol_numbers() {
+        assert!(
+            rows.iter()
+                .any(|r| r[0].split_whitespace().next() == Some(n.as_str())),
+            "the code map has no row for PROTO section {n}"
+        );
+    }
+    for row in &rows {
+        let file = root().join(&row[1]);
+        assert!(file.is_file(), "{}: no such file", row[1]);
+        let names = fn_names(&std::fs::read_to_string(&file).unwrap());
+        assert!(
+            names.contains(&row[2]),
+            "{}: no `fn {}` in it",
+            row[1],
+            row[2]
+        );
+    }
+}
+
+#[test]
+fn every_required_flow_has_one_sequence_diagram() {
+    let mut seen: Vec<String> = Vec::new();
+    for (_, text) in pages() {
+        seen.extend(flow_markers(&text));
+    }
+    for flow in FLOWS {
+        let count = seen.iter().filter(|f| *f == flow).count();
+        assert_eq!(count, 1, "flow {flow} has {count} markers, want one");
+    }
+    assert_eq!(seen.len(), FLOWS.len(), "a marker names no required flow");
+    each_page(|_, t| check_flow_markers(t));
+}
+
+#[test]
+fn the_other_required_diagram_kinds_are_present() {
+    let first_lines = |page: &str| -> Vec<String> {
+        mermaid_blocks(&read(&format!("docs/guide/{page}")))
+            .iter()
+            .map(|b| b[0].trim().to_string())
+            .collect()
+    };
+    let has = |page: &str, kind: &str| first_lines(page).iter().any(|l| l.starts_with(kind));
+    assert!(
+        has("05-submissions.md", "flowchart"),
+        "rule order flowchart"
+    );
+    assert!(
+        has("04-identity-and-lanes.md", "stateDiagram"),
+        "lane state diagram"
+    );
+    assert!(has("12-code-map.md", "flowchart"), "crate graph");
+    assert!(
+        has("11-running-and-operating.md", "flowchart"),
+        "compose topology"
+    );
+}
