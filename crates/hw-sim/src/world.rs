@@ -10,12 +10,13 @@ use hw_crypto::registry::{root_scheme, seal};
 use hw_crypto::traits::{Attestor, KeyPair};
 use hw_ledger::Applier;
 use hw_participant::{Entropy, InMemoryLink, NodeError, Participant, SequencerLink};
-use hw_sequencer::log::BatchLog;
+use hw_sequencer::log::{BatchLog, read_batches};
 use hw_sequencer::{Sequencer, TestClock, make_genesis};
 use hw_types::alg::AlgId;
 use hw_types::batch::Batch;
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
+use hw_types::records::Envelope;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,6 +24,8 @@ use std::sync::{Arc, Mutex};
 pub const START_MICROS: u64 = 1_764_612_000_000_000;
 /// Microseconds per millisecond.
 const MICROS_PER_MS: u64 = 1_000;
+/// The first stream a restarted participant draws its fresh entropy from.
+const RESTART_STREAM_BASE: u64 = 2_000_000;
 /// The stream the world's own keys come from.
 const WORLD_STREAM: u64 = 0;
 /// Participant `i` draws from stream `NODE_STREAM_BASE + i`.
@@ -104,6 +107,12 @@ pub struct World {
     controls: Vec<SharedControl>,
     governance: Vec<KeyPair>,
     genesis: Genesis,
+    seed: u64,
+    ordering_seed: [u8; 32],
+    seal_seed: [u8; 96],
+    applier: Arc<dyn Applier>,
+    dir: PathBuf,
+    restarts: u64,
 }
 
 fn node_error(e: NodeError) -> String {
@@ -132,6 +141,7 @@ impl World {
         let mut seal_seed = [0u8; 96];
         keys.fill(&mut seal_seed);
         let seal_keys = seal().keygen(&seal_seed);
+        let applier_kept = applier.clone();
         let scheme = root_scheme(AlgId::MlDsa65).ok_or("no ML-DSA-65 scheme")?;
         let mut governance = Vec::new();
         for _ in 0..config.governance.members {
@@ -193,6 +203,12 @@ impl World {
             controls,
             governance,
             genesis,
+            seed,
+            ordering_seed,
+            seal_seed,
+            applier: applier_kept,
+            dir: dir.to_path_buf(),
+            restarts: 0,
         })
     }
 
@@ -303,6 +319,62 @@ impl World {
             }
         }
         Ok(sent)
+    }
+
+    /// Discard participant `i`'s memory and build a new one on the same data directory,
+    /// with the same link control, the same applier and a fresh entropy stream. It replays
+    /// its own `batches.log`; whatever it had in flight is gone.
+    pub fn restart_participant(&mut self, i: usize) -> Result<(), String> {
+        let control = self
+            .controls
+            .get(i)
+            .ok_or_else(|| format!("no participant {i}"))?
+            .clone();
+        self.restarts += 1;
+        let mut rng = SimRng::new(self.seed, RESTART_STREAM_BASE + self.restarts);
+        let entropy: Entropy = Box::new(move |buf: &mut [u8]| rng.fill(buf));
+        let node = Participant::with_applier(
+            Box::new(SimLink::new(InMemoryLink::new(self.seq.clone()), control)),
+            self.config.clone(),
+            Some(self.dir.join(format!("p{i}"))),
+            self.clock.clone(),
+            entropy,
+            self.applier.clone(),
+        )
+        .map_err(node_error)?;
+        self.nodes[i] = node;
+        Ok(())
+    }
+
+    /// The envelopes waiting in the sequencer's queue.
+    pub fn queued(&self) -> Vec<Envelope> {
+        self.seq
+            .lock()
+            .map(|s| s.queue_snapshot())
+            .unwrap_or_default()
+    }
+
+    /// Rebuild the sequencer from its batch log, with the same keys and applier. Its queue
+    /// is lost; the number of envelopes that were in it is returned.
+    pub fn restart_sequencer(&mut self) -> Result<usize, String> {
+        let batches = read_batches(&self.log_path)?;
+        let attestor = MlDsa65Attestor::from_seed(&self.ordering_seed);
+        let restored = Sequencer::restore_with_applier(
+            self.genesis.clone(),
+            self.config.clone(),
+            Box::new(attestor),
+            seal().keygen(&self.seal_seed),
+            self.clock.clone(),
+            batches,
+            self.applier.clone(),
+        )?;
+        let mut guard = self
+            .seq
+            .lock()
+            .map_err(|_| "sequencer lock poisoned".to_string())?;
+        let lost = guard.queue_snapshot().len();
+        *guard = restored;
+        Ok(lost)
     }
 
     /// Whether participant `i`'s feed is being withheld right now.

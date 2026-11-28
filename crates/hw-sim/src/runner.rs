@@ -175,6 +175,9 @@ struct Runner {
     retries: Vec<Retry>,
     resubmission_seen: BTreeSet<usize>,
     activity: bool,
+    seq_restart_pending: bool,
+    resub_map: std::collections::BTreeMap<SubmissionId, SubmissionId>,
+    sequenced: std::collections::BTreeMap<SubmissionId, u8>,
     owner_of: std::collections::BTreeMap<SubmissionId, usize>,
     violations: Vec<Violation>,
     faults: Vec<FaultRecord>,
@@ -247,6 +250,9 @@ pub fn run(
         retries: Vec::new(),
         resubmission_seen: BTreeSet::new(),
         activity: false,
+        seq_restart_pending: false,
+        resub_map: std::collections::BTreeMap::new(),
+        sequenced: std::collections::BTreeMap::new(),
         owner_of: std::collections::BTreeMap::new(),
         violations: Vec::new(),
         faults: Vec::new(),
@@ -395,16 +401,146 @@ impl Runner {
     fn start_step(&mut self, step_no: u64) -> Result<(), Fail> {
         self.world.release_due(step_no, false)?;
         for planned in self.plan.roll() {
-            // The restart faults are carried out by the recovery code, not here.
-            if matches!(
-                planned.fault,
-                Fault::RestartParticipant | Fault::RestartSequencer
-            ) {
-                continue;
+            match planned.fault {
+                Fault::RestartParticipant => {
+                    self.restart_participant(planned.participant, step_no)?;
+                    continue;
+                }
+                Fault::RestartSequencer => {
+                    self.seq_restart_pending = true;
+                    continue;
+                }
+                _ => {}
             }
             self.world.inject(planned.participant, planned.fault)?;
             let _ = self.log_applied(planned.participant, step_no, &[])?;
         }
+        Ok(())
+    }
+
+    /// Every submission id one send of a command led to, following resubmissions.
+    fn chain_of(&self, first: SubmissionId) -> Vec<SubmissionId> {
+        let mut chain = vec![first];
+        let mut at = first;
+        while let Some(next) = self.resub_map.get(&at) {
+            if chain.contains(next) {
+                break;
+            }
+            chain.push(*next);
+            at = *next;
+        }
+        chain
+    }
+
+    /// Whether the ledger has given a verdict on this step's command: some send of it was
+    /// sequenced with an outcome other than a lane-level refusal.
+    fn resolved(&self, intent: usize) -> bool {
+        let mismatch = Outcome::Rejected(hw_types::reject::Reject::CommitmentMismatch).to_u8();
+        self.intents[intent].submissions.iter().any(|first| {
+            self.chain_of(*first)
+                .iter()
+                .any(|id| self.sequenced.get(id).is_some_and(|o| *o != mismatch))
+        })
+    }
+
+    /// Write a fault against a step whose command was in flight when something restarted,
+    /// and keep the workload away from what it names.
+    fn record_lost(&mut self, intent: usize, kind: &str, detail: String) {
+        let step = self.intents[intent].step.clone();
+        self.faults.push(FaultRecord {
+            step_no: self.intents[intent].step_no,
+            kind: kind.to_string(),
+            detail,
+        });
+        self.taint_after(&step);
+    }
+
+    /// Discard participant `node`'s memory. What it had in flight and not yet seen decided
+    /// is gone; those steps are entered in the fault log, and the workload no longer relies
+    /// on the lanes of its parties.
+    fn restart_participant(&mut self, node: usize, step_no: u64) -> Result<(), Fail> {
+        let hosted: BTreeSet<PartyId> = self
+            .dir
+            .hosted()
+            .filter(|(_, n)| **n == node)
+            .map(|(p, _)| *p)
+            .collect();
+        let mut lost = 0;
+        for index in 0..self.intents.len() {
+            let Some(party) = Self::acting_party(&self.intents[index].step) else {
+                continue;
+            };
+            if !hosted.contains(&party)
+                || self.intents[index].submissions.is_empty()
+                || self.resolved(index)
+            {
+                continue;
+            }
+            lost += 1;
+            self.record_lost(
+                index,
+                "restart-participant",
+                format!("participant {node} restarted with the command in flight"),
+            );
+        }
+        // The new participant does not remember which lanes were pinned, and it supersedes
+        // every open Chain lane: the directory forgets what it knew about them.
+        let pinned: Vec<_> = self
+            .model
+            .lanes()
+            .iter()
+            .filter(|(id, l)| self.dir.is_pinned(id) && hosted.contains(&l.party))
+            .map(|(id, _)| *id)
+            .collect();
+        for lane in pinned {
+            self.dir.taint_lane(lane);
+        }
+        for party in &hosted {
+            self.dir.taint_party(*party);
+        }
+        self.world.restart_participant(node)?;
+        self.faults.push(FaultRecord {
+            step_no,
+            kind: Fault::RestartParticipant.name().to_string(),
+            detail: format!("participant {node} restarted with {lost} commands in flight"),
+        });
+        Ok(())
+    }
+
+    /// Rebuild the sequencer from its log if a restart is due and its queue holds nothing
+    /// but commands (a lost registration or delegation would leave a participant believing
+    /// in a party or lane the ledger never heard of; that is a different failure).
+    fn maybe_restart_sequencer(&mut self, step_no: u64) -> Result<(), Fail> {
+        if !self.seq_restart_pending {
+            return Ok(());
+        }
+        let queued = self.world.queued();
+        if queued.iter().any(|e| !matches!(e, Envelope::Submission(_))) {
+            return Ok(());
+        }
+        self.seq_restart_pending = false;
+        for envelope in &queued {
+            let Envelope::Submission(sub) = envelope else {
+                continue;
+            };
+            let mut root = sub.submission_id;
+            while let Some((from, _)) = self.resub_map.iter().find(|(_, to)| **to == root) {
+                root = *from;
+            }
+            if let Some(index) = self.owner_of.get(&root).copied() {
+                self.record_lost(
+                    index,
+                    "restart-sequencer",
+                    "the sequencer restarted with the command in its queue".to_string(),
+                );
+            }
+        }
+        let lost = self.world.restart_sequencer()?;
+        self.faults.push(FaultRecord {
+            step_no,
+            kind: Fault::RestartSequencer.name().to_string(),
+            detail: format!("the sequencer restarted and lost {lost} queued envelopes"),
+        });
         Ok(())
     }
 
@@ -819,6 +955,9 @@ impl Runner {
             .timing
             .below(self.config.batch.interval_ms.saturating_add(1));
         self.world.advance_ms(ms);
+        if let Some(step_no) = self.current_step {
+            self.maybe_restart_sequencer(step_no)?;
+        }
         self.world.tick()?;
         self.world.sync_all().map_err(sync_fail)?;
         self.dir.set_now(self.world.node(0).now_micros());
@@ -831,14 +970,27 @@ impl Runner {
     /// A participant that sends a failed command again may sequence it after later steps:
     /// the workload stops depending on the state of what that command names.
     fn taint_resubmitted(&mut self) {
+        let mut ids: Vec<SubmissionId> = self.owner_of.keys().copied().collect();
+        ids.extend(self.resub_map.values().copied());
+        for id in ids {
+            if self.resub_map.contains_key(&id) {
+                continue;
+            }
+            for n in 0..self.world.parties() {
+                if let Some(next) = self.world.node(n).resubmitted_as(&id) {
+                    self.resub_map.insert(id, next);
+                    break;
+                }
+            }
+        }
         for index in 0..self.intents.len() {
             if self.resubmission_seen.contains(&index) {
                 continue;
             }
-            let ids = self.intents[index].submissions.clone();
-            let moved = ids.iter().any(|id| {
-                (0..self.world.parties()).any(|n| self.world.node(n).resubmitted_as(id).is_some())
-            });
+            let moved = self.intents[index]
+                .submissions
+                .iter()
+                .any(|id| self.resub_map.contains_key(id));
             if moved {
                 self.resubmission_seen.insert(index);
                 let step = self.intents[index].step.clone();
@@ -871,6 +1023,11 @@ impl Runner {
                     .unwrap_or(Outcome::Rejected(hw_types::reject::Reject::Malformed));
                 self.model
                     .observe(entry.record_time, &entry.envelope, outcome);
+                if let Envelope::Submission(sub) = &entry.envelope {
+                    self.sequenced
+                        .entry(sub.submission_id)
+                        .or_insert(outcome.to_u8());
+                }
                 // A lane-level refusal is not the command's verdict: the participant will
                 // sign it again, perhaps after later steps, so the workload lets it be.
                 if outcome == Outcome::Rejected(hw_types::reject::Reject::CommitmentMismatch)
@@ -937,30 +1094,15 @@ impl Runner {
             return;
         }
         let entries: Vec<_> = batches.iter().flat_map(|b| b.entries.clone()).collect();
-        let mut resubmitted = std::collections::BTreeMap::new();
-        let ids: Vec<SubmissionId> = self
-            .intents
-            .iter()
-            .flat_map(|i| i.submissions.iter().copied())
-            .collect();
-        for node in 0..self.world.parties() {
-            for id in &ids {
-                if let Some(next) = self.world.node(node).resubmitted_as(id) {
-                    resubmitted.insert(*id, next);
-                }
-            }
-            // Follow chains of resubmissions.
-            let mut frontier: Vec<SubmissionId> = resubmitted.values().copied().collect();
-            while let Some(id) = frontier.pop() {
-                if resubmitted.contains_key(&id) {
-                    continue;
-                }
-                if let Some(next) = self.world.node(node).resubmitted_as(&id) {
-                    resubmitted.insert(id, next);
-                    frontier.push(next);
-                }
+        // Follow chains of resubmissions to their end.
+        for _ in 0..self.intents.len().max(1) {
+            let before = self.resub_map.len();
+            self.taint_resubmitted();
+            if self.resub_map.len() == before {
+                break;
             }
         }
+        let resubmitted = self.resub_map.clone();
         if let Some(v) = check_i7(&self.intents, &entries, &self.faults, &resubmitted) {
             self.violations.push(v);
         }
