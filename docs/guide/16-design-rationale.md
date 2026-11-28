@@ -1,0 +1,74 @@
+# Design rationale
+
+This page records the decisions a reader would otherwise question, each with the alternative that was rejected and why, the protocol section that fixes the rule and the scenario or test that shows it. It explains choices made in `PROTO §3` (algorithms), `PROTO §4.2` (delegations), `PROTO §6.1` and `PROTO §6.2` (submission rules and pipelining), `PROTO §9` (quantum day) and `PROTO §10` (contracts). It states no rule: where a rule is named, `docs/protocol.md` is the text that fixes it, and where the page gives a reason, the reason is the design's, not the protocol's.
+
+## A link is consumed when it is sequenced, whatever the outcome
+
+- Decision: once a submission that reveals a matching key is sequenced, the link is spent (`uses` increases and, on a `Chain` lane, the open commitment advances), and nothing later in the validation undoes it. `PROTO §6.1`, rule 7, and the closing paragraph of that section.
+- Rejected alternative: consume the link only when the whole submission is accepted, so that a failed business transaction leaves the lane as it was.
+- Why: a sequenced submission has put its public key in the log. That key is public from then on, so a link that stayed open after a rejection would leave a revealed key in force. Consuming on sequencing keeps a revealed key unusable whatever happens to the transaction it carried.
+- Shown by: `rule_6_1_07_link_consumed_and_commitment_advances` in `crates/hw-ledger/tests/submission_link.rs`; `rule_6_1_11_keeps_link_consumed` in `crates/hw-ledger/tests/quantum_day_rules.rs`; scenario S2, where a resubmission and a reuse of the first key are both rejected with `E_COMMITMENT_MISMATCH`.
+
+## A matching key with a bad signature closes the lane
+
+- Decision: when a `Chain` authorization reveals a key that matches the open commitment but the signature does not verify, the submission is rejected with `E_BAD_SIGNATURE` and the lane becomes `Closed`. `PROTO §6.1`, rule 6. A `Static` lane is not closed.
+- Rejected alternative: reject and leave the lane open, as for a mismatch (rule 5).
+- Why: the key matched the commitment, so it is now public in the log, and the next valid signature under it could be forged by anyone who derives the private key. The lane cannot safely continue. A mismatch reveals nothing that matters to the lane, so rule 5 leaves it unchanged. A `Static` key is not single-use, so its public half was never hidden.
+- Shown by: `rule_6_1_06_bad_signature_closes_chain_lane` and `rule_6_1_06_bad_signature_does_not_close_static_lane` in `crates/hw-ledger/tests/submission_link.rs`; `rule_6_1_05_commitment_mismatch_leaves_lane_unchanged` in the same file.
+
+## There is no grace policy at the cutover
+
+- Decision: a classical authorization is rejected with `E_QUANTUM_DAY` from the effective record time and accepted before it, with nothing in between. `PROTO §9`, rule 11 of `PROTO §6.1`.
+- Rejected alternative: a grace period after the effective time in which classical submissions are still accepted, to let in-flight work drain.
+- Why: the record time is assigned by the ordering service, not by the submitter, so a submission cannot claim to have been made before the cutover. Every submission falls on one side of the effective time, and the notice period before it is the only drain. A grace period would only extend the interval in which a classical key is trusted after the date that was set because it is no longer safe.
+- Shown by: `rule_6_1_11_classical_lane_rejected_at_and_after_effective_time` and `rule_6_1_11_classical_lane_accepted_one_microsecond_before` in `crates/hw-ledger/tests/quantum_day_rules.rs`; scenario S8.
+
+## The cutover is scheduled, movable while pending and permanent once effective
+
+- Decision: governance schedules the quantum day in advance with a minimum notice (`quantum_day.min_notice_ms`). A later accepted record replaces a pending one, so the date can move earlier or later until it takes effect. After that it cannot be changed: a second record is rejected with `E_DUPLICATE`. `PROTO §9`.
+- Rejected alternative: trigger the cutover when a break is detected.
+- Why: detection comes after the break, so signatures would already have been forged by the time the switch happened. A scheduled date can be set ahead of the threat. It is movable while pending because the date is a judgment that may need correcting, and permanent once effective because a reopened classical window would be an invitation to the same attack.
+- Shown by: `rule_9_pending_day_can_move_earlier_and_later` and `rule_9_effective_day_is_permanent_duplicate` in `crates/hw-ledger/tests/quantum_day.rs`; scenario S9.
+
+## Governance is k individual signatures, counted
+
+- Decision: a quantum-day record carries one separate ML-DSA-65 signature per approving member, and it is accepted when at least `governance.threshold` distinct genesis members signed validly (`E_GOVERNANCE` otherwise). `PROTO §9`, `PROTO §12`.
+- Rejected alternative: a threshold or aggregate signature that proves k of n members approved with one object.
+- Why: counting separate signatures needs no new cryptography and no coordinated key generation, and any verifier can see who approved. The same choice is made for treasuries (`PROTO §10`), where control by k of n parties needs no threshold signature (`C-09`, `C-10`).
+- Shown by: `rule_9_threshold_of_distinct_valid_members`, `rule_9_one_member_alone_is_governance_failure` and `rule_9_same_member_twice_counts_once` in `crates/hw-ledger/tests/quantum_day.rs`; scenario S8 and scenario S10.
+
+## A delegation names its domain
+
+- Decision: a delegation carries the `domain` of the genesis it was signed for, and it is rejected with `E_WRONG_DOMAIN` unless that is this domain; the root signature covers the field. `PROTO §4.2`.
+- Rejected alternative: a delegation without a domain field, valid wherever the party is registered.
+- Why: the root signature is made rarely and is the expensive one. A delegation that did not name its domain could be replayed into a second ledger that holds the same party, so the domain is inside what the root signs and a lane cannot be carried elsewhere.
+- Shown by: `rule_4_2_domain_must_match` in `crates/hw-ledger/tests/delegation.rs`.
+
+## Contracts name parties and never keys
+
+- Decision: the contract model of `PROTO §10` has signatories, observers and controllers that are parties. A contract does not hold a public key, a key hash or a delegation id. The contract-store digest, `state_digest`, is computed over active contracts only.
+- Rejected alternative: contracts that name the key or the delegation that may act on them.
+- Why: keys change on every use, lanes expire and the whole class of classical keys is replaced at the quantum day. A contract that named a key would have to be rewritten at each change. Because contracts name parties, the cutover changes no contract (`C-11`) and the digest is identical on either side of it.
+- Shown by: `state_digest_ignores_lanes_and_parties` in `crates/hw-ledger/tests/state.rs`; `accepted_record_leaves_state_digest_unchanged` in `crates/hw-ledger/tests/quantum_day.rs`; scenario S8, which transfers the same contract id on a `Static` lane after the cutover.
+- Interpretation: `PROTO §10` does not itself forbid a key inside the opaque `args` of a contract; the rule is a design decision that the built-in templates follow.
+
+## The Merkle-tree delegation variant is not built
+
+- Decision: each lane has its own delegation, signed once by the root (`PROTO §4.2`). A variant in which one root signature covers a tree of delegations was discussed and is not built.
+- Rejected alternative: the Merkle-tree variant, in which a delegation carries a path from a signed root.
+- Cost, as arithmetic and not as a measurement of a built system: from `docs/bench/RESULTS.md`, Measurement 9, the variant adds one hash per level of the tree to each delegation: 320 bytes at 10 levels, 512 bytes at 16 and 640 bytes at 20. For scale, the delegation in this design is 3457 bytes under an ML-DSA-65 root and 8004 bytes under an SLH-DSA-SHA2-128s root (`docs/bench/thresholds.toml`, keys `delegations.<scheme>.delegation_bytes`).
+- Why: the root signature is verified once per lane and the lane state caches the result, so the signature is not the cost that matters per transaction; the variant adds bytes and a second structure to check, for no change in the rules.
+
+## SLH-DSA is the default root
+
+- Decision: the default party root is `slh-dsa-sha2-128s`; `ml-dsa-65` is the alternative (`algs.root`). `PROTO §3`.
+- Rejected alternative: ML-DSA-65 as the default.
+- Why: SLH-DSA is hash-based, so its security rests on the hash function and not on a lattice problem, and its public key is 32 bytes. That suits an identity that lives for years. The price is a signature of 7856 bytes and a signing time of 165000000 ns (`C-21`), against 3309 bytes and 1380000 ns for ML-DSA-65 (`C-23`). The root signs once per lane, so the signing time is paid rarely; verifying takes 158000 ns (`C-22`), once per delegation for each verifier.
+- Shown by: `rule_4_2_root_signature_must_verify` in `crates/hw-ledger/tests/delegation.rs` for the check; the root algorithm is a configuration key, and tests use ML-DSA-65 roots except where SLH-DSA is the point.
+
+## A restarted participant supersedes its open `Chain` lanes
+
+- Decision: when a participant restarts, it issues a new delegation with `supersedes` set for each of its open `Chain` lanes. A `Static` lane is kept. `PROTO §6.2`, holder rule.
+- Rejected alternative: resume each lane from its stored position.
+- Why: a participant that stopped may have had submissions in flight. If an earlier one was never sequenced and a later one was, the later key is in the log and the validator cannot tell (`PROTO §6.2`). After a restart the participant cannot know which case holds, so it applies the holder rule to every open lane: stop using it and replace it.
+- Shown by: `restart_supersedes_every_open_chain_lane` and `restart_keeps_open_static_lanes_usable` in `crates/hw-participant/tests/restart.rs`; `mismatch_stops_lane_and_issues_superseding_delegation` in `crates/hw-participant/tests/holder_rule.rs`.
