@@ -39,7 +39,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-06 hw-sim workload generator and expected outcomes
 - [x] P2-07 hw-sim runner
 - [x] P2-08 hw-sim invariants I1 to I7
-- [ ] P2-09 hw-sim network faults
+- [x] P2-09 hw-sim network faults
 - [ ] P2-10 hw-sim restart faults
 - [ ] P2-11 hw-sim command line, fixed seed list and simulation.md
 - [ ] P2-12 Sabotage tests
@@ -229,3 +229,7 @@ runner.rs: Params::from_config, run(seed,&Params,&Config,applier,dir)->RunResult
 ### P2-08 — 35c0b08
 
 invariants.rs: NodeView, recompute_digest (canon + hw_crypto h, no hw_ledger), check_i1/i3/i5/i6/i6_with/i4/i7 as free functions, IndexBook for I2. Violation now {invariant, step, height, detail}; Runner stops at first violation (Fail::Violation vs Fail::Error->I8); sync Halted/Divergence -> I1. Per batch: I2, I5, I6 (entry and bit seeded from stream 1_000_003); per settle: I1, I3 on all nodes; after drain: I4 (replay via applier) and I7 (resubmitted_as chains from every node). RunResult gains genesis, config. 11 tests; 8 seeds x 250 steps fault-free hold I1-I7 with no model or ledger defect found (18 s). P2-09 faults: record FaultRecord{step_no,...} so I7 can excuse lost commands; faults on a node mean I1/I3 should only compare nodes at head (already done for I3).
+
+### P2-09 — ebef831
+
+faults.rs: Fault{Drop,Duplicate,HoldLate{steps},FeedDelay{batches},RestartParticipant,RestartSequencer}, FaultPlan::new(seed,rate,parties,depth).roll() (own stream per kind, base 1_000_010), LinkControl/SharedControl/FeedHold/Held. SimLink applies armed faults only while the runner's gate is open (sealed bodies hide the kind); World gains set_gate, inject, take_applied, release_due, feed_held, faults_pending. Runner: start_step rolls faults, run_step wraps execute with the gate and logs FaultRecords (drop/hold-late taint contracts and lanes). Restart faults are rolled but not executed (P2-10). Lessons: faults make participant state diverge from the model, so workload Directory taints contracts/lanes/parties after drop, hold, CommitmentMismatch or resubmission; I7 relaxed for faulted steps (any code, not accepted) and for lane-desynced multi-party commands; drain flushes the queue before the time jump (jump made fresh resubmissions E_MAX_SEQUENCING_TIME) and needs 5 quiet rounds. Participant gap noted for P2-12 docs: E_MAX_SEQUENCING_TIME and E_REVOKED rejections of a sent command are not re-signed. 130 seeds x 250 steps at 100000 ppm hold I1-I8. Tests ~66 s in parallel with the rest of hw-sim.
