@@ -187,6 +187,9 @@ pub struct Bench {
     pub lane_sweep: Vec<u32>,
     pub target_tps: u64,
     pub allow_classical_static: bool,
+    /// A throughput measurement passes at this fraction of its committed baseline, in
+    /// parts per million. ASSUMPTION: tuned in P3-08.
+    pub floor_ratio_ppm: u32,
 }
 
 impl Default for Bench {
@@ -198,6 +201,32 @@ impl Default for Bench {
             lane_sweep: vec![1, 2, 4, 8, 16],
             target_tps: 10000,
             allow_classical_static: false,
+            floor_ratio_ppm: 500000,
+        }
+    }
+}
+
+/// The deterministic simulation (`hw-sim`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sim {
+    /// Workload steps per seed.
+    pub steps: u64,
+    pub parties: u32,
+    /// Chance per step of an injected fault, in parts per million. ASSUMPTION: tuned
+    /// in P2-14.
+    pub fault_rate_ppm: u32,
+    /// Seeds `soak.sh` runs by default. ASSUMPTION: tuned in P2-14.
+    pub soak_seeds: u64,
+}
+
+impl Default for Sim {
+    fn default() -> Self {
+        Self {
+            steps: 2000,
+            parties: 4,
+            fault_rate_ppm: 20000,
+            soak_seeds: 200,
         }
     }
 }
@@ -215,6 +244,7 @@ pub struct Config {
     pub demo: Demo,
     pub adversary: Adversary,
     pub bench: Bench,
+    pub sim: Sim,
 }
 
 fn parse<T: FromStr>(key: &str, value: &str) -> Result<T, ConfigError> {
@@ -263,6 +293,11 @@ impl Config {
         "bench.lane_sweep",
         "bench.target_tps",
         "bench.allow_classical_static",
+        "bench.floor_ratio_ppm",
+        "sim.steps",
+        "sim.parties",
+        "sim.fault_rate_ppm",
+        "sim.soak_seeds",
     ];
 
     /// Parse a TOML document. Missing keys keep their defaults; unknown keys are an error.
@@ -304,6 +339,11 @@ impl Config {
                 .join(","),
             "bench.target_tps" => self.bench.target_tps.to_string(),
             "bench.allow_classical_static" => self.bench.allow_classical_static.to_string(),
+            "bench.floor_ratio_ppm" => self.bench.floor_ratio_ppm.to_string(),
+            "sim.steps" => self.sim.steps.to_string(),
+            "sim.parties" => self.sim.parties.to_string(),
+            "sim.fault_rate_ppm" => self.sim.fault_rate_ppm.to_string(),
+            "sim.soak_seeds" => self.sim.soak_seeds.to_string(),
             _ => return None,
         };
         Some(v)
@@ -351,6 +391,11 @@ impl Config {
             "bench.allow_classical_static" => {
                 self.bench.allow_classical_static = parse_bool(key, value)?
             }
+            "bench.floor_ratio_ppm" => self.bench.floor_ratio_ppm = parse(key, value)?,
+            "sim.steps" => self.sim.steps = parse(key, value)?,
+            "sim.parties" => self.sim.parties = parse(key, value)?,
+            "sim.fault_rate_ppm" => self.sim.fault_rate_ppm = parse(key, value)?,
+            "sim.soak_seeds" => self.sim.soak_seeds = parse(key, value)?,
             _ => return Err(ConfigError::UnknownKey(key.to_string())),
         }
         Ok(())
