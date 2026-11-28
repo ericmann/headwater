@@ -68,17 +68,17 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [x] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [x] P4-05 Guide page: submissions {stream: guide-protocol}
-- [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
+- [~] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [x] P4-09 Guide page: adversary {stream: guide-system}
-- [~] P4-10 Guide page: running and operating {stream: guide-system}
+- [x] P4-10 Guide page: running and operating {stream: guide-system}
 - [ ] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
 - [x] P4-14 Guide page: limitations {stream: guide-context}
 - [x] P4-15 Guide page: white paper map {stream: guide-context}
-- [ ] P4-16 Guide page: prior art {stream: guide-context}
+- [~] P4-16 Guide page: prior art {stream: guide-context}
 - [ ] P4-17 Guide page: design rationale {stream: guide-context}
 - [ ] P4-18 Guide index, glossary completion and link checks
 - [ ] P4-19 Guide coverage of protocol sections and vocabulary
@@ -372,3 +372,9 @@ docs/guide/14-white-paper-map.md written: five-sentence design, six part section
 
 docs/guide/05-submissions.md: commands/authorizations/submissions, three stages, flowchart of rules, '### Rule 1'..'### Rule 12' each with a 'Test: `name`' line (names from crates/hw-ledger/tests), pipelining + holder rule, flow pipelining-drop-reanchor (uses `P-x S` dropped arrow), 25-code table. guide.rs 10 pass, check-docs 2 blocks ok, verify green.
 Interpretation: code checks authorization count (E_MALFORMED) before rule 1; documented as pre-rule check. PROTO gives no code for it. Rule 7 has no rejection ('none').
+
+### P4-10 — bffa865
+
+docs/guide/11-running-and-operating.md written: compose flowchart + service table, 30-row config table (defaults from code: min_notice 1000, soak_seeds 10, floor_ratio_ppm 250000; SPEC table is stale on these), HW_ naming rule, all 24 routes linked to api.md anchors (GitHub slugs, repeated GET /v1/health as -1/-2), all hw/hw-bench/hw-sim commands, files on disk, 14 scripts. verify green; check-docs ok.
+Interpretation: code defaults over SPEC where they differ.
+Manual check: none; covered by ./scripts/preflight.sh
