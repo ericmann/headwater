@@ -85,6 +85,9 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
 - [x] P4-21 scripts/fresh-clone.sh
 - [x] P4-22 Phase 4 end: fresh clone and the CI dispatch
+- [ ] R1-01 I7 excuses a commitment-mismatch loss only for multi-party submissions
+- [ ] R1-02 Seed-named hw-sim regression test for the P2-14 participant restart defect
+- [ ] R1-03 Failing fixtures for the qubit, brace and placeholder-name rules of hw tour check
 
 ## Log
 
