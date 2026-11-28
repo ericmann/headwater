@@ -79,7 +79,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-14 Guide page: limitations {stream: guide-context}
 - [x] P4-15 Guide page: white paper map {stream: guide-context}
 - [x] P4-16 Guide page: prior art {stream: guide-context}
-- [~] P4-17 Guide page: design rationale {stream: guide-context}
+- [x] P4-17 Guide page: design rationale {stream: guide-context}
 - [ ] P4-18 Guide index, glossary completion and link checks
 - [ ] P4-19 Guide coverage of protocol sections and vocabulary
 - [ ] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
@@ -397,3 +397,7 @@ Interpretation: names Divergence/EvidenceError variants as the code has them (ba
 
 docs/guide/13-verification.md written: layers flowchart, rule/property/vector/scenario/sim/mutation/compose/bench/claims/guide sections, preflight step table with flags, 11-row manual-check replacement table, what is not verified. Names scripts/fresh-clone.sh, which P4-21 adds later (a later guide test that checks paths passes once it exists). verify green; check-docs ok.
 Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-17 — 71066aa
+
+docs/guide/16-design-rationale.md written, 10 decisions, every named test grepped to exist. Interpretation: "contracts never contain a key/hash/delegation id" is not a PROTO rule, so the page labels it a design decision followed by built-in templates and cites digest tests; Merkle bytes (320/512/640) labelled arithmetic from RESULTS Measurement 9; the "why" text for SLH-DSA default and no-grace is the design's reasoning, marked as such. verify green.
