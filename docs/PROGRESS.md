@@ -46,7 +46,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-13 scripts/soak.sh
 - [x] P2-14 Tuning: simulation fault rate and soak size
 - [x] P2-15 Command-line pieces the scripts need
-- [ ] P2-16 scripts/smoke.sh
+- [x] P2-16 scripts/smoke.sh
 - [ ] P2-17 scripts/recovery.sh
 - [ ] P2-18 Phase 2 end: preflight green, push
 - [ ] P3-01 Benchmark keys, scheme sizes and the Docker version
@@ -257,3 +257,7 @@ Measurement (hw-sim soak --seeds 32, release, 2000 steps, 4 parties): fault rate
 ### P2-15 — a4b7ad5
 
 hw contracts --participant [--template] [--party] ("id=<hex> template=<name> args=<hex>", nothing when empty); hw batches --sequencer [--from] ("height= count= first_time= last_time= state_digest=", GET /v1/batches?from=, decode_batches, http_timeout); hw submission --participant <id> ("pending" or "<outcome> record_time= height= submission=" plus " resubmitted_as=<id>"); --no-wait on iou issue/transfer/redeem (Target.no_wait; submit_no_wait prints submission=<id>, no polling, Busy is an error). New pub fns: contracts_list, batches_print/fetch_batches/batches_list, submission_show, submit_no_wait, issue_request/transfer_request/redeem_request. client.rs unchanged. 6 new tests in tests/cli.rs (a fake ParticipantApi for resubmitted_as, an axum stand-in for /v1/batches). Transport errors exit non-zero with empty stdout (tested through the binary). kukulu_verify green incl. demo.sh all.
+
+### P2-16 — a76d4a8
+
+scripts/smoke.sh: project "<demo base>-smoke", image tag shared with demo.sh, empty host ports, `docker compose port` for the published ports, HW_BIN or cargo-built hw; flow: party A/B/C, lanes for A and B, `iou issue --no-wait` retried until a lane is open, `hw submission` polled to Accepted, `hw contracts` to find the Iou at B, `iou transfer --no-wait` to C, poll until all three participants equal the sequencer height, assert three equal non-empty state digests and C's Iou listed; exit trap runs `down -v` after capturing the status; waits bounded by SMOKE_POLLS/SMOKE_PAUSE. fixtures/fake-hw.sh (answers from FAKE_HW_*). preflight row "smoke|./scripts/smoke.sh|late docker" after demo (12 steps; indexes shifted again). 8 smoke tests + smoke_step_is_skipped_without_docker. Real run: exit 0 in 13 s, height 12, three equal digests. kukulu_verify green incl. demo.sh all. P2-17 can reuse fake-hw.sh and the inline fake-docker pattern.
