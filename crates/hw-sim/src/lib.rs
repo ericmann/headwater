@@ -5,8 +5,10 @@
 //! invariant checks against an in-memory network (SPEC 6.3). Everything it does comes
 //! from one `u64` seed: it reads no clock and no operating-system randomness.
 
+pub mod model;
 pub mod rng;
 pub mod world;
 
+pub use model::{IouView, LaneKind, Model, ModelContract, ModelLane, contract_id};
 pub use rng::SimRng;
 pub use world::{SimLink, World};
