@@ -53,7 +53,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-02 hw-bench median and the side-by-side report
 - [x] P3-03 hw-bench check and thresholds.toml
 - [x] P3-04 Tuning: state digest cost
-- [ ] P3-05 Evidence slots
+- [x] P3-05 Evidence slots
 - [ ] P3-06 scripts/evidence.sh
 - [ ] P3-07 Evidence run: baselines from three full benchmark runs
 - [ ] P3-08 Tuning: benchmark floor ratio
@@ -285,3 +285,7 @@ hw-bench check --results --thresholds (check.rs: Class{Sizes,Throughput}, Compar
 ### P3-04 — df81b30
 
 Measurement: hw-bench digest-sweep (release): state_digest median before -> after (stored encodings): 100 contracts 57061 -> 56261 ns; 1000: 619957 -> 707889; 10000: 8795519 -> 7152642; 50000: 44605650 -> 35681598; apply calls/s ~2700 throughout. Full bench e2e.headwater-p256.tps before 303.07, after 304.67 (+0.5 percent < 20 percent rule): change NOT kept, digest.rs/state.rs/interpret.rs of hw-ledger restored exactly (verified with git). Kept: hw-bench digest-sweep (digest_sweep.rs, sweeps.rs counts), property test state_digest_equals_a_naive_recomputation (24 cases of create/transfer/redeem sequences through apply vs a PROTO 10 recomputation), docs/tuning/state-digest.md. Full benchmark takes ~11-12 min each; also: bench.sh full run touches docs/bench/RESULTS.md (restored with git checkout). kukulu_verify green incl. bench quick and check.
+
+### P3-05 — dfddc40
+
+hw-cli demo/blocks.rs: block_lines(json, assertion), block_range, assertion_held. hw-bench slots.rs (20 slots in SPEC order: machine, m1..m9, s5, s6, s7, s8-sequence, s8-digests, s8-authorization, s10-before, s10-after, s11, s12; Source::{Machine, Measurement{select prefix/suffix, arithmetic}, Transcript}; unit_of) and evidence.rs (build -> Evidence{machine, slots}; render_markdown from the two JSON values; write machine.json, slots.json, EVIDENCE.md); `hw-bench evidence --transcripts --median --commit --uname --docker-version -o` exits non-zero naming every empty/failed slot and writes nothing. 8 new tests; in-process full scenario run ~17 s inside slots.rs (shared via OnceLock). kukulu_verify green incl. demo.sh all, bench quick and check.
