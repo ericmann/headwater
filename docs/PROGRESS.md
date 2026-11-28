@@ -38,7 +38,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-05 hw-sim model written from the protocol
 - [x] P2-06 hw-sim workload generator and expected outcomes
 - [x] P2-07 hw-sim runner
-- [ ] P2-08 hw-sim invariants I1 to I7
+- [x] P2-08 hw-sim invariants I1 to I7
 - [ ] P2-09 hw-sim network faults
 - [ ] P2-10 hw-sim restart faults
 - [ ] P2-11 hw-sim command line, fixed seed list and simulation.md
@@ -225,3 +225,7 @@ workload.rs: StepKind (17, is_invalid), Step (concrete args), Directory (nodes, 
 ### P2-07 — 0ad577f
 
 runner.rs: Params::from_config, run(seed,&Params,&Config,applier,dir)->RunResult{seed,params,intents,batches,faults,violations}; Intent{step_no,kind,step,expect,submissions,refused_at_intake,not_submitted}; Violation{invariant,step_no,message}; FaultRecord (empty until P2-09). Valid steps via participant API (create_party, create_lanes, submit_command, authorize, revoke); SpentKey built with ChainSigner::authorize_at from the keystore seed; quantum day signed with world governance keys; each step under catch_unwind -> I8. Drain advances past submit.max_sequencing_ms with throwaway registrations. 5 tests pass (3.4 s). Lesson: `gen` is a reserved keyword in edition 2024, field named `generator`. P2-08 invariants: read RunResult.batches/intents and Model; faults hook into Runner::settle and World SimLink.
+
+### P2-08 — 35c0b08
+
+invariants.rs: NodeView, recompute_digest (canon + hw_crypto h, no hw_ledger), check_i1/i3/i5/i6/i6_with/i4/i7 as free functions, IndexBook for I2. Violation now {invariant, step, height, detail}; Runner stops at first violation (Fail::Violation vs Fail::Error->I8); sync Halted/Divergence -> I1. Per batch: I2, I5, I6 (entry and bit seeded from stream 1_000_003); per settle: I1, I3 on all nodes; after drain: I4 (replay via applier) and I7 (resubmitted_as chains from every node). RunResult gains genesis, config. 11 tests; 8 seeds x 250 steps fault-free hold I1-I7 with no model or ledger defect found (18 s). P2-09 faults: record FaultRecord{step_no,...} so I7 can excuse lost commands; faults on a node mean I1/I3 should only compare nodes at head (already done for I3).
