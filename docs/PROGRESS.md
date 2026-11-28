@@ -83,7 +83,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-18 Guide index, glossary completion and link checks
 - [x] P4-19 Guide coverage of protocol sections and vocabulary
 - [x] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
-- [ ] P4-21 scripts/fresh-clone.sh
+- [x] P4-21 scripts/fresh-clone.sh
 - [ ] P4-22 Phase 4 end: fresh clone and the CI dispatch
 
 ## Log
@@ -421,3 +421,8 @@ Interpretation: a backticked `hw ...` span counts every prefix path it resolves;
 
 Seven content checks added to guide.rs (27 tests pass), no page edits needed. Sizes compared with registry pk_len/sig_len, Falcon512 and a real seal; canon and key-chain examples reproduced via hw_types::canon::Writer, derive_lane_key and hw_ledger::build::commitment_at; rules 1-12 Test lines matched to fn names under hw-ledger/tests; code map rows checked for file and fn.
 Interpretation: diagram kinds checked per page. Codebase note: the no-unsafe constraint matches the word in string literals, so test helpers must not list it as a keyword. Full verify was green except that constraint; fixed and fmt/clippy/guide tests re-run (demo not re-run after the one-word edit).
+
+### P4-21 — 060a76b
+
+scripts/fresh-clone.sh and 6 tests in fresh_clone_script.rs (stub preflight in a throwaway git repo). Clone is --no-hardlinks --no-checkout then checkout of the exact HEAD (fetch by hash fallback); warns on a dirty tree; passes args; prints last preflight line; exit trap removes the dir; exits 1 if the clone has no scripts/preflight.sh. verify green incl. demo all.
+Interpretation: compose project naming is left to preflight/demo.sh (derived from checkout path).
