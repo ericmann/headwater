@@ -4,9 +4,13 @@
 //! page is checked the moment it lands. Each check is a function over text, run on the
 //! pages and on a fixture that must fail it.
 
+use clap::CommandFactory;
+use hw_cli::commands::Cli;
 use hw_cli::demo::registered;
 use hw_types::reject::Reject;
 use std::path::{Path, PathBuf};
+
+mod routes_reader;
 
 /// The seventeen files of SPEC 6.11's table.
 const PAGES: [&str; 17] = [
@@ -872,4 +876,236 @@ fn guide_index_links_to_every_page() {
         );
     }
     assert!(!index.to_lowercase().contains("blog"));
+}
+
+// ---- coverage of the protocol and of the code's vocabulary (SPEC 6.11, second and third) ----
+
+fn all_guide_text() -> String {
+    pages()
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The numbers of the numbered `## ` and `### ` headings of `docs/protocol.md`.
+fn protocol_numbers() -> Vec<String> {
+    read("docs/protocol.md")
+        .lines()
+        .filter_map(|l| l.strip_prefix("### ").or_else(|| l.strip_prefix("## ")))
+        .filter_map(|h| h.split_whitespace().next())
+        .map(|n| n.trim_end_matches('.').to_string())
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        .collect()
+}
+
+/// Every `PROTO §n` of a text: the number.
+fn proto_citations(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let needle = "PROTO §";
+    while let Some(at) = text[from..].find(needle) {
+        let start = from + at + needle.len();
+        let end = text[start..]
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .map_or(text.len(), |e| start + e);
+        let n = text[start..end].trim_end_matches('.');
+        if !n.is_empty() {
+            out.push(n.to_string());
+        }
+        from = start;
+    }
+    out
+}
+
+#[test]
+fn every_protocol_heading_is_cited() {
+    let numbers = protocol_numbers();
+    assert!(numbers.len() >= 20, "{numbers:?}");
+    let cited = proto_citations(&all_guide_text());
+    for n in &numbers {
+        assert!(cited.contains(n), "no guide page cites `PROTO §{n}`");
+    }
+    assert_eq!(
+        proto_citations("`PROTO §6.1`, PROTO §4. And PROTO §"),
+        ["6.1", "4"]
+    );
+}
+
+#[test]
+fn every_rejection_code_algorithm_and_tag_is_in_the_guide() {
+    let text = all_guide_text();
+    for r in Reject::ALL {
+        assert!(
+            text.contains(r.as_str()),
+            "{} is not in the guide",
+            r.as_str()
+        );
+    }
+    for a in hw_types::alg::AlgId::ALL {
+        assert!(
+            text.contains(a.name()),
+            "algorithm {} is not in the guide",
+            a.name()
+        );
+    }
+    for t in hw_types::tags::ALL {
+        assert!(text.contains(t), "tag {t} is not in the guide");
+    }
+}
+
+/// The rows of the `## Configuration` table of `11-running-and-operating.md`: key, default.
+fn config_rows(text: &str) -> Vec<(String, String)> {
+    let section = text
+        .split("\n## Configuration\n")
+        .nth(1)
+        .expect("a `## Configuration` section")
+        .split("\n## ")
+        .next()
+        .unwrap();
+    section
+        .lines()
+        .filter(|l| l.starts_with("| `"))
+        .map(|l| {
+            let cells: Vec<&str> = l.trim().trim_matches('|').split('|').collect();
+            (
+                cells[0].trim().trim_matches('`').to_string(),
+                cells[1].trim().trim_matches('`').to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn config_table_matches_config_keys_and_defaults() {
+    let rows = config_rows(&read("docs/guide/11-running-and-operating.md"));
+    let defaults = hw_types::config::Config::default();
+    let keys: Vec<String> = rows.iter().map(|(k, _)| k.clone()).collect();
+    let want: Vec<String> = hw_types::config::Config::KEYS
+        .iter()
+        .map(|k| k.to_string())
+        .collect();
+    assert_eq!(keys, want, "the table has exactly Config::KEYS, in order");
+    for (key, shown) in &rows {
+        assert_eq!(
+            Some(shown.clone()),
+            defaults.get(key),
+            "the default of {key} in the table"
+        );
+    }
+}
+
+/// Every backticked span of the prose of a text.
+fn code_spans(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (_, line) in prose_lines(text) {
+        for (i, part) in line.split('`').enumerate() {
+            if i % 2 == 1 {
+                out.push(part.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// A span that is exactly `METHOD /path`.
+fn route_span(span: &str) -> Option<String> {
+    let (m, path) = span.split_once(' ')?;
+    (METHODS.contains(&m) && path.starts_with('/') && !path.contains(' ')).then(|| span.to_string())
+}
+
+fn real_routes() -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for (_, file) in routes_reader::SERVICES {
+        out.extend(routes_reader::routes_of(&read(file)));
+    }
+    // The tap declares no routes: it forwards every path (`docs/api.md`).
+    out.insert("GET /{path}".to_string());
+    out.insert("POST /{path}".to_string());
+    out
+}
+
+#[test]
+fn routes_in_the_guide_match_the_routers() {
+    let real = real_routes();
+    assert!(real.len() >= 20);
+    let in_guide: std::collections::BTreeSet<String> = code_spans(&all_guide_text())
+        .iter()
+        .filter_map(|s| route_span(s))
+        .collect();
+    for r in &real {
+        assert!(in_guide.contains(r), "route {r} is not in the guide");
+    }
+    for g in &in_guide {
+        assert!(
+            real.contains(g),
+            "the guide names {g}, which is not a route"
+        );
+    }
+    assert_eq!(route_span("GET /v1/health"), Some("GET /v1/health".into()));
+    assert_eq!(route_span("GET the thing"), None);
+}
+
+/// Every subcommand path of the CLI, as space-joined words below `hw`, groups included.
+fn cli_paths() -> std::collections::BTreeSet<String> {
+    fn walk(cmd: &clap::Command, prefix: &str, out: &mut std::collections::BTreeSet<String>) {
+        for sub in cmd.get_subcommands() {
+            if sub.get_name() == "help" {
+                continue;
+            }
+            let path = format!("{prefix} {}", sub.get_name());
+            out.insert(path.clone());
+            walk(sub, &path, out);
+        }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    walk(&Cli::command(), "hw", &mut out);
+    out
+}
+
+/// The subcommand paths a span names (`hw party create --label x` names `hw party` and
+/// `hw party create`), or an error for a word that is not a subcommand of a command that
+/// has subcommands. Words after a leaf command are its arguments.
+fn span_paths(span: &str) -> Result<Vec<String>, String> {
+    let mut words = span.split_whitespace();
+    if words.next() != Some("hw") {
+        return Ok(Vec::new());
+    }
+    let mut cmd = Cli::command();
+    let mut path = "hw".to_string();
+    let mut out = Vec::new();
+    for w in words {
+        if w.starts_with('-') || w.starts_with('<') {
+            break;
+        }
+        let Some(sub) = cmd.get_subcommands().find(|c| c.get_name() == w).cloned() else {
+            if cmd.has_subcommands() {
+                return Err(format!("`{span}`: {w:?} is not a subcommand of `{path}`"));
+            }
+            break;
+        };
+        path = format!("{path} {w}");
+        out.push(path.clone());
+        cmd = sub;
+    }
+    Ok(out)
+}
+
+#[test]
+fn hw_subcommands_in_the_guide_match_the_cli() {
+    let real = cli_paths();
+    assert!(real.len() >= 20, "{real:?}");
+    let mut named = std::collections::BTreeSet::new();
+    for span in code_spans(&all_guide_text()) {
+        match span_paths(&span) {
+            Ok(paths) => named.extend(paths),
+            Err(e) => panic!("{e}"),
+        }
+    }
+    for p in &real {
+        assert!(named.contains(p), "`{p}` is not named in the guide");
+    }
+    assert!(span_paths("hw party create --label x").unwrap().len() == 2);
+    assert!(span_paths("hw party creat").is_err());
+    assert!(span_paths("hw-bench run").unwrap().is_empty());
 }

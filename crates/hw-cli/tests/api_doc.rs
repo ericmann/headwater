@@ -3,8 +3,11 @@
 //! `docs/api.md` against the routers: every route the three router files declare is a
 //! `### <METHOD> <path>` heading, and every heading is a route.
 
+use routes_reader::{SERVICES, routes_of};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+mod routes_reader;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -15,38 +18,6 @@ fn root() -> PathBuf {
 
 fn read(rel: &str) -> String {
     std::fs::read_to_string(root().join(rel)).unwrap()
-}
-
-/// The sections of the document and the routers they describe.
-const SERVICES: [(&str, &str); 3] = [
-    ("Sequencer", "crates/hw-sequencer/src/http.rs"),
-    ("Participant", "crates/hw-participant/src/api.rs"),
-    ("Adversary control API", "crates/hw-adversary/src/api.rs"),
-];
-
-const METHODS: [&str; 5] = ["get", "post", "put", "delete", "patch"];
-
-/// `METHOD path` for every `.route("<path>", <methods>)` of a router source.
-fn routes_of(source: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let mut rest = source;
-    while let Some(at) = rest.find(".route(\"") {
-        rest = &rest[at + ".route(\"".len()..];
-        let Some(end) = rest.find('"') else { break };
-        let path = rest[..end].to_string();
-        // The method handlers are up to the closing parenthesis of the `.route(` call, which
-        // is on the same line in these routers.
-        let line = rest[end..].lines().next().unwrap_or("");
-        let mut found = false;
-        for m in METHODS {
-            if line.contains(&format!("{m}(")) {
-                out.insert(format!("{} {path}", m.to_uppercase()));
-                found = true;
-            }
-        }
-        assert!(found, "no method found for {path}: {line}");
-    }
-    out
 }
 
 /// The `### ` headings of one `## ` section of the document, as `METHOD path`.
