@@ -139,6 +139,6 @@ fn a_panicking_step_is_an_i8_violation() {
         .iter()
         .find(|v| v.invariant == "I8")
         .expect("an I8 violation");
-    assert!(v.message.contains("panicked"), "{v:?}");
-    assert!(v.step_no.is_some() || v.message.contains("drain"), "{v:?}");
+    assert!(v.detail.contains("panicked"), "{v:?}");
+    assert!(v.step.is_some() || v.detail.contains("drain"), "{v:?}");
 }

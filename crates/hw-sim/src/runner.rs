@@ -3,6 +3,9 @@
 //! Executes a generated workload against the world, step by step, and records what
 //! happened. The runner reads no clock and no randomness outside `SimRng`.
 
+use crate::invariants::{
+    IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6, check_i7,
+};
 use crate::model::{LaneKind, Model};
 use crate::oracle::{Expect, expect};
 use crate::rng::SimRng;
@@ -16,11 +19,12 @@ use hw_ledger::build::{
     ChainSigner, approve_quantum_day, commitment_at, new_quantum_day, new_submission,
 };
 use hw_ledger::hashes::domain_id;
-use hw_participant::{LaneKind as PartyLaneKind, LaneRequest, SubmitError};
+use hw_participant::{LaneKind as PartyLaneKind, LaneRequest, NodeError, SubmitError};
 use hw_types::alg::AlgId;
 use hw_types::batch::Batch;
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
+use hw_types::genesis::Genesis;
 use hw_types::ids::{ContractId, DelegationId, PartyId, SubmissionId};
 use hw_types::records::{Command, Envelope};
 use hw_types::reject::Outcome;
@@ -35,6 +39,7 @@ const MICROS_PER_MS: u64 = 1_000;
 const WORKLOAD_STREAM: u64 = 1_000_000;
 const TIMING_STREAM: u64 = 1_000_001;
 const SIGNING_STREAM: u64 = 1_000_002;
+const INVARIANT_STREAM: u64 = 1_000_003;
 /// A step that finds no lane is tried again after this many ticks at most.
 const MAX_RETRY_ATTEMPTS: u32 = 4;
 /// Extra drain rounds beyond what `submit.max_sequencing_ms` needs.
@@ -87,8 +92,9 @@ pub struct FaultRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
     pub invariant: String,
-    pub step_no: Option<u64>,
-    pub message: String,
+    pub step: Option<u64>,
+    pub height: Option<u64>,
+    pub detail: String,
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +105,33 @@ pub struct RunResult {
     pub batches: Vec<Batch>,
     pub faults: Vec<FaultRecord>,
     pub violations: Vec<Violation>,
+    /// What the run was built from, for replaying its log.
+    pub genesis: Option<Genesis>,
+    pub config: Config,
+}
+
+/// What stops a step: a broken invariant, or an error that is an I8 violation.
+enum Fail {
+    Violation(Violation),
+    Error(String),
+}
+
+impl From<String> for Fail {
+    fn from(e: String) -> Self {
+        Fail::Error(e)
+    }
+}
+
+fn sync_fail(e: NodeError) -> Fail {
+    match e {
+        NodeError::Divergence(_) | NodeError::Halted(_) => Fail::Violation(Violation {
+            invariant: "I1".into(),
+            step: None,
+            height: None,
+            detail: format!("a participant halted: {e}"),
+        }),
+        other => Fail::Error(other.to_string()),
+    }
 }
 
 enum Failure {
@@ -131,6 +164,10 @@ struct Runner {
     work: SimRng,
     timing: SimRng,
     signing: SimRng,
+    checks: SimRng,
+    book: IndexBook,
+    current_step: Option<u64>,
+    applier: Arc<dyn Applier>,
     observed: u64,
     intents: Vec<Intent>,
     retries: Vec<Retry>,
@@ -165,14 +202,17 @@ pub fn run(
         batches: Vec::new(),
         faults: Vec::new(),
         violations: Vec::new(),
+        genesis: None,
+        config: config.clone(),
     };
-    let world = match World::new(seed, config.clone(), params.parties, applier, dir) {
+    let world = match World::new(seed, config.clone(), params.parties, applier.clone(), dir) {
         Ok(w) => w,
         Err(e) => {
             result.violations.push(Violation {
                 invariant: "setup".into(),
-                step_no: None,
-                message: e,
+                step: None,
+                height: None,
+                detail: e,
             });
             return result;
         }
@@ -187,6 +227,10 @@ pub fn run(
         work,
         timing: SimRng::new(seed, TIMING_STREAM),
         signing: SimRng::new(seed, SIGNING_STREAM),
+        checks: SimRng::new(seed, INVARIANT_STREAM),
+        book: IndexBook::new(),
+        current_step: None,
+        applier,
         observed: 0,
         intents: Vec::new(),
         retries: Vec::new(),
@@ -198,7 +242,12 @@ pub fn run(
     };
     runner.dir.set_now(runner.world.node(0).now_micros());
     runner.execute_all(params.steps);
+    result.genesis = Some(runner.world.genesis().clone());
+    result.config = runner.config.clone();
     result.batches = runner.world.batches();
+    if runner.violations.is_empty() {
+        runner.final_checks(&result.batches);
+    }
     result.intents = runner.intents;
     result.faults = runner.faults;
     result.violations = runner.violations;
@@ -225,25 +274,33 @@ impl Runner {
             };
             self.intents.push(intent);
             let index = self.intents.len() - 1;
+            self.current_step = Some(step_no);
             let outcome = catch_unwind(AssertUnwindSafe(|| {
                 self.carry_out(index, &step)?;
                 self.settle()
             }));
             match outcome {
                 Ok(Ok(())) => {}
-                Ok(Err(message)) => {
+                Ok(Err(Fail::Violation(mut v))) => {
+                    v.step = Some(step_no);
+                    self.violations.push(v);
+                    return;
+                }
+                Ok(Err(Fail::Error(message))) => {
                     self.violations.push(Violation {
                         invariant: "I8".into(),
-                        step_no: Some(step_no),
-                        message: format!("step {step_no} ({:?}) failed: {message}", step.kind()),
+                        step: Some(step_no),
+                        height: None,
+                        detail: format!("step {step_no} ({:?}) failed: {message}", step.kind()),
                     });
                     return;
                 }
                 Err(payload) => {
                     self.violations.push(Violation {
                         invariant: "I8".into(),
-                        step_no: Some(step_no),
-                        message: format!(
+                        step: Some(step_no),
+                        height: None,
+                        detail: format!(
                             "step {step_no} ({:?}) panicked: {}",
                             step.kind(),
                             panic_message(payload.as_ref())
@@ -253,24 +310,28 @@ impl Runner {
                 }
             }
         }
+        self.current_step = None;
         let drained = catch_unwind(AssertUnwindSafe(|| self.drain()));
         match drained {
             Ok(Ok(())) => {}
-            Ok(Err(message)) => self.violations.push(Violation {
+            Ok(Err(Fail::Violation(v))) => self.violations.push(v),
+            Ok(Err(Fail::Error(message))) => self.violations.push(Violation {
                 invariant: "I8".into(),
-                step_no: None,
-                message: format!("the drain failed: {message}"),
+                step: None,
+                height: None,
+                detail: format!("the drain failed: {message}"),
             }),
             Err(payload) => self.violations.push(Violation {
                 invariant: "I8".into(),
-                step_no: None,
-                message: format!("the drain panicked: {}", panic_message(payload.as_ref())),
+                step: None,
+                height: None,
+                detail: format!("the drain panicked: {}", panic_message(payload.as_ref())),
             }),
         }
     }
 
     /// Carry out one step, queueing a retry when no lane is available.
-    fn carry_out(&mut self, index: usize, step: &Step) -> Result<(), String> {
+    fn carry_out(&mut self, index: usize, step: &Step) -> Result<(), Fail> {
         match self.execute(step) {
             Ok(ids) => self.intents[index].submissions.extend(ids),
             Err(Failure::Busy) => self.retries.push(Retry {
@@ -285,7 +346,7 @@ impl Runner {
                 .world
                 .sequencer()
                 .lock()
-                .map_err(|_| "sequencer lock poisoned".to_string())?
+                .map_err(|_| Fail::Error("sequencer lock poisoned".to_string()))?
                 .submit_bytes(bytes, false)
                 .is_err();
             self.intents[index].refused_at_intake = Some(refused);
@@ -602,25 +663,32 @@ impl Runner {
 
     /// Let a seeded amount of time pass, order what is queued, let every participant
     /// catch up, and feed the new entries to the model.
-    fn settle(&mut self) -> Result<(), String> {
+    fn settle(&mut self) -> Result<(), Fail> {
         let ms = self
             .timing
             .below(self.config.batch.interval_ms.saturating_add(1));
         self.world.advance_ms(ms);
         self.world.tick()?;
-        self.world.sync_all().map_err(|e| e.to_string())?;
+        self.world.sync_all().map_err(sync_fail)?;
         self.dir.set_now(self.world.node(0).now_micros());
         self.observe_new_batches()?;
         self.pump_retries();
         Ok(())
     }
 
-    fn observe_new_batches(&mut self) -> Result<(), String> {
+    fn violation_at(&self, mut v: Violation) -> Fail {
+        v.step = self.current_step;
+        Fail::Violation(v)
+    }
+
+    /// Feed every new batch to the model, then check I2, I5 and I6 per batch and I1 and I3
+    /// on the participants once they have caught up.
+    fn observe_new_batches(&mut self) -> Result<(), Fail> {
         let fresh: Vec<Batch> = self
             .world
             .sequencer()
             .lock()
-            .map_err(|_| "sequencer lock poisoned".to_string())?
+            .map_err(|_| Fail::Error("sequencer lock poisoned".to_string()))?
             .batches_from(self.observed + 1);
         for batch in fresh {
             for entry in &batch.entries {
@@ -631,8 +699,88 @@ impl Runner {
                     .observe(entry.record_time, &entry.envelope, outcome);
             }
             self.observed = batch.header.height;
+            let height = batch.header.height;
+            if let Some(v) = self.book.check(&self.model, height, &batch.entries) {
+                return Err(self.violation_at(v));
+            }
+            if let Some(v) = check_i5(&self.model, height, &batch.entries) {
+                return Err(self.violation_at(v));
+            }
+            if !batch.entries.is_empty() {
+                let index = self.checks.below(batch.entries.len() as u64) as u32;
+                let flip = self.checks.next_u64();
+                let pk = self.world.genesis().ordering_pk.clone();
+                if let Some(v) = check_i6(&batch, index, flip, &pk) {
+                    return Err(self.violation_at(v));
+                }
+            }
+        }
+        self.check_nodes()
+    }
+
+    /// I1 and I3 over every participant that has replayed the whole log.
+    fn check_nodes(&mut self) -> Result<(), Fail> {
+        let batches = self.world.batches();
+        let headers: Vec<[u8; 32]> = batches.iter().map(|b| b.header.state_digest).collect();
+        let head = batches.len() as u64;
+        let mut views = Vec::new();
+        for i in 0..self.world.parties() {
+            let node = self.world.node(i);
+            let (height, digest) = node.health();
+            views.push(NodeView {
+                index: i,
+                height,
+                digest,
+                halted: false,
+                contracts: node.state().contracts.values().cloned().collect(),
+            });
+        }
+        if let Some(v) = check_i1(&headers, &views) {
+            return Err(self.violation_at(v));
+        }
+        for view in views.iter().filter(|v| v.height == head) {
+            if let Some(v) = check_i3(&self.model, view) {
+                return Err(self.violation_at(v));
+            }
         }
         Ok(())
+    }
+
+    /// I4 and I7, after the drain.
+    fn final_checks(&mut self, batches: &[Batch]) {
+        let genesis = self.world.genesis().clone();
+        if let Some(v) = check_i4(&genesis, &self.config, &*self.applier, batches) {
+            self.violations.push(v);
+            return;
+        }
+        let entries: Vec<_> = batches.iter().flat_map(|b| b.entries.clone()).collect();
+        let mut resubmitted = std::collections::BTreeMap::new();
+        let ids: Vec<SubmissionId> = self
+            .intents
+            .iter()
+            .flat_map(|i| i.submissions.iter().copied())
+            .collect();
+        for node in 0..self.world.parties() {
+            for id in &ids {
+                if let Some(next) = self.world.node(node).resubmitted_as(id) {
+                    resubmitted.insert(*id, next);
+                }
+            }
+            // Follow chains of resubmissions.
+            let mut frontier: Vec<SubmissionId> = resubmitted.values().copied().collect();
+            while let Some(id) = frontier.pop() {
+                if resubmitted.contains_key(&id) {
+                    continue;
+                }
+                if let Some(next) = self.world.node(node).resubmitted_as(&id) {
+                    resubmitted.insert(id, next);
+                    frontier.push(next);
+                }
+            }
+        }
+        if let Some(v) = check_i7(&self.intents, &entries, &self.faults, &resubmitted) {
+            self.violations.push(v);
+        }
     }
 
     /// Steps that found no lane are tried again, up to a bound.
@@ -680,7 +828,7 @@ impl Runner {
     /// Move time past `submit.max_sequencing_ms` and sequence a throwaway registration per
     /// round, so record time moves and every in-flight submission is either sequenced or
     /// seen to be stale, until nothing is pending or a bound is reached.
-    fn drain(&mut self) -> Result<(), String> {
+    fn drain(&mut self) -> Result<(), Fail> {
         let interval = self.config.batch.interval_ms.max(1);
         let window = self.config.submit.max_sequencing_ms;
         self.world.advance_ms(window.saturating_add(interval));
@@ -691,10 +839,10 @@ impl Runner {
             self.world
                 .node(0)
                 .create_party(&label)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| Fail::Error(e.to_string()))?;
             self.world.advance_ms(interval);
             self.world.tick()?;
-            self.world.sync_all().map_err(|e| e.to_string())?;
+            self.world.sync_all().map_err(sync_fail)?;
             self.dir.set_now(self.world.node(0).now_micros());
             self.observe_new_batches()?;
             self.pump_retries();
