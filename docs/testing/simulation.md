@@ -126,12 +126,36 @@ These are not fixed in this flight and the simulation works around them.
 - A participant that restarts forgets its in-flight commands, its resubmission map and which
   lanes were pinned.
 
+## Tuned values
+
+`sim.fault_rate_ppm` stays at 20000 and `sim.soak_seeds` is 10 (SPEC 5 says 200). Every fault
+kind fires in every seed at 5000, 20000 and 80000 ppm; 20000 meets the rule and is kept. A
+seed of 2000 steps costs about two CPU-minutes, almost all of it ML-DSA-65 signing and
+verification, so a soak of 10 seeds takes about 7.5 minutes on 8 cores, still above the two
+minutes SPEC asks for (the rule's floor of 10 binds). Both tables are in
+`docs/tuning/simulation.md`. `hw-sim soak` prints, before its last line, in how many seeds each
+kind fired and how many commands a fault was recorded against, recovered or lost.
+
 ## Defects found
 
-None so far in `hw-ledger`, `hw-sequencer` or `hw-participant` by the runs of P2-07 to P2-10:
-the invariants held on the fixed seed list and on throwaway sweeps of 130 seeds (network faults) and
-72 seeds (all six faults) at a 10 percent rate, once the oracle and the workload were corrected. Corrections made
-along the way were to the simulation, not to the system under test (the drain ordering, the
-taints and the I7 relaxations above). The restart defect found while building the restart
-fault (a participant that came back with an empty lane book) was fixed in P2-03 with
-`crates/hw-participant/tests/restart.rs`.
+Defects in `hw-participant`, found by the simulation or by building it, each fixed with a
+regression test:
+
+- A participant that restarted came back with an empty lane book and could not sign (found
+  while building the restart fault, fixed in P2-03): `crates/hw-participant/tests/restart.rs`,
+  `restart_supersedes_every_open_chain_lane` and its siblings.
+- A participant that restarted with a `batches.log` that did not yet hold a lane's delegation
+  never adopted the lane once the delegation was sequenced, and could not sign for the party
+  again (found by a soak at a 20 percent fault rate, fixed in P2-14):
+  `crates/hw-participant/tests/restart.rs`,
+  `a_lane_accepted_after_the_restart_replay_is_adopted_at_the_next_sync`.
+
+None in `hw-ledger` or `hw-sequencer`: the invariants held on the fixed seed list, on throwaway
+sweeps of 130 seeds (network faults) and 72 seeds (all six faults) at a 10 percent rate, on 160
+seeds at 20 percent for 120 steps, and on the 32-seed tuning soak at each of the three rates.
+
+Corrections to the simulation itself (not defects of the system under test): the drain had to
+order what was queued before moving time past `submit.max_sequencing_ms`; the workload stops
+naming what a dropped, held or re-signed command touches; the deadline guard of the workload is
+three batch intervals (a command is sequenced up to one interval after it was issued); I7 does
+not demand an exact code for a step a fault was recorded against.

@@ -13,6 +13,12 @@ Breaking: no
 - Structured and normalised transcripts: each scenario writes `<id>.json` and `<id>.norm.txt` beside its text, with typed measured values; the normalised in-process and compose transcripts are compared with golden files under `docs/transcripts/`, written only by `scripts/bless-transcripts.sh`.
 - Assertion ids and negative controls: every `Expect:` line of `docs/scenarios.md` (44) has an id `S<n>-E<k>` and a test that alters one value behind a `Tamper` environment and checks that exactly that assertion fails.
 - Mutation pass: `scripts/mutants.sh` (cargo-mutants 27.1.0) and `docs/testing/mutants.md`; the survivors of the restricted pass are killed by new tests or classified, and `mutants.sh --check` runs under `preflight.sh --full`.
+- Simulation: the new crate `hw-sim` (a seeded workload of seventeen step kinds, an oracle and a model written from PROTO, six injected faults, invariants I1 to I8, `hw-sim run` and `hw-sim soak`) with a fixed seed list under `cargo test` and sabotage tests that must catch three deliberately broken ledgers; `docs/testing/simulation.md`. The `Applier` hook lets `hw-sim` install a sabotaged ledger on the sequencer and the participants; nothing else may name it.
+- `scripts/soak.sh`, a `soak` step in `preflight.sh`, and `docs/tuning/simulation.md`: the fault rate stays at 20000 ppm and the default soak is 10 seeds.
+- Participant restart recovery: a restarted participant rebuilds its lane book from its keystore and replayed log (open `Static` lanes stay usable, open `Chain` lanes are superseded by the holder rule), and adopts lanes whose delegation was sequenced after its replay point.
+- `scripts/smoke.sh` and `scripts/recovery.sh`, and their `smoke` and `recovery` steps in `preflight.sh`: the compose stack is brought up and an `Iou` issued and transferred with three equal state digests; participant b and then the sequencer are restarted in the middle of a workload and nothing is lost or doubled.
+- New `hw` subcommands `contracts`, `batches` and `submission`, and `--no-wait` on `hw iou issue`, `transfer` and `redeem`.
+- Five new configuration keys: `sim.steps`, `sim.parties`, `sim.fault_rate_ppm`, `sim.soak_seeds` and `bench.floor_ratio_ppm`.
 
 ## [0.1.0]
 
