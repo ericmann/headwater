@@ -67,17 +67,17 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-02 scripts/check-docs.sh
 - [x] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [x] P4-04 Guide page: identity and lanes {stream: guide-protocol}
-- [ ] P4-05 Guide page: submissions {stream: guide-protocol}
+- [~] P4-05 Guide page: submissions {stream: guide-protocol}
 - [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
-- [~] P4-09 Guide page: adversary {stream: guide-system}
+- [x] P4-09 Guide page: adversary {stream: guide-system}
 - [ ] P4-10 Guide page: running and operating {stream: guide-system}
 - [ ] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
 - [x] P4-14 Guide page: limitations {stream: guide-context}
-- [ ] P4-15 Guide page: white paper map {stream: guide-context}
+- [~] P4-15 Guide page: white paper map {stream: guide-context}
 - [ ] P4-16 Guide page: prior art {stream: guide-context}
 - [ ] P4-17 Guide page: design rationale {stream: guide-context}
 - [ ] P4-18 Guide index, glossary completion and link checks
@@ -358,3 +358,8 @@ docs/guide/10-limitations.md written, 8 ranked items plus 5 non-goals, each with
 
 docs/guide/04-identity-and-lanes.md: registration, delegation fields, Chain/Static, window/scope, lane state with stateDiagram-v2, revocation/supersession, 3 flows (party-registration, chain-delegation, revocation-supersession), rule tables naming rule_4_1/4_2/4_3 tests from source. guide.rs 10 pass, check-docs 4 blocks ok, verify green.
 Interpretation: PROTO 4.2 gives no code for shape failures; the page states the code's E_MALFORMED (window order, max_uses, disallowed lane algorithm). Config key for static algorithm deliberately not named (avoids unlisted-key check).
+
+### P4-09 — 11d2cb0
+
+docs/guide/09-adversary.md written: model, escrow, S11 attack table with assertion ids S11-E1..E6, sealed submissions on/off, S12 gap stated plainly, why not closed and what would. Flows adversary-attacks, ordering-race-forgery-first, ordering-race-honest-first. verify green; check-docs.sh ok (3 blocks).
+Manual check: none; covered by ./scripts/preflight.sh
