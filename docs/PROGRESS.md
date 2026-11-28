@@ -73,7 +73,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [x] P4-09 Guide page: adversary {stream: guide-system}
 - [x] P4-10 Guide page: running and operating {stream: guide-system}
-- [~] P4-11 Guide page: code map {stream: guide-system}
+- [x] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
 - [x] P4-14 Guide page: limitations {stream: guide-context}
@@ -382,3 +382,8 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P4-16 — 9227f64
 
 docs/guide/15-prior-art.md written: 6-row table plus combination paragraph; verify green. Only the detection-triggered algorithm switch row lacks a certain citation and says "citation needed (owner)"; the other five use the citations the task gave verbatim.
+
+### P4-11 — 80ef1f4
+
+docs/guide/12-code-map.md written: ten-crate table, dependency flowchart from Cargo.toml, PROTO section to file/function table (rows for 1..13 incl. 4.1-4.5, 6.1-6.3; every fn checked to exist; section 13 names readme.rs test). verify green; check-docs ok.
+Manual check: none; covered by ./scripts/preflight.sh
