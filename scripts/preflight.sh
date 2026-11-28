@@ -52,8 +52,9 @@ if [ "$quick" -eq 1 ]; then
 fi
 
 # The step table: name | command | flags. Flags: `late` (skipped by --quick),
-# `docker` (skipped by --no-docker), `bench` (runs only with --bench), `full` (runs
-# only with --full). Add a row here
+# `docker` (skipped by --no-docker), `bench` (runs only with --bench), `tour` (skipped
+# when --scenarios leaves out a scenario of the tour), `full` (runs only with --full).
+# Add a row here
 # when a new check joins.
 steps=(
   "typecheck|cargo check --workspace --all-targets --locked|"
@@ -69,8 +70,12 @@ steps=(
   "soak|./scripts/soak.sh|late"
   "bench|./scripts/bench.sh --quick|late docker bench"
   "bench-check|cargo run --locked -q -p hw-bench --bin hw-bench -- check --results out/bench/quick/results.json --thresholds docs/bench/thresholds.toml|late docker bench"
+  "tour|cargo run --locked -q -p hw-cli --bin hw -- tour build --storyboard docs/video/storyboard.toml --transcripts out/transcripts --bench out/bench/quick/results.json --claims docs/CLAIMS.md -o out/tour/tour.json|late docker bench tour"
   "mutants|./scripts/mutants.sh --check|late full"
 )
+
+# The scenarios the tour's storyboard shows; the tour step needs all of their transcripts.
+tour_scenarios="S1 S2 S5 S6 S8 S10 S11 S12"
 
 logdir="out/preflight"
 mkdir -p "$logdir"
@@ -93,6 +98,23 @@ for row in "${steps[@]}"; do
   fi
   if [ -z "$reason" ]; then
     case " $flags " in *" full "*) [ "$full" -eq 0 ] && reason="no --full" ;; esac
+  fi
+  if [ -z "$reason" ]; then
+    case " $flags " in
+      *" tour "*)
+        if [ "$scenarios" != "all" ]; then
+          for id in $tour_scenarios; do
+            case " $scenarios " in
+              *" $id "*) ;;
+              *)
+                reason="--scenarios lacks $id"
+                break
+                ;;
+            esac
+          done
+        fi
+        ;;
+    esac
   fi
   if [ -z "$reason" ] && [ -n "$failed" ]; then
     reason="after failure"

@@ -59,14 +59,25 @@ fn checkout() -> Checkout {
     let bin = tempfile::tempdir().unwrap();
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-cargo.sh"),
-        bin.path().join("cargo"),
+        bin.path().join("cargo-base"),
     )
     .unwrap();
     std::fs::set_permissions(
-        bin.path().join("cargo"),
+        bin.path().join("cargo-base"),
         std::fs::Permissions::from_mode(0o755),
     )
     .unwrap();
+    // `cargo`: `tour build` fails when FAKE_TOUR_FAIL is 1; everything else is the fixture.
+    executable(
+        &bin.path().join("cargo"),
+        "#!/usr/bin/env bash\n\
+         if [ \"${FAKE_TOUR_FAIL:-}\" = 1 ] && [[ \" $* \" == *\" tour build \"* ]]; then\n\
+           echo \"cargo $*\" >> \"$FAKE_STEP_LOG\"\n\
+           echo \"fake hw: tour build failed\" >&2\n\
+           exit 1\n\
+         fi\n\
+         exec \"$(dirname \"$0\")/cargo-base\" \"$@\"\n",
+    );
     let log = root.join("steps.log");
     Checkout { dir, bin, log }
 }
@@ -106,9 +117,9 @@ fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).to_string()
 }
 
-/// The summary lines: `preflight: <step> <verdict...>` for the fourteen steps.
+/// The summary lines: `preflight: <step> <verdict...>` for the fifteen steps.
 fn summary(out: &str) -> Vec<String> {
-    const NAMES: [&str; 14] = [
+    const NAMES: [&str; 15] = [
         "typecheck",
         "fmt",
         "clippy",
@@ -122,6 +133,7 @@ fn summary(out: &str) -> Vec<String> {
         "soak",
         "bench",
         "bench-check",
+        "tour",
         "mutants",
     ];
     NAMES
@@ -372,7 +384,7 @@ fn prints_one_line_per_step_with_a_duration() {
     let o = c.run(&["--bench", "--full"], &[]);
     let out = stdout(&o);
     let s = summary(&out);
-    assert_eq!(s.len(), 14);
+    assert_eq!(s.len(), 15);
     for line in &s {
         let last = line.split_whitespace().last().unwrap();
         assert!(
@@ -417,14 +429,14 @@ fn mutants_step_runs_only_under_full() {
     let o = c.run(&[], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[13].ends_with("SKIPPED (no --full)"), "{}", s[13]);
+    assert!(s[14].ends_with("SKIPPED (no --full)"), "{}", s[14]);
     assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
 
     let c = checkout();
     let o = c.run(&["--full"], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[13].contains(" PASS "), "{}", s[13]);
+    assert!(s[14].contains(" PASS "), "{}", s[14]);
     assert!(
         c.calls().iter().any(|l| l == "mutants --check"),
         "{:?}",
@@ -444,7 +456,7 @@ fn mutants_step_is_skipped_under_quick_even_with_full() {
     let o = c.run(&["--quick", "--full"], &[]);
     assert!(o.status.success(), "{}", stdout(&o));
     let s = summary(&stdout(&o));
-    assert!(s[13].ends_with("SKIPPED (--quick)"), "{}", s[13]);
+    assert!(s[14].ends_with("SKIPPED (--quick)"), "{}", s[14]);
     assert!(!c.calls().iter().any(|l| l.starts_with("mutants")));
 }
 
@@ -498,4 +510,67 @@ fn bench_check_follows_bench_and_shares_its_skips() {
     let o = c.run(&["--bench"], &[("FAKE_FAIL", "bench")]);
     assert_eq!(stdout(&o).lines().last(), Some("preflight: FAIL bench"));
     assert!(summary(&stdout(&o))[12].ends_with("SKIPPED (after failure)"));
+}
+
+#[test]
+fn tour_step_follows_bench_check() {
+    let c = checkout();
+    let o = c.run(&["--bench"], &[]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let s = summary(&stdout(&o));
+    assert!(s[12].contains(" PASS "), "{}", s[12]);
+    assert!(s[13].contains(" PASS "), "{}", s[13]);
+    assert!(s[13].starts_with("preflight: tour "));
+    let calls = c.calls();
+    let at = |needle: &str| calls.iter().position(|l| l.contains(needle)).unwrap();
+    assert!(
+        at("hw-bench -- check") < at("hw-cli --bin hw -- tour build"),
+        "{calls:?}"
+    );
+    let tour = calls.iter().find(|l| l.contains("tour build")).unwrap();
+    // It builds from the transcripts and the quick results this run produced.
+    assert_eq!(
+        tour,
+        "cargo run --locked -q -p hw-cli --bin hw -- tour build --storyboard docs/video/storyboard.toml --transcripts out/transcripts --bench out/bench/quick/results.json --claims docs/CLAIMS.md -o out/tour/tour.json"
+    );
+    // A failing tour build fails the run and names the step; mutants is skipped after it.
+    let c = checkout();
+    let o = c.run(&["--bench", "--full"], &[("FAKE_TOUR_FAIL", "1")]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    assert_eq!(stdout(&o).lines().last(), Some("preflight: FAIL tour"));
+    assert!(summary(&stdout(&o))[14].ends_with("SKIPPED (after failure)"));
+}
+
+#[test]
+fn tour_step_is_skipped_with_a_reason_without_bench() {
+    for (args, reason) in [
+        (vec![], "SKIPPED (no --bench)"),
+        (vec!["--bench", "--quick"], "SKIPPED (--quick)"),
+        (vec!["--bench", "--no-docker"], "SKIPPED (--no-docker)"),
+        (
+            vec!["--bench", "--scenarios", "S1 S2 S5 S6 S8 S10 S11"],
+            "SKIPPED (--scenarios lacks S12)",
+        ),
+        (
+            vec!["--bench", "--scenarios", "S1"],
+            "SKIPPED (--scenarios lacks S2)",
+        ),
+    ] {
+        let c = checkout();
+        let o = c.run(&args, &[]);
+        let s = summary(&stdout(&o));
+        assert!(s[13].ends_with(reason), "{args:?}: {}", s[13]);
+        assert!(
+            !c.calls().iter().any(|l| l.contains("tour build")),
+            "{args:?}"
+        );
+    }
+    // Naming every tour scenario, in any order and with others, keeps the step.
+    let c = checkout();
+    let o = c.run(
+        &["--bench", "--scenarios", "S12 S11 S10 S8 S6 S5 S2 S1 S3"],
+        &[],
+    );
+    let s = summary(&stdout(&o));
+    assert!(s[13].contains(" PASS "), "{}", s[13]);
 }
