@@ -64,7 +64,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-13 scripts/tour.sh and the tour step of preflight
 - [x] P3-14 Phase 3 end: preflight green, push
 - [x] P4-01 Guide skeleton: actors, glossary and the test file
-- [ ] P4-02 scripts/check-docs.sh
+- [x] P4-02 scripts/check-docs.sh
 - [ ] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [ ] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [ ] P4-05 Guide page: submissions {stream: guide-protocol}
@@ -329,3 +329,7 @@ Phase 3 end. kukulu_verify (no files) green. ./scripts/preflight.sh --bench ende
 ### P4-01 — b761f23
 
 docs/guide/02-actors.md (actors, 8-row holds/signs/sees/trusted table, 7-row trust table naming scenarios, one flowchart, '## Names used in diagrams' with the 13 names), docs/guide/glossary.md (66 terms), crates/hw-cli/tests/guide.rs (10 tests; each check is a text function also run on a failing fixture). Alias-form lifelines are checked by alias; message ends must be declared ids. verify green.
+
+### P4-02 — b31c891
+
+scripts/check-docs.sh [--runner container|npx] [files]: extracts each mermaid block, renders with mermaid-cli 11.4.2 via ghcr.io/mermaid-js/mermaid-cli/mermaid-cli@sha256:99c983b3ab4e14033f2880bc1b9de17e5090b4515dabd63fe9cf8c0ae6130956 (fallback npx at the same version, says which path ran), names file + block number of each failure, fails on no block. preflight: step `docs` after vectors (late; --no-docker uses --runner npx). check_docs_script.rs 6 tests, preflight_script.rs +2 (existing indexes moved to 16 steps). Real run: passes on docs/guide/02-actors.md (1 block); fails (exit 1, 'scratch.md block 1 does not render', block 2 ok) on a scratch file with a broken sequence diagram; fails on a file with no block. The npx path was not run for real (it downloads a browser); only its command line is tested with a fake npx. verify green.
