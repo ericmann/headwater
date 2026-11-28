@@ -54,7 +54,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-03 hw-bench check and thresholds.toml
 - [x] P3-04 Tuning: state digest cost
 - [x] P3-05 Evidence slots
-- [ ] P3-06 scripts/evidence.sh
+- [x] P3-06 scripts/evidence.sh
 - [ ] P3-07 Evidence run: baselines from three full benchmark runs
 - [ ] P3-08 Tuning: benchmark floor ratio
 - [ ] P3-09 docs/api.md and the route test
@@ -289,3 +289,7 @@ Measurement: hw-bench digest-sweep (release): state_digest median before -> afte
 ### P3-05 — dfddc40
 
 hw-cli demo/blocks.rs: block_lines(json, assertion), block_range, assertion_held. hw-bench slots.rs (20 slots in SPEC order: machine, m1..m9, s5, s6, s7, s8-sequence, s8-digests, s8-authorization, s10-before, s10-after, s11, s12; Source::{Machine, Measurement{select prefix/suffix, arithmetic}, Transcript}; unit_of) and evidence.rs (build -> Evidence{machine, slots}; render_markdown from the two JSON values; write machine.json, slots.json, EVIDENCE.md); `hw-bench evidence --transcripts --median --commit --uname --docker-version -o` exits non-zero naming every empty/failed slot and writes nothing. 8 new tests; in-process full scenario run ~17 s inside slots.rs (shared via OnceLock). kukulu_verify green incl. demo.sh all, bench quick and check.
+
+### P3-06 — 078be58
+
+scripts/evidence.sh [--runs n] [--write-baselines]: empties out/evidence; demo.sh all (stop on failure); copies non-.norm transcripts; bench.sh (full) n times (default 3) copying results.json to out/evidence/bench/run-<i>.json; hw-bench median -> bench/median.json; hw-bench report --median --runs -> docs/bench/RESULTS.md; hw-bench evidence (commit from HW_GIT_COMMIT or short hash, uname -srm, docker server version) -> machine.json/slots.json/EVIDENCE.md; with --write-baselines also hw-bench thresholds --median --out docs/bench/thresholds.toml (never touched otherwise). Invalid --runs / unknown flag exit 2. 7 tests with stub demo.sh/bench.sh, fake cargo (fixtures/fake-cargo.sh now plays hw-bench) and fake docker. kukulu_verify green incl. demo.sh all. P3-07 runs it (about 40 minutes: 3 full benches at ~11-12 min plus demo and build).
