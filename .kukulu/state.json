@@ -58,6 +58,10 @@
     "guide-protocol": {
       "branch": "build/2026-11-27-2--guide-protocol",
       "preexistingUntracked": []
+    },
+    "guide-context": {
+      "branch": "build/2026-11-27-2--guide-context",
+      "preexistingUntracked": []
     }
   }
 }
