@@ -51,7 +51,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-18 Phase 2 end: preflight green, push
 - [x] P3-01 Benchmark keys, scheme sizes and the Docker version
 - [x] P3-02 hw-bench median and the side-by-side report
-- [ ] P3-03 hw-bench check and thresholds.toml
+- [x] P3-03 hw-bench check and thresholds.toml
 - [ ] P3-04 Tuning: state digest cost
 - [ ] P3-05 Evidence slots
 - [ ] P3-06 scripts/evidence.sh
@@ -277,3 +277,7 @@ hw-cli benchkeys.rs: lookup(results, key) and numeric_keys(results), table-drive
 ### P3-02 — 7cb8d90
 
 hw-bench median --runs <file>... -o <median.json>: median.rs (Median{runs,quick,commit,machine,values{key->Stat{median,min,max,spread_flag}}}, reduce(&[Results]), spread_flag(min,max)); SPREAD_PERCENT=10 in sweeps.rs; keys from hw_cli::benchkeys::numeric_keys of the first run; refuses no run, quick/full mix, different commits, a key missing/non-numeric in another run. hw-bench report --median <median.json> --runs <files> --out <md>: render_side_by_side (nine sections, one column per run, median/lowest/highest, "runs disagree" = yes), closing statement kept; `report --in` unchanged. 11 new tests. kukulu_verify green incl. bench.sh --quick.
+
+### P3-03 — bc660aa
+
+hw-bench check --results --thresholds (check.rs: Class{Sizes,Throughput}, Comparison, Outcome with render/verdict; PPM floor from Config via HW_BENCH_FLOOR_RATIO_PPM) and hw-bench thresholds --median --out (thresholds.rs: tables sizes/full/quick/timings/machine, is_size_key/is_throughput_key/is_timing_key, from_median keeps the other tables). toml 0.8 added to hw-bench (Cargo.lock). docs/bench/thresholds.toml created from the median of three quick runs: [sizes] 28 keys, [quick] 12 keys; [full]/[timings]/[machine] arrive in P3-07. Measurement: e2e.headwater-p256.tps quick runs 431.33, 441.0, 395.67 -> median 431.33 (spread flagged; quick runs are short); inprocess.headwater-p256.apply_per_second 2203.22, derivation.p256 10847.98. preflight row bench-check after bench (flags late docker bench; 14 steps); 11 check tests + bench_check_follows_bench_and_shares_its_skips. kukulu_verify green incl. bench.sh --quick and the check (PASS).
