@@ -43,7 +43,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-10 hw-sim restart faults
 - [x] P2-11 hw-sim command line, fixed seed list and simulation.md
 - [x] P2-12 Sabotage tests
-- [ ] P2-13 scripts/soak.sh
+- [x] P2-13 scripts/soak.sh
 - [ ] P2-14 Tuning: simulation fault rate and soak size
 - [ ] P2-15 Command-line pieces the scripts need
 - [ ] P2-16 scripts/smoke.sh
@@ -245,3 +245,7 @@ cli.rs: run_cli(args, applier, out) (config from boot::load_config) and run_cli_
 ### P2-12 — 583904d
 
 tests/sabotage.rs: AcceptsSpentKey (Chain lane, index <= lane.state.uses with canonical E_COMMITMENT_MISMATCH -> Accepted), SkipsRevocation (accepted Revocation on a scratch clone reported Accepted, not applied), MisreportsDigest (one bit flipped); each installed as the shared applier of sequencer and participants. Caught on seed 1 of SEEDS: I2, I7, I1 respectively; canonical passes all 32 seeds. common/mod.rs: run_seeds(applier, stop_at_first) and first_failure. simulation.md gained ## Sabotage. 4 tests, ~49 s together. No generator or invariant change was needed.
+
+### P2-13 — 14977f0
+
+scripts/soak.sh (strict mode; --seeds/--from passed through, anything else exit 2; cargo run --release --locked -q -p hw-sim --bin hw-sim -- soak ...; exits with the binary's status, non-zero when the last line is not "soak: <n>=1+ seeds, <k> failed"); preflight step "soak|./scripts/soak.sh|late" after demo (11 steps; preflight_script.rs indexes shifted). 5 new tests + 1 soak_step_runs_without_docker. Finding from the first full-length soak (seed 3, 2000 steps): the 5 ms Execute deadline guard was below the batch interval; fixed in hw-sim (Directory::guard = 3 batch intervals; separate commit). IMPORTANT for P2-14: the simulation is ML-DSA bound: about 2 CPU-minutes per 2000-step seed in release (16 seeds 9 min on 8 cores; 8 seeds via soak.sh 4m06). At the default 200 seeds the extra verify ./scripts/soak.sh (30 min limit) cannot finish, so it was NOT run through kukulu_verify (files verified excluded crates/hw-sim); sim.soak_seeds must come down in P2-14 (decision rule gives the minimum, 10).
