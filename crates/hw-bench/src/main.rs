@@ -76,6 +76,25 @@ enum Cmd {
         #[arg(long)]
         quick: bool,
     },
+    /// Resolve the evidence slots from transcripts and a median file.
+    Evidence {
+        /// A directory with `<scenario>.json` for each scenario.
+        #[arg(long)]
+        transcripts: PathBuf,
+        /// The `median.json` of the benchmark runs.
+        #[arg(long)]
+        median: PathBuf,
+        #[arg(long)]
+        commit: String,
+        /// The output of `uname -srm`.
+        #[arg(long)]
+        uname: String,
+        #[arg(long)]
+        docker_version: String,
+        /// The directory to write `machine.json`, `slots.json` and `EVIDENCE.md` into.
+        #[arg(short = 'o', long)]
+        out: PathBuf,
+    },
     /// Compare a results file with the committed thresholds.
     Check {
         #[arg(long)]
@@ -178,6 +197,29 @@ fn run(cli: &Cli) -> Result<(), String> {
                 _ => return Err("name --in, or --median with --runs".to_string()),
             };
             write_text(out, &report)
+        }
+        Cmd::Evidence {
+            transcripts,
+            median,
+            commit,
+            uname,
+            docker_version,
+            out,
+        } => {
+            let text = std::fs::read_to_string(median)
+                .map_err(|e| format!("read {}: {e}", median.display()))?;
+            let median =
+                Median::from_json(&text).map_err(|e| format!("{}: {e}", median.display()))?;
+            let evidence = hw_bench::evidence::build(&hw_bench::evidence::Inputs {
+                transcripts,
+                median: &median,
+                commit,
+                uname,
+                docker_version,
+            })?;
+            hw_bench::evidence::write(out, &evidence)?;
+            println!("wrote {}", out.display());
+            Ok(())
         }
         Cmd::DigestSweep { quick } => {
             let config = config_from_env()?;

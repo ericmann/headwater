@@ -227,3 +227,72 @@ fn runner_fails_when_a_registered_assertion_never_ran() {
     })];
     assert!(run_scenarios(&ok, None).unwrap().all_passed());
 }
+
+fn blocks_fixture() -> Transcript {
+    let mut t = Transcript::with_title("S3", "title");
+    t.event(10, "A first thing happens");
+    t.measured("height", 3);
+    t.assert_that("S3-E1", true, "the first thing held");
+    t.event(20, "A second thing happens");
+    t.assert_that("S3-E2", true, "the second thing held, first line");
+    t.measured("bytes", 99);
+    t.assert_that("S3-E2", true, "the second thing held, second line");
+    t.event(30, "A third thing happens");
+    t.assert_that("S3-E3", false, "the third thing did not hold");
+    t
+}
+
+#[test]
+fn block_lines_spans_from_the_previous_assertion() {
+    use hw_cli::demo::blocks::{assertion_held, block_lines, block_range};
+    let t = blocks_fixture();
+    let json = t.to_json();
+    let lines = t.lines();
+    // The first assertion's block starts at the start of the scenario.
+    assert_eq!(block_lines(&json, "S3-E1"), lines[0..3].to_vec());
+    assert_eq!(block_range(&json, "S3-E1"), Some((0, 2)));
+    // The next starts at the first event after the previous assertion's last line, and an
+    // assertion of two lines ends at its last one, with a measured line between them.
+    assert_eq!(block_lines(&json, "S3-E2"), lines[3..7].to_vec());
+    assert_eq!(block_range(&json, "S3-E2"), Some((3, 6)));
+    assert_eq!(block_lines(&json, "S3-E3"), lines[7..9].to_vec());
+    // The blocks tile the transcript up to the last assertion, with no line twice.
+    let total: usize = ["S3-E1", "S3-E2", "S3-E3"]
+        .iter()
+        .map(|id| block_lines(&json, id).len())
+        .sum();
+    assert_eq!(total, 9);
+    // An assertion the transcript does not have has no lines and did not hold.
+    assert!(block_lines(&json, "S3-E9").is_empty());
+    assert_eq!(block_range(&json, "S3-E9"), None);
+    assert!(assertion_held(&json, "S3-E1"));
+    assert!(assertion_held(&json, "S3-E2"));
+    assert!(!assertion_held(&json, "S3-E3"));
+    assert!(!assertion_held(&json, "S3-E9"));
+}
+
+#[test]
+fn block_lines_are_whole_lines_of_the_text_transcript() {
+    use hw_cli::demo::blocks::block_lines;
+    let t = blocks_fixture();
+    let dir = tempfile::tempdir().unwrap();
+    t.write_to(dir.path()).unwrap();
+    let text = std::fs::read_to_string(dir.path().join("S3.txt")).unwrap();
+    let file_lines: Vec<&str> = text.lines().collect();
+    let json: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("S3.json")).unwrap())
+            .unwrap();
+    for id in ["S3-E1", "S3-E2", "S3-E3"] {
+        let block = block_lines(&json, id);
+        assert!(!block.is_empty(), "{id}");
+        // The block is a run of consecutive lines of the file, each one whole.
+        let at = file_lines
+            .iter()
+            .position(|l| *l == block[0])
+            .unwrap_or_else(|| panic!("{} is not a line of the file", block[0]));
+        for (i, line) in block.iter().enumerate() {
+            assert_eq!(file_lines[at + i], line, "{id} line {i}");
+            assert!(line.starts_with("[S3] "), "{line}");
+        }
+    }
+}

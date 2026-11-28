@@ -3,6 +3,7 @@
 //! `hw demo`: the scenario table, the in-process runner and the exit contract.
 
 pub mod adversary_api;
+pub mod blocks;
 pub mod env;
 pub mod http_env;
 pub mod inproc;
