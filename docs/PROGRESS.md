@@ -80,7 +80,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-15 Guide page: white paper map {stream: guide-context}
 - [x] P4-16 Guide page: prior art {stream: guide-context}
 - [x] P4-17 Guide page: design rationale {stream: guide-context}
-- [ ] P4-18 Guide index, glossary completion and link checks
+- [x] P4-18 Guide index, glossary completion and link checks
 - [ ] P4-19 Guide coverage of protocol sections and vocabulary
 - [ ] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
 - [ ] P4-21 scripts/fresh-clone.sh
@@ -406,3 +406,8 @@ docs/guide/16-design-rationale.md written, 10 decisions, every named test greppe
 
 docs/guide/07-contracts.md: templates, interpreter rules and codes, atomicity, state digest, Iou/Treasury/Proposal table and choices, k-of-n without threshold signature, flows multi-party-authorize (Operator + POST /v1/authorize) and treasury-propose-approve-execute. guide.rs 10 pass, check-docs 2 blocks ok, verify green.
 Interpretation: 'no key/key hash/delegation id in contracts' stated as a property of built-in template arguments (PROTO has no such rule); 16-design-rationale should cite it the same way.
+
+### P4-18 — 51d5ea3
+
+docs/guide/README.md (reading order, one-page design, where-things-live map), root README link in first screen, glossary completed (ECDSA, Ed25519, ML-DSA, SLH-DSA added; max_sequencing_time spelled as in code). guide.rs 15 pass, readme.rs 8 pass, check-docs ok (21 blocks), full verify green except fmt/clippy nits fixed afterwards (rechecked).
+Interpretation: bold run-in labels ending in '.' are not terms; plural bold matches singular entry; un-bolded 'effective' and 'effective at t' in 08-quantum-day.md; index link label 'Paper map' avoids the words white paper outside page 14.
