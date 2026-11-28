@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use hw_ledger::Applier;
+use hw_ledger::Canonical;
+use hw_ledger::state::State;
+use hw_sim::cli::run_cli_with;
+use hw_types::config::Config;
+use hw_types::records::Envelope;
+use hw_types::reject::Outcome;
+use std::sync::Arc;
+
+/// A ledger that reports a digest which is not the digest of its store.
+struct SkewedDigest;
+
+impl Applier for SkewedDigest {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        Canonical.apply(state, t, e)
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        let mut d = Canonical.state_digest(state);
+        d[0] ^= 1;
+        d
+    }
+}
+
+fn small() -> Config {
+    let mut c = Config::default();
+    c.sim.steps = 12;
+    c.sim.parties = 3;
+    c.sim.fault_rate_ppm = 0;
+    c.sim.soak_seeds = 2;
+    c
+}
+
+fn args(a: &[&str]) -> Vec<String> {
+    std::iter::once("hw-sim")
+        .chain(a.iter().copied())
+        .map(String::from)
+        .collect()
+}
+
+fn cli(a: &[&str], config: &Config, applier: Arc<dyn Applier>) -> (i32, String) {
+    let mut out = Vec::new();
+    let code = run_cli_with(&args(a), config, applier, &mut out);
+    (code, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn run_prints_the_seed_and_the_replay_command_on_a_violation() {
+    let (code, text) = cli(&["run", "--seed", "41"], &small(), Arc::new(SkewedDigest));
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("violation: invariant=I1"), "{text}");
+    assert!(text.contains("seed=41"), "{text}");
+    assert!(
+        text.contains("hw-sim run --seed 41 --steps 12 --parties 3 --fault-rate-ppm 0"),
+        "{text}"
+    );
+}
+
+#[test]
+fn run_exits_zero_on_a_clean_seed() {
+    let (code, text) = cli(&["run", "--seed", "41"], &small(), Arc::new(Canonical));
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("seed=41 steps=12 parties=3"), "{text}");
+    assert!(text.contains("every invariant held"), "{text}");
+    assert!(!text.contains("violation"), "{text}");
+}
+
+#[test]
+fn soak_with_zero_seeds_exits_nonzero() {
+    let (code, text) = cli(&["soak", "--seeds", "0"], &small(), Arc::new(Canonical));
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("soak: 0 seeds, 0 failed"), "{text}");
+}
+
+#[test]
+fn soak_reports_each_failing_seed() {
+    let (code, text) = cli(
+        &["soak", "--seeds", "3", "--from", "10"],
+        &small(),
+        Arc::new(SkewedDigest),
+    );
+    assert_eq!(code, 1, "{text}");
+    for seed in [10, 11, 12] {
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with(&format!("seed={seed} invariant=I1"))),
+            "{text}"
+        );
+    }
+    assert_eq!(text.lines().last().unwrap(), "soak: 3 seeds, 3 failed");
+    // A clean ledger passes the same seeds, and the default count comes from the config.
+    let (code, text) = cli(&["soak", "--from", "10"], &small(), Arc::new(Canonical));
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(text.lines().last().unwrap(), "soak: 2 seeds, 0 failed");
+}
+
+#[test]
+fn flags_override_config_values() {
+    let (code, text) = cli(
+        &[
+            "run",
+            "--seed",
+            "5",
+            "--steps",
+            "7",
+            "--parties",
+            "2",
+            "--fault-rate-ppm",
+            "1000",
+        ],
+        &small(),
+        Arc::new(Canonical),
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("steps=7 parties=2 fault_rate_ppm=1000"),
+        "{text}"
+    );
+    // The binary reads HW_SIM_* from the environment, and a flag still wins over it.
+    let exe = env!("CARGO_BIN_EXE_hw-sim");
+    let from_env = std::process::Command::new(exe)
+        .args(["run", "--seed", "5"])
+        .env("HW_SIM_STEPS", "9")
+        .env("HW_SIM_PARTIES", "3")
+        .env("HW_SIM_FAULT_RATE_PPM", "0")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(from_env.stdout).unwrap();
+    assert!(from_env.status.success(), "{text}");
+    assert!(
+        text.contains("steps=9 parties=3 fault_rate_ppm=0"),
+        "{text}"
+    );
+    let flag_wins = std::process::Command::new(exe)
+        .args(["run", "--seed", "5", "--steps", "4"])
+        .env("HW_SIM_STEPS", "9")
+        .env("HW_SIM_PARTIES", "3")
+        .env("HW_SIM_FAULT_RATE_PPM", "0")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(flag_wins.stdout).unwrap();
+    assert!(text.contains("steps=4 parties=3"), "{text}");
+}

@@ -5,6 +5,7 @@
 //! invariant checks against an in-memory network (SPEC 6.3). Everything it does comes
 //! from one `u64` seed: it reads no clock and no operating-system randomness.
 
+pub mod cli;
 pub mod faults;
 pub mod invariants;
 pub mod model;
