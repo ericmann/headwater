@@ -47,7 +47,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-14 Tuning: simulation fault rate and soak size
 - [x] P2-15 Command-line pieces the scripts need
 - [x] P2-16 scripts/smoke.sh
-- [ ] P2-17 scripts/recovery.sh
+- [x] P2-17 scripts/recovery.sh
 - [ ] P2-18 Phase 2 end: preflight green, push
 - [ ] P3-01 Benchmark keys, scheme sizes and the Docker version
 - [ ] P3-02 hw-bench median and the side-by-side report
@@ -261,3 +261,7 @@ hw contracts --participant [--template] [--party] ("id=<hex> template=<name> arg
 ### P2-16 — a76d4a8
 
 scripts/smoke.sh: project "<demo base>-smoke", image tag shared with demo.sh, empty host ports, `docker compose port` for the published ports, HW_BIN or cargo-built hw; flow: party A/B/C, lanes for A and B, `iou issue --no-wait` retried until a lane is open, `hw submission` polled to Accepted, `hw contracts` to find the Iou at B, `iou transfer --no-wait` to C, poll until all three participants equal the sequencer height, assert three equal non-empty state digests and C's Iou listed; exit trap runs `down -v` after capturing the status; waits bounded by SMOKE_POLLS/SMOKE_PAUSE. fixtures/fake-hw.sh (answers from FAKE_HW_*). preflight row "smoke|./scripts/smoke.sh|late docker" after demo (12 steps; indexes shifted again). 8 smoke tests + smoke_step_is_skipped_without_docker. Real run: exit 0 in 13 s, height 12, three equal digests. kukulu_verify green incl. demo.sh all. P2-17 can reuse fake-hw.sh and the inline fake-docker pattern.
+
+### P2-17 — a0cfb99
+
+scripts/recovery.sh: project "<base>-recovery", ports re-read after each start; steps: (1) blocks via a/b/c waited for, (2) stop participant-b, blocks via a and c, start it, sample hw status on b until it equals the sequencer height, block via b, (3) --no-wait blocks via a and c then stop/start the sequencer, (4) every step-3 command resolves (Accepted, or resubmitted_as followed, with a nudge command every few polls so record time moves). Checks: three equal heights/digests, hw batches heights 1..n without gap/repeat and strictly increasing last_time, every b sample equals the header digest at its height, every previously accepted submission still Accepted at the same height, active Iou count == commands sent. Batch interval exported as 1000 ms (RECOVERY_BATCH_INTERVAL_MS) so commands are queued at the stop. preflight row "recovery" after smoke (13 steps). 12 recovery tests + recovery_step_follows_smoke_...; fake-hw.sh extended. Three real runs: 41 s, 40 s, 40 s, all exit 0, height 23, 25 commands (24 + 1 nudge: queue loss met and recovered by the holder rule), 25 Ious. No service defect found by these runs. kukulu_verify green incl. demo.sh all.
