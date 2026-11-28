@@ -49,7 +49,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-16 scripts/smoke.sh
 - [x] P2-17 scripts/recovery.sh
 - [x] P2-18 Phase 2 end: preflight green, push
-- [ ] P3-01 Benchmark keys, scheme sizes and the Docker version
+- [x] P3-01 Benchmark keys, scheme sizes and the Docker version
 - [ ] P3-02 hw-bench median and the side-by-side report
 - [ ] P3-03 hw-bench check and thresholds.toml
 - [ ] P3-04 Tuning: state digest cost
@@ -269,3 +269,7 @@ scripts/recovery.sh: project "<base>-recovery", ports re-read after each start; 
 ### P2-18 — eaefef7
 
 Phase 2 end. kukulu_verify (no files) green. ./scripts/preflight.sh --bench: preflight: PASS in 1083 s; typecheck/fmt/clippy/headers/deps PASS, test 347 s, vectors 3 s, demo 167 s, smoke 12 s, recovery 40 s, soak 435 s, bench 77 s all PASS, mutants SKIPPED (no --full). docs/testing/simulation.md updated (Tuned values, Defects found: two participant defects with regression tests, none in ledger/sequencer; Sabotage; participant recovery limits); CHANGELOG 0.2.0 extended (hw-sim, soak, restart recovery, smoke, recovery, hw subcommands, five config keys). Push: done (origin build/2026-11-27-2). Manual check: none; covered by ./scripts/preflight.sh. Carry-forward for HANDOFF: SPEC 5 disagrees on sim.soak_seeds (10, not 200); the soak is 7.5 min not 2; participant recovery limits (E_MAX_SEQUENCING_TIME / E_REVOKED rejections and lost registrations or delegations are not re-sent) are documented, not fixed; hw-contracts, rest of hw-types and lane_key.rs unmutated.
+
+### P3-01 — 960d43b
+
+hw-cli benchkeys.rs: lookup(results, key) and numeric_keys(results), table-driven grammar (documented in the module comment): machine.<field>, sizes/schemes/primitives/inprocess/e2e/lane_sweep/derivation/delegations/storage/merkle per the task. hw-bench: Results.schemes (SchemeRow pk_bytes/sig_bytes measured from real keys and signatures for the five PROTO 3 schemes with sizes plus falcon-512), Machine.docker_server_version (serde default unknown; HW_DOCKER_VERSION), report shows both (scheme table under measurement 1; Docker row in the machine table). bench.sh exports HW_DOCKER_VERSION from `docker version --format {{.Server.Version}}`, compose.bench.yaml forwards it. Fixture results.json updated. Quick run produced out/bench/quick/results.json with schemes (6 rows) and docker_server_version 29.10.1. 8 new tests. kukulu_verify green incl. demo.sh all, smoke.sh, recovery.sh, bench.sh --quick.
