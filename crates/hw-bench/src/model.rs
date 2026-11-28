@@ -37,6 +37,14 @@ pub struct Machine {
     pub container_memory_limit: String,
     /// From `HW_GIT_COMMIT`, or `unknown`.
     pub commit: String,
+    /// The Docker server's version, from `HW_DOCKER_VERSION`, or `unknown`. Files written
+    /// before this field existed read as `unknown`.
+    #[serde(default = "unknown")]
+    pub docker_server_version: String,
+}
+
+fn unknown() -> String {
+    "unknown".to_string()
 }
 
 /// Measurement 1: bytes per transaction, per mode.
@@ -51,6 +59,15 @@ pub struct SizeRow {
     pub envelope_bytes: u64,
     /// Measured for size and cost only; the ledger has no such lane.
     pub not_wired_into_ledger: bool,
+}
+
+/// Key and signature sizes of one scheme, measured from a real key and signature.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemeRow {
+    /// The PROTO section 3 identifier (`falcon-512` for the baseline-only scheme).
+    pub scheme: String,
+    pub pk_bytes: u64,
+    pub sig_bytes: u64,
 }
 
 /// Measurement 2: one operation of one scheme, single thread.
@@ -147,6 +164,8 @@ pub struct Results {
     pub quick: bool,
     #[serde(default)]
     pub sizes: Option<Vec<SizeRow>>,
+    #[serde(default)]
+    pub schemes: Option<Vec<SchemeRow>>,
     #[serde(default)]
     pub primitives: Option<Vec<PrimitiveRow>>,
     #[serde(default)]

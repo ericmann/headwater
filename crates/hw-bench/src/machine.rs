@@ -69,6 +69,10 @@ pub fn describe() -> Machine {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| UNKNOWN.to_string());
+    let docker_server_version = std::env::var("HW_DOCKER_VERSION")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| UNKNOWN.to_string());
     Machine {
         cpu_model: cpuinfo("model name")
             .or_else(|| cpuinfo("Model"))
@@ -80,5 +84,6 @@ pub fn describe() -> Machine {
         container_cpu_limit: cpu_limit(),
         container_memory_limit: memory_limit(),
         commit,
+        docker_server_version,
     }
 }

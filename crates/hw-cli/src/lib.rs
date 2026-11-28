@@ -3,6 +3,7 @@
 
 //! The `hw` command line: the participant client and the operator commands.
 
+pub mod benchkeys;
 pub mod client;
 pub mod commands;
 pub mod demo;

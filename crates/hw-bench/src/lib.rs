@@ -69,6 +69,7 @@ pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Res
     results.config = snapshot(config);
     results.quick = quick;
     results.sizes = Some(sizes::measure_sizes()?);
+    results.schemes = Some(sizes::measure_schemes()?);
     results.primitives = Some(primitives::measure_primitives(counts)?);
     results.derivation = Some(primitives::measure_derivation(counts)?);
     results.delegations = Some(sizes::measure_delegations(counts)?);

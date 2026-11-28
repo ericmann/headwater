@@ -25,6 +25,37 @@ fn report_has_nine_measurement_sections() {
 }
 
 #[test]
+fn report_shows_scheme_sizes_and_docker_version() {
+    let report = render(&fixture());
+    assert!(report.contains("| Docker server version | 27.3.1 |"));
+    let start = report
+        .find("### Key and signature sizes per scheme")
+        .unwrap();
+    let body = &report[start..report.find("## Measurement 2:").unwrap()];
+    for row in [
+        "| slh-dsa-sha2-128s | 32 | 7856 |",
+        "| ml-dsa-65 | 1952 | 3309 |",
+        "| p256 | 33 | 64 |",
+        "| ed25519 | 32 | 64 |",
+        "| ml-dsa-44 | 1312 | 2420 |",
+        "| falcon-512 | 897 | 666 |",
+    ] {
+        assert!(body.contains(row), "{row} is missing from {body}");
+    }
+    // The table sits under measurement 1 and adds no tenth numbered section.
+    assert_eq!(report.matches("\n## Measurement ").count(), 9);
+    // A results file without the table says so, and says nothing is measured.
+    let mut r = fixture();
+    r.schemes = None;
+    let report = render(&r);
+    assert!(report.contains("Scheme sizes were not taken in this run."));
+    assert!(!report.contains("| falcon-512 | 897 |"));
+    // The version of a file that predates the field reads as unknown.
+    r.machine.docker_server_version = "unknown".into();
+    assert!(render(&r).contains("| Docker server version | unknown |"));
+}
+
+#[test]
 fn report_states_machine_and_commit() {
     let report = render(&fixture());
     assert!(report.contains("Fixture CPU 9000"));

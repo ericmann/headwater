@@ -30,6 +30,7 @@ services:
     networks: [headwater]
     environment:
       HW_GIT_COMMIT: ${HW_GIT_COMMIT:-}
+      HW_DOCKER_VERSION: ${HW_DOCKER_VERSION:-}
       HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
       HW_PARTICIPANT_A_URL: http://participant-a:7100
       HW_PARTICIPANT_B_URL: http://participant-b:7100

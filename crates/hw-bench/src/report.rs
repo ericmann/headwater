@@ -87,6 +87,7 @@ pub fn render(results: &Results) -> String {
         ("container CPU limit", m.container_cpu_limit.clone()),
         ("container memory limit", m.container_memory_limit.clone()),
         ("commit", m.commit.clone()),
+        ("Docker server version", m.docker_server_version.clone()),
         (
             "counts",
             if results.quick { "quick" } else { "full" }.to_string(),
@@ -139,6 +140,26 @@ pub fn render(results: &Results) -> String {
             }
         },
     );
+
+    out.push('\n');
+    line(&mut out, "### Key and signature sizes per scheme");
+    out.push('\n');
+    match results.schemes.as_deref() {
+        Some(rows) if !rows.is_empty() => {
+            header(&mut out, &["scheme", "public key bytes", "signature bytes"]);
+            for r in rows {
+                row(
+                    &mut out,
+                    &[
+                        r.scheme.clone(),
+                        r.pk_bytes.to_string(),
+                        r.sig_bytes.to_string(),
+                    ],
+                );
+            }
+        }
+        _ => line(&mut out, "Scheme sizes were not taken in this run."),
+    }
 
     section(
         &mut out,
