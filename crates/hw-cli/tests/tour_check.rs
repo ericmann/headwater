@@ -370,3 +370,40 @@ fn the_key_grammar_agrees_with_the_benchmark_key_module() {
         }
     }
 }
+
+#[test]
+fn check_fails_on_a_qubit_estimate() {
+    let problems = run_check(&broken("A key is good once.", "A key is good once, qubit."));
+    assert!(names_scene(&problems, "once"), "{problems:?}");
+    assert!(problems.iter().any(|p| p.message.contains("qubit")));
+}
+
+#[test]
+fn check_fails_on_an_unbalanced_brace() {
+    let problems = run_check(&broken("A key is good once.", "A key is good once {"));
+    assert!(names_scene(&problems, "once"), "{problems:?}");
+    assert!(problems.iter().any(|p| p.message.contains("brace")));
+    let problems = run_check(&broken("A key is good once.", "A key is good once }"));
+    assert!(names_scene(&problems, "once"), "{problems:?}");
+    assert!(problems.iter().any(|p| p.message.contains("brace")));
+}
+
+#[test]
+fn check_fails_on_a_bad_placeholder_name() {
+    let text = storyboard_text()
+        .replace("core_bytes = ", "Core-bytes = ")
+        .replace("{core_bytes}", "{Core-bytes}");
+    let problems = run_check(&text);
+    assert!(names_scene(&problems, "storyboard"), "{problems:?}");
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.message.contains("lowercase letters and underscores")),
+        "{problems:?}"
+    );
+    // Used consistently, so that is the only rule it breaks.
+    assert!(
+        problems.iter().all(|p| p.scene == "storyboard"),
+        "{problems:?}"
+    );
+}
