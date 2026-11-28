@@ -89,6 +89,23 @@ rejected, not that it carries the exact code. A command whose every send was ref
 `E_COMMITMENT_MISMATCH` in a run with faults is excused, because participants do not re-sign
 a submission assembled from several parties' links.
 
+## Sabotage
+
+`crates/hw-sim/tests/sabotage.rs` runs the fixed seed list (`SEEDS` at `TEST_STEPS`, the
+default fault rate) against three deliberately broken ledgers. Each is a decorator around
+`hw_ledger::Canonical`, defined in the test file and installed on the sequencer and on every
+participant, so the replicas agree and only the invariants and the oracle can notice. A
+fourth test runs the same seeds with the canonical ledger and asserts none fails.
+
+| Sabotage | Behaviour | Caught by | First seed that does |
+|---|---|---|---|
+| accepts a spent key | reports `Accepted` for a submission the ledger refuses with `E_COMMITMENT_MISMATCH` when the index it reveals is one the lane already consumed | I2 (a key accepted twice on a lane); I7 would catch the spent-key step expected to be rejected | 1 |
+| skips a revocation | reports an accepted `Revocation` as `Accepted` without applying it, so the lane stays open | I7 (a step on the revoked lane, expected `E_REVOKED`, is accepted) | 1 |
+| mis-reports a digest | flips one bit of the contract-store digest | I1 (the digest recomputed from a participant's contracts is not the header's) | 1 |
+
+"First seed" is the lowest seed of the list that fails; the test prints it. Seeds after the
+first failure are not started.
+
 ## What it does not cover
 
 - An honest ordering service only: the sequencer attests what it orders and is never
