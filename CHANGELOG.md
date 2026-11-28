@@ -26,6 +26,9 @@ Breaking: no
 - `docs/CLAIMS.md`: every claim of the repository with its evidence (a test, a scenario assertion or a benchmark key); each number in the README carries a claim id, and a test checks the ledger against the tests, assertions and thresholds it cites.
 - `docs/video/storyboard.toml`, `hw tour check`, `hw tour build` and `scripts/tour.sh`: the narration of a nine-scene tour with no digit in it, checked statically under `cargo test` and resolved against a real run into `out/tour/tour.json` (documented in `docs/video/README.md`); `preflight.sh --bench` ends with a `tour` step.
 - Five new configuration keys: `sim.steps`, `sim.parties`, `sim.fault_rate_ppm`, `sim.soak_seeds` and `bench.floor_ratio_ppm`.
+- `docs/guide/`: seventeen reference pages (reading order and one-page design, the problem, actors and trust, cryptography, identity and lanes, submissions, ordering and evidence, contracts, the quantum day, the adversary, limitations, running and operating, code map, verification, a paper map, prior art, design rationale) and a glossary, with Mermaid sequence diagrams for fifteen flows; `crates/hw-cli/tests/guide.rs` checks them against the code (links and anchors, glossary, protocol sections, codes, algorithms, tags, config keys and defaults, routes, `hw` subcommands, sizes, both worked examples, rule tests, code map, flows).
+- `scripts/check-docs.sh`: parses every Mermaid block of the documentation with a pinned `mermaid-cli`; a `preflight.sh` step.
+- `scripts/fresh-clone.sh`: runs `preflight.sh` in a fresh clone of the current commit so nothing untracked can make a run pass.
 
 ## [0.1.0]
 
