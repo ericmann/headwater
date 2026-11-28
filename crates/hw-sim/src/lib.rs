@@ -6,9 +6,13 @@
 //! from one `u64` seed: it reads no clock and no operating-system randomness.
 
 pub mod model;
+pub mod oracle;
 pub mod rng;
+pub mod workload;
 pub mod world;
 
 pub use model::{IouView, LaneKind, Model, ModelContract, ModelLane, contract_id};
+pub use oracle::{Expect, expect};
 pub use rng::SimRng;
+pub use workload::{Directory, Generator, Step, StepKind};
 pub use world::{SimLink, World};
