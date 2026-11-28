@@ -48,7 +48,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-15 Command-line pieces the scripts need
 - [x] P2-16 scripts/smoke.sh
 - [x] P2-17 scripts/recovery.sh
-- [ ] P2-18 Phase 2 end: preflight green, push
+- [x] P2-18 Phase 2 end: preflight green, push
 - [ ] P3-01 Benchmark keys, scheme sizes and the Docker version
 - [ ] P3-02 hw-bench median and the side-by-side report
 - [ ] P3-03 hw-bench check and thresholds.toml
@@ -265,3 +265,7 @@ scripts/smoke.sh: project "<demo base>-smoke", image tag shared with demo.sh, em
 ### P2-17 — a0cfb99
 
 scripts/recovery.sh: project "<base>-recovery", ports re-read after each start; steps: (1) blocks via a/b/c waited for, (2) stop participant-b, blocks via a and c, start it, sample hw status on b until it equals the sequencer height, block via b, (3) --no-wait blocks via a and c then stop/start the sequencer, (4) every step-3 command resolves (Accepted, or resubmitted_as followed, with a nudge command every few polls so record time moves). Checks: three equal heights/digests, hw batches heights 1..n without gap/repeat and strictly increasing last_time, every b sample equals the header digest at its height, every previously accepted submission still Accepted at the same height, active Iou count == commands sent. Batch interval exported as 1000 ms (RECOVERY_BATCH_INTERVAL_MS) so commands are queued at the stop. preflight row "recovery" after smoke (13 steps). 12 recovery tests + recovery_step_follows_smoke_...; fake-hw.sh extended. Three real runs: 41 s, 40 s, 40 s, all exit 0, height 23, 25 commands (24 + 1 nudge: queue loss met and recovered by the holder rule), 25 Ious. No service defect found by these runs. kukulu_verify green incl. demo.sh all.
+
+### P2-18 — eaefef7
+
+Phase 2 end. kukulu_verify (no files) green. ./scripts/preflight.sh --bench: preflight: PASS in 1083 s; typecheck/fmt/clippy/headers/deps PASS, test 347 s, vectors 3 s, demo 167 s, smoke 12 s, recovery 40 s, soak 435 s, bench 77 s all PASS, mutants SKIPPED (no --full). docs/testing/simulation.md updated (Tuned values, Defects found: two participant defects with regression tests, none in ledger/sequencer; Sabotage; participant recovery limits); CHANGELOG 0.2.0 extended (hw-sim, soak, restart recovery, smoke, recovery, hw subcommands, five config keys). Push: done (origin build/2026-11-27-2). Manual check: none; covered by ./scripts/preflight.sh. Carry-forward for HANDOFF: SPEC 5 disagrees on sim.soak_seeds (10, not 200); the soak is 7.5 min not 2; participant recovery limits (E_MAX_SEQUENCING_TIME / E_REVOKED rejections and lost registrations or delegations are not re-sent) are documented, not fixed; hw-contracts, rest of hw-types and lane_key.rs unmutated.
