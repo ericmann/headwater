@@ -65,18 +65,18 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-14 Phase 3 end: preflight green, push
 - [x] P4-01 Guide skeleton: actors, glossary and the test file
 - [x] P4-02 scripts/check-docs.sh
-- [~] P4-03 Guide page: cryptography {stream: guide-protocol}
+- [x] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [ ] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [ ] P4-05 Guide page: submissions {stream: guide-protocol}
 - [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
-- [ ] P4-09 Guide page: adversary {stream: guide-system}
+- [~] P4-09 Guide page: adversary {stream: guide-system}
 - [ ] P4-10 Guide page: running and operating {stream: guide-system}
 - [ ] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
 - [x] P4-13 Guide page: the problem {stream: guide-context}
-- [ ] P4-14 Guide page: limitations {stream: guide-context}
+- [~] P4-14 Guide page: limitations {stream: guide-context}
 - [ ] P4-15 Guide page: white paper map {stream: guide-context}
 - [ ] P4-16 Guide page: prior art {stream: guide-context}
 - [ ] P4-17 Guide page: design rationale {stream: guide-context}
@@ -342,3 +342,10 @@ docs/guide/01-problem.md written; verify green (guide.rs passes). Interpretation
 
 docs/guide/08-quantum-day.md written: governance, record, three rules with rule_9_ tests, moving date, rule 11 / 4.2 effects, state digest S8-E4, Static switch cost (C-04, C-05, C-13, C-16, ml-dsa-44 sizes from thresholds), no grace. Flows moving-the-date and quantum-day-cutover. verify green; check-docs.sh ok (2 blocks).
 Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-03 — 4137be8
+
+docs/guide/03-cryptography.md written: primitives table (ids 0-8), sizes table (7 rows from hw-crypto sizes/falcon tests), 16 tags, canon rules, worked examples, key-chain flow, Sealed layout. Tests: guide.rs 10 pass; check-docs ok (1 block); verify green.
+Interpretation: example blocks are `key = value` lines; `example canon` has templates (comma list), max_amount, and a `canonical` hex line; `example key-chain` has alg=p256, seed=00..1f, pk_1..c_3. Hex from an uncommitted scratch test (Scope{Iou,Treasury;1000}).
+Later guide test must parse: 'example canon' keys templates/max_amount/canonical; 'example key-chain' keys alg/seed/pk_i/c_i. Sizes table has a 'x25519+ml-kem-768' row giving ML-KEM pk 1184 and ct 1088, and fn-dsa-512 897/666.
+Defect/disagreement PROTO vs code: none found.
