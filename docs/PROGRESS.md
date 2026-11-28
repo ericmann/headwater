@@ -66,7 +66,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-01 Guide skeleton: actors, glossary and the test file
 - [x] P4-02 scripts/check-docs.sh
 - [x] P4-03 Guide page: cryptography {stream: guide-protocol}
-- [~] P4-04 Guide page: identity and lanes {stream: guide-protocol}
+- [x] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [ ] P4-05 Guide page: submissions {stream: guide-protocol}
 - [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
@@ -353,3 +353,8 @@ Defect/disagreement PROTO vs code: none found.
 ### P4-14 — 9611ea5
 
 docs/guide/10-limitations.md written, 8 ranked items plus 5 non-goals, each with claim id (C-33..C-38) and production need; verify green. Interpretation: omitted PROTO §13's white-paper sentence (only the paper map may mention it); seal bill uses MLKEM_CT_LEN 1088 from hw_types; items 6-8 have no claim row, stated as such.
+
+### P4-04 — b38633b
+
+docs/guide/04-identity-and-lanes.md: registration, delegation fields, Chain/Static, window/scope, lane state with stateDiagram-v2, revocation/supersession, 3 flows (party-registration, chain-delegation, revocation-supersession), rule tables naming rule_4_1/4_2/4_3 tests from source. guide.rs 10 pass, check-docs 4 blocks ok, verify green.
+Interpretation: PROTO 4.2 gives no code for shape failures; the page states the code's E_MALFORMED (window order, max_uses, disallowed lane algorithm). Config key for static algorithm deliberately not named (avoids unlisted-key check).
