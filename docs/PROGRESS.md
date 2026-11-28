@@ -33,7 +33,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-20 Phase 1 end: preflight green, push
 - [x] P2-01 Config keys for the simulation and the benchmark floor
 - [x] P2-02 Applier hook for a ledger under test
-- [ ] P2-03 Participant restart: lanes after a restart
+- [x] P2-03 Participant restart: lanes after a restart
 - [ ] P2-04 hw-sim crate: seeded randomness and the in-memory world
 - [ ] P2-05 hw-sim model written from the protocol
 - [ ] P2-06 hw-sim workload generator and expected outcomes
@@ -205,3 +205,7 @@ Config gained section `sim` (steps 2000, parties 4, fault_rate_ppm 20000 [ASSUMP
 ### P2-02 — 85f6580
 
 hw_ledger::{Applier (apply, state_digest), Canonical, build_batch_with, verify_and_replay_with} exported from lib.rs; build_batch/verify_and_replay delegate with &Canonical (same bytes: tested). Sequencer::{with_applier, restore_with_applier}, Participant::with_applier (replay of batches.log uses it; health digest too). 7 tests across the three crates. Constraint applier-hook-only-in-sim passes: no binary names the *_with forms. hw-sim (P2-03+) should construct sabotaged ledgers through these.
+
+### P2-03 — 0fdb74a
+
+Defect (restart): Participant::new left lane_book empty. Added Keystore::lanes() and Participant::restore_lane_book() (called at the end of construction): rebuilds LaneLocal per keystore lane seed whose delegation is in the replayed state; Static+Open usable; Chain+Open stopped with first_failure = latest replayed record time (holder-rule supersession at next sync); non-open lanes stopped+reanchored; stray seeds ignored; pinned flag not recoverable (comes back unpinned). Counters/pending/resign queue start empty (documented). 6 tests in tests/restart.rs. Note: construction replays only the local batches.log; fresher batches arrive at the first sync.
