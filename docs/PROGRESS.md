@@ -32,7 +32,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
 - [x] P1-20 Phase 1 end: preflight green, push
 - [x] P2-01 Config keys for the simulation and the benchmark floor
-- [ ] P2-02 Applier hook for a ledger under test
+- [x] P2-02 Applier hook for a ledger under test
 - [ ] P2-03 Participant restart: lanes after a restart
 - [ ] P2-04 hw-sim crate: seeded randomness and the in-memory world
 - [ ] P2-05 hw-sim model written from the protocol
@@ -201,3 +201,7 @@ Manual check: NOT VERIFIED (human)
 ### P2-01 — 0cd6e1b
 
 Config gained section `sim` (steps 2000, parties 4, fault_rate_ppm 20000 [ASSUMPTION, tuned P2-14], soak_seeds 200 [ASSUMPTION, tuned P2-14]) and bench.floor_ratio_ppm 500000 [ASSUMPTION, tuned P3-08]; KEYS now 30, wired through get/set/TOML/env (HW_SIM_*, HW_BENCH_FLOOR_RATIO_PPM); forwarded in compose.yaml and compose.bench.yaml. Tests: 4 in config_defaults.rs. SPEC table unchanged (no default changed).
+
+### P2-02 — 85f6580
+
+hw_ledger::{Applier (apply, state_digest), Canonical, build_batch_with, verify_and_replay_with} exported from lib.rs; build_batch/verify_and_replay delegate with &Canonical (same bytes: tested). Sequencer::{with_applier, restore_with_applier}, Participant::with_applier (replay of batches.log uses it; health digest too). 7 tests across the three crates. Constraint applier-hook-only-in-sim passes: no binary names the *_with forms. hw-sim (P2-03+) should construct sabotaged ledgers through these.
