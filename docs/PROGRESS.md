@@ -65,17 +65,17 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-14 Phase 3 end: preflight green, push
 - [x] P4-01 Guide skeleton: actors, glossary and the test file
 - [x] P4-02 scripts/check-docs.sh
-- [ ] P4-03 Guide page: cryptography {stream: guide-protocol}
+- [~] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [ ] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [ ] P4-05 Guide page: submissions {stream: guide-protocol}
 - [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
-- [ ] P4-08 Guide page: quantum day {stream: guide-system}
+- [~] P4-08 Guide page: quantum day {stream: guide-system}
 - [ ] P4-09 Guide page: adversary {stream: guide-system}
 - [ ] P4-10 Guide page: running and operating {stream: guide-system}
 - [ ] P4-11 Guide page: code map {stream: guide-system}
 - [ ] P4-12 Guide page: verification {stream: guide-system}
-- [ ] P4-13 Guide page: the problem {stream: guide-context}
+- [x] P4-13 Guide page: the problem {stream: guide-context}
 - [ ] P4-14 Guide page: limitations {stream: guide-context}
 - [ ] P4-15 Guide page: white paper map {stream: guide-context}
 - [ ] P4-16 Guide page: prior art {stream: guide-context}
@@ -333,3 +333,7 @@ docs/guide/02-actors.md (actors, 8-row holds/signs/sees/trusted table, 7-row tru
 ### P4-02 — b31c891
 
 scripts/check-docs.sh [--runner container|npx] [files]: extracts each mermaid block, renders with mermaid-cli 11.4.2 via ghcr.io/mermaid-js/mermaid-cli/mermaid-cli@sha256:99c983b3ab4e14033f2880bc1b9de17e5090b4515dabd63fe9cf8c0ae6130956 (fallback npx at the same version, says which path ran), names file + block number of each failure, fails on no block. preflight: step `docs` after vectors (late; --no-docker uses --runner npx). check_docs_script.rs 6 tests, preflight_script.rs +2 (existing indexes moved to 16 steps). Real run: passes on docs/guide/02-actors.md (1 block); fails (exit 1, 'scratch.md block 1 does not render', block 2 ok) on a scratch file with a broken sequence diagram; fails on a file with no block. The npx path was not run for real (it downloads a browser); only its command line is tested with a fake npx. verify green.
+
+### P4-13 — c9f21a6
+
+docs/guide/01-problem.md written; verify green (guide.rs passes). Interpretation: scheme sig/pk sizes have no claim id, so they cite thresholds.toml keys; ratios (10.4, 37.8, 51.7, 123, ~4.5, ~0.54, ~840, ~7) computed from those and C-21..C-30. States honestly that ML-DSA-44 verify is faster than P-256 here (C-26 vs C-30); only bytes are claimed as saved.
