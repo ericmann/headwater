@@ -57,7 +57,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-06 scripts/evidence.sh
 - [x] P3-07 Evidence run: baselines from three full benchmark runs
 - [x] P3-08 Tuning: benchmark floor ratio
-- [ ] P3-09 docs/api.md and the route test
+- [x] P3-09 docs/api.md and the route test
 - [ ] P3-10 Claims ledger and README claim ids
 - [ ] P3-11 Storyboard and hw tour check
 - [ ] P3-12 hw tour build and docs/video/README.md
@@ -301,3 +301,7 @@ evidence.sh --write-baselines ran once on 38125f9: exit 0, 2170 s, out/evidence/
 ### P3-08 — c341320
 
 Measurement: lowest/median per gated key, full (three full runs of RESULTS.md) smallest 0.7774 e2e.direct-mldsa44.tps (47.83/62.73/61.53); quick (three fresh bench.sh --quick) smallest 0.516 e2e.headwater-p256.tps (215.0/423.67/416.67; a cold first run). Rule -> r 0.516 -> (0.516-0.25)x1e6 = 266000 -> default 500000 -> 250000 (config.rs, config_defaults.rs; the new-keys override test now uses 375000). SPEC 5's table now disagrees (says 500000). After: check at 250000 PASSES a normal quick run and the 215.0 outlier (which fails at 500000); a quick run with HW_BATCH_INTERVAL_MS=10 (headwater-p256 186.0 vs baseline 432.67, 43 percent; ed25519 206.67 vs 658.33) PASSES at 250000, i.e. NOT caught, and FAILS at 500000. Recorded in docs/tuning/bench-floor.md. hw-bench tests/check.rs now takes the default floor from Config (the binary under test uses it). kukulu_verify green incl. quick bench + check. Carry-forward for HANDOFF: the quick e2e gate is host-load sensitive; at 250000 a halving of throughput is not caught.
+
+### P3-09 — 522077f
+
+docs/api.md: one ## per service (sequencer, participant, adversary control API, adversary forwarding tap), one ### METHOD path per route as declared; fields read from the handlers (lanes: kind,count,scope,alg,not_before,not_after,supersedes; commands: command_hex,co_authorizations,lane,submission_id,max_sequencing_time; resubmitted_as on submissions). Debug routes name HW_DEBUG_QUEUE / HW_DEBUG_DROP and the 404 without. Test parses .route() lines of the three router files (a two-method route counts twice), both ways. Interpretation: tap has no .route() (fallback proxy), documented as GET/POST /{path}, checked by test. verify green.
