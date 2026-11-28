@@ -67,7 +67,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-02 scripts/check-docs.sh
 - [x] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [x] P4-04 Guide page: identity and lanes {stream: guide-protocol}
-- [~] P4-05 Guide page: submissions {stream: guide-protocol}
+- [x] P4-05 Guide page: submissions {stream: guide-protocol}
 - [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
@@ -367,3 +367,8 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P4-15 — 6d94e0a
 
 docs/guide/14-white-paper-map.md written: five-sentence design, six part sections with guide pages/PROTO/scenarios/claims, open items. Pages not yet written are named in backticks, not linked. verify green.
+
+### P4-05 — 2e3dd4a
+
+docs/guide/05-submissions.md: commands/authorizations/submissions, three stages, flowchart of rules, '### Rule 1'..'### Rule 12' each with a 'Test: `name`' line (names from crates/hw-ledger/tests), pipelining + holder rule, flow pipelining-drop-reanchor (uses `P-x S` dropped arrow), 25-code table. guide.rs 10 pass, check-docs 2 blocks ok, verify green.
+Interpretation: code checks authorization count (E_MALFORMED) before rule 1; documented as pre-rule check. PROTO gives no code for it. Rule 7 has no rejection ('none').
