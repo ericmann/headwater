@@ -31,3 +31,13 @@ None required: every manual check is replaced by `./scripts/preflight.sh`. Phase
 ## For a reviewer
 
 The guide cites `docs/protocol.md` and never states a rule it lacks; every fact shared with code is test-checked. `scripts/fresh-clone.sh` clones HEAD, so untracked files cannot make preflight pass.
+
+## Round 1
+
+Branch build/2026-11-27-2, head 1208fc1. Tasks: 83 done, 0 blocked, 0 skipped (R1-01 to R1-03 this round).
+
+- R1-01: `check_i7` now excuses a commitment-mismatch loss only when a sequenced send of the intent carries authorizations from more than one distinct party (Interpretation: decided from the Submission envelope, not the step kind). Tests: two `i7_*` tests in `crates/hw-sim/tests/invariants.rs`; `docs/testing/simulation.md` updated.
+- R1-02: `crates/hw-sim/tests/regressions.rs` replays seed 1, 60 steps, 3 parties, 200000 ppm and holds every invariant; it fails with the `restore_lane_book` line removed. Seed 1 still reproduced, so no sweep.
+- R1-03: three `check_fails_on_*` fixtures in `crates/hw-cli/tests/tour_check.rs` (qubit, brace, placeholder name).
+- The tools did not offer `kukulu_mutate` to this implementer. Each mutant was applied in a throwaway git worktree outside the repo and run with the task's filter. R1-02 and R1-03 mutants were killed. The R1-01 mutant (restoring the any-kind excuse) was not run; the reviewer should run it.
+- Human checks: none.
