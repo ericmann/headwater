@@ -9,6 +9,10 @@ Breaking: no
 - The GitHub workflow is reduced to one `./scripts/preflight.sh` step and stays on-demand only.
 - One HTTP timeout function (`hw_sequencer::boot::http_timeout`) replaces four copies of the formula; the adversary retry loop is pinned by a test.
 - Three automated checks replace manual ones: spike versions against `Cargo.lock`, PROTO section 3 sizes against `hw-crypto`, PROTO section 13 limitations against the README.
+- Vector provenance: every vector directory has a `SOURCE.toml` (upstream URL and SHA-256, ids, hash of the extract); `extract.py` regenerates the files and `scripts/check-vectors.sh` re-fetches and compares them (`preflight.sh` runs it, offline under `--quick`).
+- Structured and normalised transcripts: each scenario writes `<id>.json` and `<id>.norm.txt` beside its text, with typed measured values; the normalised in-process and compose transcripts are compared with golden files under `docs/transcripts/`, written only by `scripts/bless-transcripts.sh`.
+- Assertion ids and negative controls: every `Expect:` line of `docs/scenarios.md` (44) has an id `S<n>-E<k>` and a test that alters one value behind a `Tamper` environment and checks that exactly that assertion fails.
+- Mutation pass: `scripts/mutants.sh` (cargo-mutants 27.1.0) and `docs/testing/mutants.md`; the survivors of the restricted pass are killed by new tests or classified, and `mutants.sh --check` runs under `preflight.sh --full`.
 
 ## [0.1.0]
 
