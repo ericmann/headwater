@@ -6,6 +6,7 @@
 
 pub mod arithmetic;
 pub mod check;
+pub mod digest_sweep;
 pub mod e2e;
 pub mod inprocess;
 pub mod machine;

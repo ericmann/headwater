@@ -14,6 +14,7 @@ use hw_bench::{
     config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess, run_static,
     write_results,
 };
+use hw_bench::{digest_sweep, sweeps};
 use hw_cli::client::HttpParticipant;
 use hw_cli::envnames;
 use std::path::PathBuf;
@@ -68,6 +69,12 @@ enum Cmd {
         /// The Markdown file to write.
         #[arg(long)]
         out: PathBuf,
+    },
+    /// Time `state_digest` and the apply rate against the number of active contracts.
+    DigestSweep {
+        /// Small counts, to check that the machinery works.
+        #[arg(long)]
+        quick: bool,
     },
     /// Compare a results file with the committed thresholds.
     Check {
@@ -171,6 +178,20 @@ fn run(cli: &Cli) -> Result<(), String> {
                 _ => return Err("name --in, or --median with --runs".to_string()),
             };
             write_text(out, &report)
+        }
+        Cmd::DigestSweep { quick } => {
+            let config = config_from_env()?;
+            let (counts, probe): (&[u64], u64) = if *quick {
+                (
+                    &sweeps::DIGEST_SWEEP_COUNTS_QUICK,
+                    sweeps::DIGEST_SWEEP_PROBE_QUICK,
+                )
+            } else {
+                (&sweeps::DIGEST_SWEEP_COUNTS, sweeps::DIGEST_SWEEP_PROBE)
+            };
+            let rows = digest_sweep::measure(&config, counts, sweeps::DIGEST_SWEEP_RUNS, probe)?;
+            print!("{}", digest_sweep::render(&rows));
+            Ok(())
         }
         Cmd::Check {
             results,

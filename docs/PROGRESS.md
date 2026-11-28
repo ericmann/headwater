@@ -52,7 +52,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-01 Benchmark keys, scheme sizes and the Docker version
 - [x] P3-02 hw-bench median and the side-by-side report
 - [x] P3-03 hw-bench check and thresholds.toml
-- [ ] P3-04 Tuning: state digest cost
+- [~] P3-04 Tuning: state digest cost
 - [ ] P3-05 Evidence slots
 - [ ] P3-06 scripts/evidence.sh
 - [ ] P3-07 Evidence run: baselines from three full benchmark runs

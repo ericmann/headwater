@@ -112,3 +112,44 @@ fn inprocess_command_merges_into_existing_results() {
     assert_eq!(written.storage.as_ref().unwrap().len(), 5);
     assert!(written.quick);
 }
+
+#[test]
+fn digest_sweep_reports_a_row_per_contract_count() {
+    use hw_bench::digest_sweep::{measure, render};
+    use hw_bench::sweeps::{DIGEST_SWEEP_COUNTS, DIGEST_SWEEP_COUNTS_QUICK};
+    // The lists are in increasing order, and the full one reaches far past the quick one.
+    assert!(DIGEST_SWEEP_COUNTS_QUICK.windows(2).all(|w| w[0] < w[1]));
+    assert!(DIGEST_SWEEP_COUNTS.windows(2).all(|w| w[0] < w[1]));
+    assert!(DIGEST_SWEEP_COUNTS.last() > DIGEST_SWEEP_COUNTS_QUICK.last());
+
+    let config = Config::default();
+    let counts = [5u64, 40, 120];
+    let rows = measure(&config, &counts, 3, 20).unwrap();
+    assert_eq!(rows.len(), counts.len());
+    for (row, want) in rows.iter().zip(counts) {
+        assert_eq!(row.contracts, want);
+        assert!(row.digest_ns > 0, "{row:?}");
+        assert_eq!(row.applied, 20);
+        assert!(row.apply_per_second > 0.0, "{row:?}");
+    }
+    // More contracts, more to hash: the digest of the largest state costs more than the
+    // smallest's.
+    assert!(rows[2].digest_ns > rows[0].digest_ns, "{rows:?}");
+    let table = render(&rows);
+    assert_eq!(table.lines().count(), 2 + counts.len());
+    for want in counts {
+        assert!(table.contains(&format!("| {want} |")), "{table}");
+    }
+    // The command prints the same table for its quick list.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_hw-bench"))
+        .args(["digest-sweep", "--quick"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.lines().count(), 2 + DIGEST_SWEEP_COUNTS_QUICK.len());
+}
