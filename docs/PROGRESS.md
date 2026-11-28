@@ -29,7 +29,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P1-16 scripts/mutants.sh
 - [x] P1-17 Mutation pass: run and record
 - [x] P1-18 Mutation survivors in hw-types and hw-contracts
-- [ ] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
+- [x] P1-19 Mutation survivors in hw-ledger and lane_key.rs; mutants --check in preflight
 - [ ] P1-20 Phase 1 end: preflight green, push
 - [ ] P2-01 Config keys for the simulation and the benchmark floor
 - [ ] P2-02 Applier hook for a ledger under test
@@ -187,3 +187,7 @@ docs/testing/mutants.md committed. Restricted scope (full = 682 mutants, project
 ### P1-18 — 42a2465
 
 7 new tests in hw-types/tests/canon.rs kill all 11 canon.rs survivors (Display, Writer::raw/is_empty/as_slice, Reader::max_len, Reader::count >=, Encode for str); rows moved to the Killed table (now 15 rows); hw-contracts not in the restricted pass so no rows (stated in the file; hw-contracts, rest of hw-types and lane_key.rs remain unmutated - open item for the handoff). mutants.sh --check batched into one cargo-mutants run (regex per row joined by |; rows judged against caught/missed/timeout lists; a row that generates no mutant fails): 15 rows in 8m24s, exit 0. mutants_script.rs: 10 tests; fake-cargo.sh FAKE_MUTANTS_CAUGHT_LIST / _MISSED_LIST replace FAKE_MUTANTS_MISS_RE.
+
+### P1-19 — 9ff1a9a
+
+hw-ledger: tests/hashes.rs (4 tests, hash == h(tag, preimage) and distinct inputs differ) kills 8 hashes.rs mutants; submission_link.rs boundary test kills structural_checks >=. Equivalent (5): root_from_path ^ -> | (sib only compared with n; idx < n invariant) and 4 merkle loops that cannot end (timeouts). Survivors table empty; Totals gained the final classification line; Killed table has 24 rows. mutants.sh --check on all 24: caught, 11m53s. preflight.sh: step `mutants` (flags late full) -> `SKIPPED (no --full)`; precedence --quick, --no-docker, no --bench, no --full, after failure. preflight_script.rs now 10 steps / 14 tests. Open item for handoff: hw-contracts, rest of hw-types and lane_key.rs were not mutated (restricted scope).
