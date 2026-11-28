@@ -44,7 +44,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-11 hw-sim command line, fixed seed list and simulation.md
 - [x] P2-12 Sabotage tests
 - [x] P2-13 scripts/soak.sh
-- [ ] P2-14 Tuning: simulation fault rate and soak size
+- [x] P2-14 Tuning: simulation fault rate and soak size
 - [ ] P2-15 Command-line pieces the scripts need
 - [ ] P2-16 scripts/smoke.sh
 - [ ] P2-17 scripts/recovery.sh
@@ -249,3 +249,7 @@ tests/sabotage.rs: AcceptsSpentKey (Chain lane, index <= lane.state.uses with ca
 ### P2-13 — 14977f0
 
 scripts/soak.sh (strict mode; --seeds/--from passed through, anything else exit 2; cargo run --release --locked -q -p hw-sim --bin hw-sim -- soak ...; exits with the binary's status, non-zero when the last line is not "soak: <n>=1+ seeds, <k> failed"); preflight step "soak|./scripts/soak.sh|late" after demo (11 steps; preflight_script.rs indexes shifted). 5 new tests + 1 soak_step_runs_without_docker. Finding from the first full-length soak (seed 3, 2000 steps): the 5 ms Execute deadline guard was below the batch interval; fixed in hw-sim (Directory::guard = 3 batch intervals; separate commit). IMPORTANT for P2-14: the simulation is ML-DSA bound: about 2 CPU-minutes per 2000-step seed in release (16 seeds 9 min on 8 cores; 8 seeds via soak.sh 4m06). At the default 200 seeds the extra verify ./scripts/soak.sh (30 min limit) cannot finish, so it was NOT run through kukulu_verify (files verified excluded crates/hw-sim); sim.soak_seeds must come down in P2-14 (decision rule gives the minimum, 10).
+
+### P2-14 — d4d72ca
+
+Measurement (hw-sim soak --seeds 32, release, 2000 steps, 4 parties): fault rate 5000 ppm: 0 failing, all six kinds 32/32 seeds, 42480 commands expected, 1583 hit, 1531 recovered, 52 lost, 928 s. 20000 (before): 0 failing, all kinds 32/32, 43769 / 6448 / 5638 / 810, 1137 s. 80000: 0 failing, all kinds 32/32, 43157 / 22150 / 15377 / 6773, 2753 s. Rule keeps 20000. Soak size: 200 seeds estimated at about 7100 s (35.5 s/seed; not timed three times, infeasible), rule gives 3.4 -> floor 10; default changed 200 -> 10 in config.rs and config_defaults.rs; ./scripts/soak.sh at 10 seeds: 446 s, 440 s, 449 s (median 446 s, still above SPEC's two minutes). SPEC 5's table now disagrees (sim.soak_seeds 200). Also in this task: soak summary prints per-kind seed counts and recovered/lost commands (cli.rs, RunResult.resubmitted); DEFECT in hw-participant found by heavy faults and fixed: lanes whose delegation was accepted after a restart's log replay were never adopted (process_outcomes now calls restore_lane_book; test a_lane_accepted_after_the_restart_replay_is_adopted_at_the_next_sync). Tables in docs/tuning/simulation.md. kukulu_verify green incl. demo.sh all and soak.sh.
