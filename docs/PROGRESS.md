@@ -69,7 +69,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-04 Guide page: identity and lanes {stream: guide-protocol}
 - [x] P4-05 Guide page: submissions {stream: guide-protocol}
 - [x] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
-- [~] P4-07 Guide page: contracts {stream: guide-protocol}
+- [x] P4-07 Guide page: contracts {stream: guide-protocol}
 - [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [x] P4-09 Guide page: adversary {stream: guide-system}
 - [x] P4-10 Guide page: running and operating {stream: guide-system}
@@ -401,3 +401,8 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P4-17 — 71066aa
 
 docs/guide/16-design-rationale.md written, 10 decisions, every named test grepped to exist. Interpretation: "contracts never contain a key/hash/delegation id" is not a PROTO rule, so the page labels it a design decision followed by built-in templates and cites digest tests; Merkle bytes (320/512/640) labelled arithmetic from RESULTS Measurement 9; the "why" text for SLH-DSA default and no-grace is the design's reasoning, marked as such. verify green.
+
+### P4-07 — c498605
+
+docs/guide/07-contracts.md: templates, interpreter rules and codes, atomicity, state digest, Iou/Treasury/Proposal table and choices, k-of-n without threshold signature, flows multi-party-authorize (Operator + POST /v1/authorize) and treasury-propose-approve-execute. guide.rs 10 pass, check-docs 2 blocks ok, verify green.
+Interpretation: 'no key/key hash/delegation id in contracts' stated as a property of built-in template arguments (PROTO has no such rule); 16-design-rationale should cite it the same way.
