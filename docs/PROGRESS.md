@@ -63,7 +63,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-12 hw tour build and docs/video/README.md
 - [x] P3-13 scripts/tour.sh and the tour step of preflight
 - [x] P3-14 Phase 3 end: preflight green, push
-- [ ] P4-01 Guide skeleton: actors, glossary and the test file
+- [x] P4-01 Guide skeleton: actors, glossary and the test file
 - [ ] P4-02 scripts/check-docs.sh
 - [ ] P4-03 Guide page: cryptography {stream: guide-protocol}
 - [ ] P4-04 Guide page: identity and lanes {stream: guide-protocol}
@@ -325,3 +325,7 @@ scripts/tour.sh: demo.sh S1 S2 S5 S6 S10 S8 S11 S12; reuses out/bench/results.js
 ### P3-14 — 0a93ca7
 
 Phase 3 end. kukulu_verify (no files) green. ./scripts/preflight.sh --bench ended preflight: PASS: typecheck, fmt, clippy, headers, deps PASS; test 388s; vectors 3s; demo 145s; smoke 12s; recovery 33s; soak 451s; bench 79s; bench-check 7s; tour 0s; mutants SKIPPED (no --full). CHANGELOG 0.2.0 extended (hw-bench median/check/evidence, thresholds.toml, floor_ratio_ppm 250000 with SPEC 5 disagreement, digest cache not kept, evidence.sh, api.md, CLAIMS.md and README claim ids, storyboard/hw tour/tour.sh). Push: pushed build/2026-11-27-2 to origin (eaefef7..0a93ca7). Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-01 — b761f23
+
+docs/guide/02-actors.md (actors, 8-row holds/signs/sees/trusted table, 7-row trust table naming scenarios, one flowchart, '## Names used in diagrams' with the 13 names), docs/guide/glossary.md (66 terms), crates/hw-cli/tests/guide.rs (10 tests; each check is a text function also run on a failing fixture). Alias-form lifelines are checked by alias; message ends must be declared ids. verify green.
