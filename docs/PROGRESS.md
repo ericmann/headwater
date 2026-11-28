@@ -55,7 +55,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-04 Tuning: state digest cost
 - [x] P3-05 Evidence slots
 - [x] P3-06 scripts/evidence.sh
-- [~] P3-07 Evidence run: baselines from three full benchmark runs
+- [x] P3-07 Evidence run: baselines from three full benchmark runs
 - [ ] P3-08 Tuning: benchmark floor ratio
 - [ ] P3-09 docs/api.md and the route test
 - [ ] P3-10 Claims ledger and README claim ids
@@ -293,3 +293,7 @@ hw-cli demo/blocks.rs: block_lines(json, assertion), block_range, assertion_held
 ### P3-06 — 078be58
 
 scripts/evidence.sh [--runs n] [--write-baselines]: empties out/evidence; demo.sh all (stop on failure); copies non-.norm transcripts; bench.sh (full) n times (default 3) copying results.json to out/evidence/bench/run-<i>.json; hw-bench median -> bench/median.json; hw-bench report --median --runs -> docs/bench/RESULTS.md; hw-bench evidence (commit from HW_GIT_COMMIT or short hash, uname -srm, docker server version) -> machine.json/slots.json/EVIDENCE.md; with --write-baselines also hw-bench thresholds --median --out docs/bench/thresholds.toml (never touched otherwise). Invalid --runs / unknown flag exit 2. 7 tests with stub demo.sh/bench.sh, fake cargo (fixtures/fake-cargo.sh now plays hw-bench) and fake docker. kukulu_verify green incl. demo.sh all. P3-07 runs it (about 40 minutes: 3 full benches at ~11-12 min plus demo and build).
+
+### P3-07 — bc1f96c
+
+evidence.sh --write-baselines ran once on 38125f9: exit 0, 2170 s, out/evidence/slots.json has 20 non-empty slots, machine.json (AMD Ryzen 5 3400G, 8 cores, Docker 29.10.1, kernel 7.2.15). thresholds.toml now has all five tables ([full] 15 keys, [quick] 12, [sizes] 28, [timings], [machine]); [quick] from three bench.sh --quick runs. RESULTS.md regenerated side by side (3 runs). check passes on run-1.json (full) and on the quick result. Measurement (full runs: run1, run2, run3 -> median, spread): e2e.headwater-p256.tps 293.03/294.3/289.23 -> 293.03 false; ed25519 180.07/158.0/174.8 -> 174.8 true; direct-ecdsa 61.73/81.47/69.73 -> 69.73 true; direct-mldsa44 47.83/62.73/61.53 -> 61.53 true; inprocess.headwater-p256.apply_per_second 2695.96/2635.24/2745.55 -> 2695.96 false; 26 keys flagged (listed in the commit). First kukulu_verify failed the quick check on a busy host (p256 71.3 tps vs floor 216.3); re-verified green with 424.3; the quick gate is host-load sensitive (P3-08 tunes the floor). HANDOFF: a stray container hwdbg-adversary-1 from an earlier session was left running on the host (not ours to stop here).
