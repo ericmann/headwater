@@ -343,3 +343,57 @@ fn fault_free_seeds_hold_every_invariant() {
         assert_eq!(r.intents.len(), 250, "seed {}", r.seed);
     }
 }
+
+fn mismatch_entry(id: SubmissionId, parties: &[u8]) -> Entry {
+    let auths = parties
+        .iter()
+        .map(|p| hw_types::records::Authorization {
+            party: PartyId([*p; 32]),
+            delegation_id: hw_types::ids::DelegationId([0; 32]),
+            index: 0,
+            pk: vec![],
+            c_next: [0; 32],
+            sig: vec![],
+        })
+        .collect();
+    let command = Command::Create {
+        template: "Iou".into(),
+        args: vec![],
+    };
+    Entry {
+        record_time: 1,
+        envelope: Envelope::Submission(new_submission(DomainId([0; 32]), id, 0, command, auths)),
+        outcome: Outcome::Rejected(Reject::CommitmentMismatch).to_u8(),
+    }
+}
+
+#[test]
+fn i7_flags_a_single_party_command_lost_to_commitment_mismatches() {
+    let i = intent(7, Expect::Accepted, vec![sid(1)]);
+    let entries = [mismatch_entry(sid(1), &[1])];
+    let v = check_i7(
+        std::slice::from_ref(&i),
+        &entries,
+        &[fault(8)],
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(v.invariant, "I7");
+    assert_eq!(v.step, Some(7));
+}
+
+#[test]
+fn i7_excuses_a_multi_party_submission_desynced_by_a_fault() {
+    let mut i = intent(7, Expect::Accepted, vec![sid(1)]);
+    i.kind = StepKind::TreasuryCreate;
+    let entries = [mismatch_entry(sid(1), &[1, 2])];
+    assert!(
+        check_i7(
+            std::slice::from_ref(&i),
+            &entries,
+            &[fault(8)],
+            &BTreeMap::new()
+        )
+        .is_none()
+    );
+}

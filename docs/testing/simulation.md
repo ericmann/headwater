@@ -86,8 +86,10 @@ A dropped or held command, and a command a participant signs again after a
 naming the contracts, lanes and parties such a command touched (`Directory` taints), and I7
 asks only that a step with a fault recorded against it is never accepted when it should be
 rejected, not that it carries the exact code. A command whose every send was refused with
-`E_COMMITMENT_MISMATCH` in a run with faults is excused, because participants do not re-sign
-a submission assembled from several parties' links.
+`E_COMMITMENT_MISMATCH` in a run with faults is excused only when a sequenced send carried
+authorizations from more than one party, because participants do not re-sign a submission
+assembled from several parties' links; a single-party command lost that way is an I7
+violation.
 
 ## Sabotage
 

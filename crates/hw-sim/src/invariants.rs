@@ -328,9 +328,14 @@ pub fn check_i7(
     resubmitted: &BTreeMap<SubmissionId, SubmissionId>,
 ) -> Option<Violation> {
     let mut by_id: BTreeMap<SubmissionId, Vec<u8>> = BTreeMap::new();
+    let mut multi_party: BTreeSet<SubmissionId> = BTreeSet::new();
     for e in entries {
         if let Envelope::Submission(s) = &e.envelope {
             by_id.entry(s.submission_id).or_default().push(e.outcome);
+            let parties: BTreeSet<_> = s.authorizations.iter().map(|a| a.party).collect();
+            if parties.len() > 1 {
+                multi_party.insert(s.submission_id);
+            }
         }
     }
     let fail = |intent: &Intent, detail: String| {
@@ -377,8 +382,11 @@ pub fn check_i7(
                 // In a run with faults, a command whose every send was refused for a
                 // lane-level reason (a revealed key that does not match the open commitment)
                 // met a lane an injected fault had put out of step: the participant does not
-                // re-sign a submission assembled from several parties' links.
+                // re-sign a submission assembled from several parties' links. Only a
+                // sequenced submission carrying authorizations from more than one party
+                // is excused.
                 let desynced = !faults.is_empty()
+                    && ids.iter().any(|id| multi_party.contains(id))
                     && ids.iter().any(|id| by_id.contains_key(id))
                     && ids.iter().all(|id| {
                         by_id.get(id).is_none_or(|v| {
