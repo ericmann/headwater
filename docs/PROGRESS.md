@@ -56,7 +56,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-05 Evidence slots
 - [x] P3-06 scripts/evidence.sh
 - [x] P3-07 Evidence run: baselines from three full benchmark runs
-- [ ] P3-08 Tuning: benchmark floor ratio
+- [~] P3-08 Tuning: benchmark floor ratio
 - [ ] P3-09 docs/api.md and the route test
 - [ ] P3-10 Claims ledger and README claim ids
 - [ ] P3-11 Storyboard and hw tour check

@@ -201,7 +201,7 @@ impl Default for Bench {
             lane_sweep: vec![1, 2, 4, 8, 16],
             target_tps: 10000,
             allow_classical_static: false,
-            floor_ratio_ppm: 500000,
+            floor_ratio_ppm: 250000,
         }
     }
 }

@@ -29,7 +29,7 @@ const SPEC_TABLE: [(&str, &str); 30] = [
     ("bench.lane_sweep", "1,2,4,8,16"),
     ("bench.target_tps", "10000"),
     ("bench.allow_classical_static", "false"),
-    ("bench.floor_ratio_ppm", "500000"),
+    ("bench.floor_ratio_ppm", "250000"),
     ("sim.steps", "2000"),
     ("sim.parties", "4"),
     ("sim.fault_rate_ppm", "20000"),
@@ -167,8 +167,8 @@ const NEW_KEYS: [(&str, &str, &str); 5] = [
     ("sim.soak_seeds", "9", "[sim]\nsoak_seeds = 9\n"),
     (
         "bench.floor_ratio_ppm",
-        "250000",
-        "[bench]\nfloor_ratio_ppm = 250000\n",
+        "375000",
+        "[bench]\nfloor_ratio_ppm = 375000\n",
     ),
 ];
 
