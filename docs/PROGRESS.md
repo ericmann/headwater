@@ -35,7 +35,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-02 Applier hook for a ledger under test
 - [x] P2-03 Participant restart: lanes after a restart
 - [x] P2-04 hw-sim crate: seeded randomness and the in-memory world
-- [ ] P2-05 hw-sim model written from the protocol
+- [x] P2-05 hw-sim model written from the protocol
 - [ ] P2-06 hw-sim workload generator and expected outcomes
 - [ ] P2-07 hw-sim runner
 - [ ] P2-08 hw-sim invariants I1 to I7
@@ -213,3 +213,7 @@ Defect (restart): Participant::new left lane_book empty. Added Keystore::lanes()
 ### P2-04 — b201a55
 
 hw-sim crate (lib only for now): rng.rs (SimRng: next_u64 = H("hw-sim/rng/v1", seed||stream||counter), fill, below, chance_ppm), world.rs (World::new(seed, config, parties, applier, dir): ML-DSA-65 roots, keys from stream 0, participants on streams 1+i, SimLink pass-through, sequencer log under dir/sequencer/batches.log; tick/sync/sync_all/advance_ms/node/sequencer/batches/governance/log_path/genesis). START_MICROS and NODE_STREAM_BASE are pub consts. Added hw-sim to root manifest, check-deps.sh and dep_direction.rs. Deps: clap and tempfile declared but unused yet. Fixed S10 golden churn (see commit): the golden must not embed Cargo.lock's size.
+
+### P2-05 — 13a47b8
+
+hw-sim/src/model.rs: Model::observe(record_time, envelope, outcome) with the PROTO effects (registration, delegation+supersession, revocation, quantum day, submission link effects by outcome code, contract table of PROTO 10, contract_id(sid, index) pub fn). Queries: is_registered/parties/lane/lanes/lanes_of/contract/contracts/ious/ious_of/treasuries/proposals/quantum_day/quantum_day_effective_at/quantum_day_pending/issued/redeemed/supply. Types exported from lib.rs (Model, ModelLane, ModelContract, IouView, LaneKind). BadSignature: Chain lane Closed, link not consumed. Multi-authorization rejection sets lane.unknown. 10 tests. The strings hw_ledger / hw_contracts::interpreter appear nowhere in model.rs (constraint).
