@@ -110,4 +110,9 @@ impl Keystore {
     pub fn lane(&self, id: &DelegationId) -> Option<&StoredKey> {
         self.lanes.get(id)
     }
+
+    /// The ids of every stored lane seed.
+    pub fn lanes(&self) -> Vec<DelegationId> {
+        self.lanes.keys().copied().collect()
+    }
 }

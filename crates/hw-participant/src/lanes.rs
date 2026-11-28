@@ -292,6 +292,59 @@ impl Participant {
         Ok(ids)
     }
 
+    /// Rebuild the lane book after a restart, from the lane seeds in the keystore and
+    /// the delegations in the replayed state.
+    ///
+    /// Only lanes whose delegation the ledger accepted come back; a seed whose
+    /// delegation never was is ignored. An open `Static` lane is usable as it is:
+    /// replay protection is the submission id. An open `Chain` lane comes back
+    /// stopped, with its first failure at the latest replayed record time: after a
+    /// restart the participant cannot know that nothing it signed on the lane is still
+    /// unsequenced, and PROTO section 6.2 then requires it to stop using the lane, so the
+    /// holder-rule path supersedes it the next time outcomes are processed. A lane the
+    /// ledger no longer has open comes back stopped and already re-anchored, so nothing
+    /// replaces it. A lane created with an explicit window comes back unpinned: the
+    /// delegation does not record that it was pinned.
+    ///
+    /// Only the ledger's view survives a restart. Counters kept in memory (root
+    /// signature counts, re-anchor counts and their log, pending and held submissions,
+    /// the resign queue) start empty.
+    pub(crate) fn restore_lane_book(&mut self) {
+        for id in self.keystore.lanes() {
+            if self.lane_book.contains_key(&id) {
+                continue;
+            }
+            let Some(ledger) = self.state.lanes.get(&id) else {
+                continue;
+            };
+            let delegation = &ledger.delegation;
+            let (kind, alg) = match &delegation.kind {
+                DelegationKind::Chain { alg, .. } => (LaneKind::Chain, *alg),
+                DelegationKind::Static { alg, .. } => (LaneKind::Static, *alg),
+            };
+            let Some(alg) = AlgId::from_u8(alg) else {
+                continue;
+            };
+            let open = ledger.state.status == LaneStatus::Open;
+            let stopped = !open || kind == LaneKind::Chain;
+            let local = LaneLocal {
+                party: delegation.party,
+                alg,
+                kind,
+                scope: delegation.scope.clone(),
+                pinned: false,
+                not_before: delegation.not_before,
+                not_after: delegation.not_after,
+                next_index: ledger.state.uses.saturating_add(1),
+                in_flight: BTreeSet::new(),
+                stopped,
+                reanchored: !open,
+                first_failure: (open && kind == LaneKind::Chain).then_some(self.latest_record_time),
+            };
+            self.lane_book.insert(id, local);
+        }
+    }
+
     /// The least-loaded open lane of `party` that can take `command` now.
     fn pick_lane(&self, party: &PartyId, command: &Command) -> Option<DelegationId> {
         let registry = Registry::builtin();

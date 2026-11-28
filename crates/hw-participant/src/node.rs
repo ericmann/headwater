@@ -186,6 +186,7 @@ impl Participant {
             }
             node.log = Some(BatchLog::open(&path).map_err(NodeError::Local)?);
         }
+        node.restore_lane_book();
         Ok(node)
     }
 
