@@ -611,6 +611,9 @@ impl Participant {
     /// After a sync: settle what was sequenced, apply the holder rule, re-anchor
     /// lanes that are used up or about to expire, and re-sign failed commands.
     pub(crate) fn process_outcomes(&mut self) {
+        // 0. A lane signed before a restart whose delegation the replayed log did not yet
+        // hold: the ledger has accepted it since, so it joins the lane book now.
+        self.restore_lane_book();
         // 1. Submissions the ledger has now sequenced.
         let sequenced: Vec<SubmissionId> = self
             .pending

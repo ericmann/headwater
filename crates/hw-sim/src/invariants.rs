@@ -303,7 +303,8 @@ pub fn check_i4(
     None
 }
 
-fn is_command(kind: StepKind) -> bool {
+/// A step that submits one command to the ledger.
+pub fn is_command(kind: StepKind) -> bool {
     matches!(
         kind,
         StepKind::IssueIou

@@ -2,10 +2,15 @@
 
 //! The `hw-sim` command line: `run` replays or explores one seed, `soak` runs many.
 
+use crate::faults::Fault;
+use crate::invariants::is_command;
+use crate::oracle::Expect;
 use crate::runner::{Params, RunResult, Violation, run};
 use clap::{Parser, Subcommand};
 use hw_ledger::Applier;
 use hw_types::config::Config;
+use hw_types::records::Envelope;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -70,8 +75,114 @@ fn one_run(seed: u64, params: &Params, config: &Config, applier: Arc<dyn Applier
                 detail: format!("no temporary directory: {e}"),
             }],
             genesis: None,
+            resubmitted: std::collections::BTreeMap::new(),
             config: config.clone(),
         },
+    }
+}
+
+/// The six fault kinds, in the order the summary prints them.
+const KIND_NAMES: [&str; Fault::KINDS] = [
+    "drop",
+    "duplicate",
+    "hold-late",
+    "feed-delay",
+    "restart-participant",
+    "restart-sequencer",
+];
+
+/// What the faults of one or more runs did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FaultStats {
+    pub seeds: u64,
+    /// Seeds in which each kind fired at least once, in `KIND_NAMES` order.
+    pub seeds_with: [u64; Fault::KINDS],
+    /// Commands expected to succeed.
+    pub expected: u64,
+    /// Of those, the ones a fault was recorded against.
+    pub hit: u64,
+    /// Of the hit ones, accepted exactly once all the same.
+    pub recovered: u64,
+    /// Of the hit ones, never accepted: recorded as lost.
+    pub lost: u64,
+}
+
+impl FaultStats {
+    pub fn of(r: &RunResult) -> FaultStats {
+        let mut stats = FaultStats {
+            seeds: 1,
+            ..FaultStats::default()
+        };
+        for (i, name) in KIND_NAMES.iter().enumerate() {
+            stats.seeds_with[i] = u64::from(r.faults.iter().any(|f| f.kind == *name));
+        }
+        let mut accepted: BTreeMap<_, u64> = BTreeMap::new();
+        for e in r.batches.iter().flat_map(|b| b.entries.iter()) {
+            if let Envelope::Submission(s) = &e.envelope
+                && e.outcome == 0
+            {
+                *accepted.entry(s.submission_id).or_insert(0) += 1;
+            }
+        }
+        for intent in &r.intents {
+            if intent.expect != Expect::Accepted || !is_command(intent.kind) {
+                continue;
+            }
+            stats.expected += 1;
+            if !r.faults.iter().any(|f| f.step_no == intent.step_no) {
+                continue;
+            }
+            stats.hit += 1;
+            let mut ids = Vec::new();
+            for first in &intent.submissions {
+                let mut at = *first;
+                ids.push(at);
+                while let Some(next) = r.resubmitted.get(&at) {
+                    if ids.contains(next) {
+                        break;
+                    }
+                    ids.push(*next);
+                    at = *next;
+                }
+            }
+            let n: u64 = ids
+                .iter()
+                .map(|id| accepted.get(id).copied().unwrap_or(0))
+                .sum();
+            if n == 0 {
+                stats.lost += 1;
+            } else {
+                stats.recovered += 1;
+            }
+        }
+        stats
+    }
+
+    pub fn add(&mut self, other: &FaultStats) {
+        self.seeds += other.seeds;
+        for i in 0..Fault::KINDS {
+            self.seeds_with[i] += other.seeds_with[i];
+        }
+        self.expected += other.expected;
+        self.hit += other.hit;
+        self.recovered += other.recovered;
+        self.lost += other.lost;
+    }
+
+    /// The two summary lines.
+    pub fn lines(&self) -> Vec<String> {
+        let kinds: Vec<String> = KIND_NAMES
+            .iter()
+            .zip(self.seeds_with)
+            .map(|(name, n)| format!("{name} {n}/{}", self.seeds))
+            .collect();
+        vec![
+            format!("faults: seeds with at least one: {}", kinds.join(", ")),
+            format!(
+                "commands: {} expected to succeed, {} hit by a fault, {} recovered, {} lost and recorded",
+                self.expected, self.hit, self.recovered, self.lost
+            ),
+        ]
     }
 }
 
@@ -178,6 +289,7 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
     let params = Params::from_config(config);
     let next = AtomicU64::new(0);
     let failures: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+    let totals: Mutex<FaultStats> = Mutex::new(FaultStats::default());
     let threads = std::thread::available_parallelism()
         .map(|p| p.get())
         .unwrap_or(1)
@@ -193,6 +305,9 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
                     }
                     let seed = from.wrapping_add(i);
                     let r = one_run(seed, &params, config, applier.clone());
+                    if let Ok(mut t) = totals.lock() {
+                        t.add(&FaultStats::of(&r));
+                    }
                     if let Some(v) = r.violations.first()
                         && let Ok(mut f) = failures.lock()
                     {
@@ -213,6 +328,13 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
     failed.sort_by_key(|(seed, _)| *seed);
     for (_, line) in &failed {
         say(out, line);
+    }
+    if let Ok(t) = totals.lock()
+        && t.seeds > 0
+    {
+        for line in t.lines() {
+            say(out, &line);
+        }
     }
     say(out, &format!("soak: {n} seeds, {} failed", failed.len()));
     i32::from(!failed.is_empty() || n == 0)

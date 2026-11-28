@@ -112,6 +112,8 @@ pub struct RunResult {
     /// What the run was built from, for replaying its log.
     pub genesis: Option<Genesis>,
     pub config: Config,
+    /// Which submission a participant sent again in place of which.
+    pub resubmitted: std::collections::BTreeMap<SubmissionId, SubmissionId>,
 }
 
 /// What stops a step: a broken invariant, or an error that is an I8 violation.
@@ -213,6 +215,7 @@ pub fn run(
         faults: Vec::new(),
         violations: Vec::new(),
         genesis: None,
+        resubmitted: std::collections::BTreeMap::new(),
         config: config.clone(),
     };
     let world = match World::new(seed, config.clone(), params.parties, applier.clone(), dir) {
@@ -275,6 +278,7 @@ pub fn run(
     if runner.violations.is_empty() {
         runner.final_checks(&result.batches);
     }
+    result.resubmitted = runner.resub_map.clone();
     result.intents = runner.intents;
     result.faults = runner.faults;
     result.violations = runner.violations;

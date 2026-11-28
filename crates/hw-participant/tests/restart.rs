@@ -340,3 +340,49 @@ fn restart_after_an_effective_quantum_day_issues_no_chain_delegation() {
     }
     assert!(!open_lanes(&b, &p, LaneKind::Static).is_empty());
 }
+
+#[test]
+fn a_lane_accepted_after_the_restart_replay_is_adopted_at_the_next_sync() {
+    // Found by the simulation (seed 1, 60 steps, three parties, fault rate 200000 ppm): a
+    // participant that restarted with a batch log that did not yet hold its lane's
+    // delegation never learned of the lane and could not sign again.
+    let e = env();
+    let mut a = start(&e, 1);
+    let party = a.create_party("A").unwrap();
+    settle(&e, &mut a);
+    let ids = a
+        .create_lanes(
+            party,
+            LaneRequest {
+                count: 1,
+                kind: Some(LaneKind::Static),
+                ..LaneRequest::default()
+            },
+        )
+        .unwrap();
+    // The delegation is sequenced, but the participant restarts before it has seen it.
+    e.seq.lock().unwrap().tick();
+    drop(a);
+    let mut a = start(&e, 2);
+    assert!(a.lanes(&party).lanes.is_empty());
+    assert!(
+        a.submit_command(party, iou(party), vec![], None, None)
+            .is_err()
+    );
+    a.sync(0).unwrap();
+    let lanes = a.lanes(&party).lanes;
+    assert_eq!(lanes.len(), 1);
+    assert_eq!(lanes[0].id, ids[0]);
+    assert!(lanes[0].accepted);
+    let sid = a
+        .submit_command(party, iou(party), vec![], None, None)
+        .unwrap();
+    settle(&e, &mut a);
+    assert!(matches!(
+        a.submission(&sid),
+        SubmissionStatus::Done {
+            outcome: Outcome::Accepted,
+            ..
+        }
+    ));
+}

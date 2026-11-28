@@ -143,3 +143,40 @@ fn flags_override_config_values() {
     let text = String::from_utf8(flag_wins.stdout).unwrap();
     assert!(text.contains("steps=4 parties=3"), "{text}");
 }
+
+#[test]
+fn soak_summarises_what_the_faults_did() {
+    let mut config = small();
+    config.sim.steps = 60;
+    config.sim.fault_rate_ppm = 200_000;
+    let (code, text) = cli(&["soak", "--seeds", "3"], &config, Arc::new(Canonical));
+    assert_eq!(code, 0, "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(*lines.last().unwrap(), "soak: 3 seeds, 0 failed");
+    let kinds = lines
+        .iter()
+        .find(|l| l.starts_with("faults: seeds with at least one: drop "))
+        .unwrap_or_else(|| panic!("{text}"));
+    for kind in [
+        "duplicate ",
+        "hold-late ",
+        "feed-delay ",
+        "restart-participant ",
+        "restart-sequencer ",
+    ] {
+        assert!(kinds.contains(kind), "{kinds}");
+    }
+    assert!(kinds.ends_with("/3"), "{kinds}");
+    // "commands: E expected to succeed, H hit by a fault, R recovered, L lost and recorded"
+    let commands = lines
+        .iter()
+        .find(|l| l.starts_with("commands: "))
+        .unwrap_or_else(|| panic!("{text}"));
+    let n: Vec<u64> = commands
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    assert_eq!(n.len(), 4, "{commands}");
+    assert!(n[0] > 0 && n[1] > 0, "{commands}");
+    assert!(n[0] >= n[1] && n[1] == n[2] + n[3], "{commands}");
+}
