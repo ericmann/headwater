@@ -70,7 +70,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [ ] P4-05 Guide page: submissions {stream: guide-protocol}
 - [ ] P4-06 Guide page: ordering and evidence {stream: guide-protocol}
 - [ ] P4-07 Guide page: contracts {stream: guide-protocol}
-- [~] P4-08 Guide page: quantum day {stream: guide-system}
+- [x] P4-08 Guide page: quantum day {stream: guide-system}
 - [ ] P4-09 Guide page: adversary {stream: guide-system}
 - [ ] P4-10 Guide page: running and operating {stream: guide-system}
 - [ ] P4-11 Guide page: code map {stream: guide-system}
@@ -337,3 +337,8 @@ scripts/check-docs.sh [--runner container|npx] [files]: extracts each mermaid bl
 ### P4-13 — c9f21a6
 
 docs/guide/01-problem.md written; verify green (guide.rs passes). Interpretation: scheme sig/pk sizes have no claim id, so they cite thresholds.toml keys; ratios (10.4, 37.8, 51.7, 123, ~4.5, ~0.54, ~840, ~7) computed from those and C-21..C-30. States honestly that ML-DSA-44 verify is faster than P-256 here (C-26 vs C-30); only bytes are claimed as saved.
+
+### P4-08 — 522f698
+
+docs/guide/08-quantum-day.md written: governance, record, three rules with rule_9_ tests, moving date, rule 11 / 4.2 effects, state digest S8-E4, Static switch cost (C-04, C-05, C-13, C-16, ml-dsa-44 sizes from thresholds), no grace. Flows moving-the-date and quantum-day-cutover. verify green; check-docs.sh ok (2 blocks).
+Manual check: none; covered by ./scripts/preflight.sh
