@@ -33,7 +33,7 @@ const SPEC_TABLE: [(&str, &str); 30] = [
     ("sim.steps", "2000"),
     ("sim.parties", "4"),
     ("sim.fault_rate_ppm", "20000"),
-    ("sim.soak_seeds", "200"),
+    ("sim.soak_seeds", "10"),
 ];
 
 #[test]

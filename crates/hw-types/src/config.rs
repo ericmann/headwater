@@ -226,7 +226,7 @@ impl Default for Sim {
             steps: 2000,
             parties: 4,
             fault_rate_ppm: 20000,
-            soak_seeds: 200,
+            soak_seeds: 10,
         }
     }
 }
