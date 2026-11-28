@@ -52,7 +52,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-01 Benchmark keys, scheme sizes and the Docker version
 - [x] P3-02 hw-bench median and the side-by-side report
 - [x] P3-03 hw-bench check and thresholds.toml
-- [~] P3-04 Tuning: state digest cost
+- [x] P3-04 Tuning: state digest cost
 - [ ] P3-05 Evidence slots
 - [ ] P3-06 scripts/evidence.sh
 - [ ] P3-07 Evidence run: baselines from three full benchmark runs
@@ -281,3 +281,7 @@ hw-bench median --runs <file>... -o <median.json>: median.rs (Median{runs,quick,
 ### P3-03 — bc660aa
 
 hw-bench check --results --thresholds (check.rs: Class{Sizes,Throughput}, Comparison, Outcome with render/verdict; PPM floor from Config via HW_BENCH_FLOOR_RATIO_PPM) and hw-bench thresholds --median --out (thresholds.rs: tables sizes/full/quick/timings/machine, is_size_key/is_throughput_key/is_timing_key, from_median keeps the other tables). toml 0.8 added to hw-bench (Cargo.lock). docs/bench/thresholds.toml created from the median of three quick runs: [sizes] 28 keys, [quick] 12 keys; [full]/[timings]/[machine] arrive in P3-07. Measurement: e2e.headwater-p256.tps quick runs 431.33, 441.0, 395.67 -> median 431.33 (spread flagged; quick runs are short); inprocess.headwater-p256.apply_per_second 2203.22, derivation.p256 10847.98. preflight row bench-check after bench (flags late docker bench; 14 steps); 11 check tests + bench_check_follows_bench_and_shares_its_skips. kukulu_verify green incl. bench.sh --quick and the check (PASS).
+
+### P3-04 — df81b30
+
+Measurement: hw-bench digest-sweep (release): state_digest median before -> after (stored encodings): 100 contracts 57061 -> 56261 ns; 1000: 619957 -> 707889; 10000: 8795519 -> 7152642; 50000: 44605650 -> 35681598; apply calls/s ~2700 throughout. Full bench e2e.headwater-p256.tps before 303.07, after 304.67 (+0.5 percent < 20 percent rule): change NOT kept, digest.rs/state.rs/interpret.rs of hw-ledger restored exactly (verified with git). Kept: hw-bench digest-sweep (digest_sweep.rs, sweeps.rs counts), property test state_digest_equals_a_naive_recomputation (24 cases of create/transfer/redeem sequences through apply vs a PROTO 10 recomputation), docs/tuning/state-digest.md. Full benchmark takes ~11-12 min each; also: bench.sh full run touches docs/bench/RESULTS.md (restored with git checkout). kukulu_verify green incl. bench quick and check.
