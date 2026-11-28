@@ -11,6 +11,9 @@ or fail on their own machine, and reproduce the size and throughput numbers. It 
 product: there is one ordering operator, no authentication on the HTTP APIs, and no
 persistence beyond an append-only batch log.
 
+The reference documentation, with the actors, the cryptography, every protocol flow and the
+code map, starts at [the guide](docs/guide/README.md).
+
 ## The five-minute run
 
 You need Docker with the compose plugin. You do not need a Rust toolchain: everything builds

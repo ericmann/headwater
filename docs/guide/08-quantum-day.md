@@ -48,7 +48,7 @@ Scenario S8 shows the first two: `S8-E1` is a single approval refused with `E_GO
 
 An accepted record replaces a pending one. A pending date can therefore move earlier or later, as many times as governance likes, as long as every new record passes the three rules at its own record time: it needs a threshold of fresh approvals and a date at least the notice period away from the moment it is sequenced. `rule_9_pending_day_can_move_earlier_and_later` records a date, moves it earlier, and moves it later.
 
-Once the date is reached the day is **effective**, and a record that arrives after that is `E_DUPLICATE`, so the date is permanent. There is no way to undo a cutover, because by then classical submissions have been rejected on the ledger and a record time already assigned cannot be revisited.
+Once the date is reached the day is effective, and a record that arrives after that is `E_DUPLICATE`, so the date is permanent. There is no way to undo a cutover, because by then classical submissions have been rejected on the ledger and a record time already assigned cannot be revisited.
 
 <!-- flow: moving-the-date -->
 
@@ -74,7 +74,7 @@ Scenario S9 is this diagram: `S9-E1` is the move to T' with classical submission
 
 ## What changes at the effective time
 
-A quantum day is **effective at `t`** when an accepted record has `effective_record_time <= t`. The **effective time** is judged on record time (`PROTO §7`), never on a clock the submitter claims. From then on two rules apply:
+A quantum day is effective at `t` when an accepted record has `effective_record_time <= t`. The **effective time** is judged on record time (`PROTO §7`), never on a clock the submitter claims. From then on two rules apply:
 
 1. Rule 11 of `PROTO §6.1` rejects every authorization made with a classical algorithm, with `E_QUANTUM_DAY`. Its tests are `rule_6_1_11_classical_lane_rejected_at_and_after_effective_time`, `rule_6_1_11_classical_lane_accepted_one_microsecond_before`, `rule_6_1_11_static_post_quantum_lane_unaffected`, `rule_6_1_11_keeps_link_consumed` and `rule_6_1_11_applies_to_ed25519_lanes`. The boundary is exact: a classical submission one microsecond before is accepted and one at the effective time is not. The link of a rejected classical submission is still consumed (rule 7 ran first, and `PROTO §6.1` says a link is consumed on sequencing whatever the outcome).
 2. `PROTO §4.2` rejects every new `Chain` delegation with `E_QUANTUM_DAY`, so a party cannot open a fresh classical lane. The tests are `rule_4_2_chain_delegation_rejected_after_quantum_day` and `rule_4_2_static_delegation_accepted_after_quantum_day`.

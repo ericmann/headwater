@@ -275,3 +275,13 @@ fn readme_links_to_the_claims_ledger() {
         assert!(!lower.contains(word), "{word}");
     }
 }
+
+#[test]
+fn readme_links_to_the_guide_in_its_first_screen() {
+    let text = readme();
+    let first: Vec<&str> = text.lines().take(20).collect();
+    assert!(
+        first.iter().any(|l| l.contains("](docs/guide/README.md")),
+        "no link to docs/guide/README.md in the first twenty lines"
+    );
+}

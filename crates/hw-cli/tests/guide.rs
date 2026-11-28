@@ -658,3 +658,218 @@ fn actors_page_defines_every_diagram_name() {
         assert!(row.contains(" S"), "no scenario in {row}");
     }
 }
+
+// ---- links, anchors, the index and the glossary (SPEC 6.11, first, seventh, eighth checks) ----
+
+/// GitHub's anchor for each heading of `text`, repeats numbered `-1`, `-2`.
+fn anchors(text: &str) -> Vec<String> {
+    let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut out = Vec::new();
+    for (_, line) in prose_lines(text) {
+        let hashes = line.chars().take_while(|c| *c == '#').count();
+        if hashes == 0 || hashes > 6 || !line[hashes..].starts_with(' ') {
+            continue;
+        }
+        let mut title = line[hashes..].trim().to_string();
+        // `[text](target)` keeps only its text.
+        while let Some(at) = title.find("](") {
+            let Some(end) = title[at..].find(')') else {
+                break;
+            };
+            title.replace_range(at..at + end + 1, "");
+        }
+        let slug: String = title
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-' || *c == ' ')
+            .map(|c| if c == ' ' { '-' } else { c })
+            .collect();
+        let n = seen.entry(slug.clone()).or_insert(0);
+        out.push(if *n == 0 {
+            slug.clone()
+        } else {
+            format!("{slug}-{n}")
+        });
+        *n += 1;
+    }
+    out
+}
+
+/// The targets of `[text](target)` links in prose, outside code spans and fenced blocks.
+fn link_targets(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (_, line) in prose_lines(text) {
+        let mut plain = String::new();
+        for (i, part) in line.split('`').enumerate() {
+            if i % 2 == 0 {
+                plain.push_str(part);
+            } else {
+                plain.push(' ');
+            }
+        }
+        let mut from = 0;
+        while let Some(at) = plain[from..].find("](") {
+            let start = from + at + 2;
+            let Some(end) = plain[start..].find(')') else {
+                break;
+            };
+            out.push(plain[start..start + end].trim().to_string());
+            from = start + end;
+        }
+    }
+    out
+}
+
+/// What is wrong with the links of the page `rel` (a path from the repository root).
+fn check_links(rel: &str, text: &str) -> Result<(), String> {
+    let dir = Path::new(rel).parent().unwrap_or(Path::new(""));
+    for target in link_targets(text) {
+        if target.is_empty()
+            || target.starts_with("http://")
+            || target.starts_with("https://")
+            || target.starts_with("mailto:")
+        {
+            continue;
+        }
+        let (file, anchor) = match target.split_once('#') {
+            Some((f, a)) => (f, Some(a)),
+            None => (target.as_str(), None),
+        };
+        let path = if file.is_empty() {
+            PathBuf::from(rel)
+        } else {
+            dir.join(file)
+        };
+        let full = root().join(&path);
+        if !full.exists() {
+            return Err(format!("{target}: {} does not exist", path.display()));
+        }
+        if let Some(a) = anchor
+            && full.extension().is_some_and(|x| x == "md")
+        {
+            let body = std::fs::read_to_string(&full).unwrap();
+            if !anchors(&body).iter().any(|h| h == a) {
+                return Err(format!("{target}: no heading with that anchor"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_listed_page_exists() {
+    for name in PAGES.iter().chain([&GLOSSARY]) {
+        let path = root().join("docs/guide").join(name);
+        assert!(path.is_file(), "docs/guide/{name} is missing");
+    }
+    assert_eq!(PAGES.len(), 17);
+}
+
+#[test]
+fn relative_links_and_anchors_resolve() {
+    let mut files: Vec<String> = pages()
+        .into_iter()
+        .map(|(n, _)| format!("docs/guide/{n}"))
+        .collect();
+    files.extend(["README.md", "docs/CLAIMS.md", "docs/api.md"].map(String::from));
+    for rel in &files {
+        if let Err(e) = check_links(rel, &read(rel)) {
+            panic!("{rel}: {e}");
+        }
+    }
+    // The anchor rule is GitHub's.
+    assert_eq!(
+        anchors("# A `b` (c)\n\n## Same\n\n## Same\n\n```\n# not a heading\n```\n"),
+        ["a-b-c", "same", "same-1"]
+    );
+    // The check fails on a missing file and on a missing heading.
+    assert!(check_links("docs/guide/x.md", "[a](no-such-file.md)").is_err());
+    assert!(check_links("docs/guide/x.md", "[a](01-problem.md#no-such-heading)").is_err());
+    assert!(check_links("docs/guide/x.md", "[a](glossary.md#attestation)").is_ok());
+    assert!(check_links("docs/guide/x.md", "`[a](no-such-file.md)`").is_ok());
+}
+
+/// The `### ` entries of the glossary.
+fn glossary_terms() -> Vec<String> {
+    read("docs/guide/glossary.md")
+        .lines()
+        .filter_map(|l| l.strip_prefix("### "))
+        .map(|t| t.trim().to_string())
+        .collect()
+}
+
+/// The bold spans of a page's prose that are terms: run-in headings ending in a full stop
+/// are labels, not terms.
+fn bold_terms(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (_, line) in prose_lines(text) {
+        let mut parts = line.split("**");
+        parts.next();
+        while let Some(span) = parts.next() {
+            let term = span.trim();
+            if !term.is_empty() && !term.ends_with('.') {
+                out.push(term.to_string());
+            }
+            if parts.next().is_none() {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn in_glossary(term: &str, glossary: &[String]) -> bool {
+    let t = term.to_lowercase();
+    glossary.iter().any(|g| {
+        let g = g.to_lowercase();
+        g == t || format!("{g}s") == t || g == t.trim_end_matches('s')
+    })
+}
+
+#[test]
+fn every_glossary_term_is_used() {
+    let terms = glossary_terms();
+    assert!(terms.len() > 20);
+    let others: String = pages()
+        .into_iter()
+        .filter(|(n, _)| n != GLOSSARY)
+        .map(|(_, t)| t.to_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for term in &terms {
+        assert!(
+            others.contains(&term.to_lowercase()),
+            "glossary term {term:?} is used in no other page"
+        );
+    }
+}
+
+#[test]
+fn every_bold_term_is_in_the_glossary() {
+    let glossary = glossary_terms();
+    for (name, text) in pages().iter().filter(|(n, _)| n != GLOSSARY) {
+        for term in bold_terms(text) {
+            assert!(
+                in_glossary(&term, &glossary),
+                "{name}: bold term {term:?} has no glossary entry"
+            );
+        }
+    }
+    assert_eq!(bold_terms("a **term** and **Label.** here"), ["term"]);
+    assert!(!in_glossary("unlisted", &["listed".to_string()]));
+    assert!(in_glossary("Choices", &["choice".to_string()]));
+}
+
+#[test]
+fn guide_index_links_to_every_page() {
+    let index = read("docs/guide/README.md");
+    for name in PAGES.iter().skip(1).chain([&GLOSSARY]) {
+        assert!(
+            link_targets(&index)
+                .iter()
+                .any(|t| t.split('#').next() == Some(name)),
+            "docs/guide/README.md does not link to {name}"
+        );
+    }
+    assert!(!index.to_lowercase().contains("blog"));
+}

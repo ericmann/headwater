@@ -2,6 +2,7 @@
 
 Every term of art that this guide or `docs/protocol.md` uses, one definition each, in alphabetical order. The definitions repeat nothing the protocol does not say; the section in brackets is where to read the rule.
 
+
 ### attestation
 
 The ordering key's ML-DSA-65 signature over the hash of a batch header (`PROTO §8`).
@@ -78,6 +79,14 @@ One ledger instance. Its id is `H("hw/domain/v1", canonical Genesis)`; every del
 
 The ASCII string that starts every hash input, so that a hash computed for one purpose can never equal a hash computed for another. `H(tag, data)` is SHA3-256 of the length-prefixed tag followed by the data (`PROTO §1`).
 
+### ECDSA
+
+The elliptic-curve signature scheme used on curve P-256 for `p256` lanes. A quantum computer is assumed to break it, which is why a lane key is single-use (`PROTO §3`).
+
+### Ed25519
+
+The elliptic-curve signature scheme used for `ed25519` lanes. Classical, like ECDSA, and used in the same single-use way (`PROTO §3`).
+
 ### effective time
 
 The record time at which a quantum day takes effect. A quantum day is effective at `t` when an accepted record has an effective time at or before `t` (`PROTO §9`).
@@ -134,9 +143,13 @@ The status of a lane (`Open`, `Closed` or `Revoked`), the commitment the next re
 
 One step of a lane: the authorization that reveals the key matching the open commitment and names the next one. Processing a link is steps 4 to 7 of the submission rules (`PROTO §6.1`).
 
-### max sequencing time
+### max_sequencing_time
 
 The latest record time at which a submission may be sequenced, chosen by the submitter and enforced by rule 8 (`PROTO §6.1`, `PROTO §7`).
+
+### ML-DSA
+
+The lattice-based post-quantum signature scheme of FIPS 204. `ml-dsa-65` signs attestations, governance approvals and, optionally, roots; `ml-dsa-44` signs static lanes (`PROTO §3`).
 
 ### notice period
 
@@ -225,6 +238,10 @@ The `hw-adversary` service, which models an attacker who recovers a classical pr
 ### single-use key
 
 A classical key derived from a lane seed that signs exactly one submission, after which its commitment is replaced and the key is public (`PROTO §4.5`).
+
+### SLH-DSA
+
+The hash-based post-quantum signature scheme of FIPS 205. `slh-dsa-sha2-128s` is the default root key (`PROTO §3`).
 
 ### state digest
 
