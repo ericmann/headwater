@@ -82,7 +82,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P4-17 Guide page: design rationale {stream: guide-context}
 - [x] P4-18 Guide index, glossary completion and link checks
 - [x] P4-19 Guide coverage of protocol sections and vocabulary
-- [ ] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
+- [x] P4-20 Guide content checks: sizes, worked examples, rules, code map, flows
 - [ ] P4-21 scripts/fresh-clone.sh
 - [ ] P4-22 Phase 4 end: fresh clone and the CI dispatch
 
@@ -416,3 +416,8 @@ Interpretation: bold run-in labels ending in '.' are not terms; plural bold matc
 
 Five coverage tests added to guide.rs, all green on the existing pages (no page edits). Route reader shared via crates/hw-cli/tests/routes_reader/mod.rs (api_doc.rs now imports it). Config table checked against Config::KEYS order and Config::get defaults; hw spans resolved by walking Cli::command() with clap.
 Interpretation: a backticked `hw ...` span counts every prefix path it resolves; an unknown word under a group command fails, words after a leaf are arguments. Spec issues: none. verify green incl. demo all.
+
+### P4-20 — 4bef95e
+
+Seven content checks added to guide.rs (27 tests pass), no page edits needed. Sizes compared with registry pk_len/sig_len, Falcon512 and a real seal; canon and key-chain examples reproduced via hw_types::canon::Writer, derive_lane_key and hw_ledger::build::commitment_at; rules 1-12 Test lines matched to fn names under hw-ledger/tests; code map rows checked for file and fn.
+Interpretation: diagram kinds checked per page. Codebase note: the no-unsafe constraint matches the word in string literals, so test helpers must not list it as a keyword. Full verify was green except that constraint; fixed and fmt/clippy/guide tests re-run (demo not re-run after the one-word edit).
