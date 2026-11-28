@@ -34,7 +34,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P2-01 Config keys for the simulation and the benchmark floor
 - [x] P2-02 Applier hook for a ledger under test
 - [x] P2-03 Participant restart: lanes after a restart
-- [ ] P2-04 hw-sim crate: seeded randomness and the in-memory world
+- [x] P2-04 hw-sim crate: seeded randomness and the in-memory world
 - [ ] P2-05 hw-sim model written from the protocol
 - [ ] P2-06 hw-sim workload generator and expected outcomes
 - [ ] P2-07 hw-sim runner
@@ -209,3 +209,7 @@ hw_ledger::{Applier (apply, state_digest), Canonical, build_batch_with, verify_a
 ### P2-03 — 0fdb74a
 
 Defect (restart): Participant::new left lane_book empty. Added Keystore::lanes() and Participant::restore_lane_book() (called at the end of construction): rebuilds LaneLocal per keystore lane seed whose delegation is in the replayed state; Static+Open usable; Chain+Open stopped with first_failure = latest replayed record time (holder-rule supersession at next sync); non-open lanes stopped+reanchored; stray seeds ignored; pinned flag not recoverable (comes back unpinned). Counters/pending/resign queue start empty (documented). 6 tests in tests/restart.rs. Note: construction replays only the local batches.log; fresher batches arrive at the first sync.
+
+### P2-04 — b201a55
+
+hw-sim crate (lib only for now): rng.rs (SimRng: next_u64 = H("hw-sim/rng/v1", seed||stream||counter), fill, below, chance_ppm), world.rs (World::new(seed, config, parties, applier, dir): ML-DSA-65 roots, keys from stream 0, participants on streams 1+i, SimLink pass-through, sequencer log under dir/sequencer/batches.log; tick/sync/sync_all/advance_ms/node/sequencer/batches/governance/log_path/genesis). START_MICROS and NODE_STREAM_BASE are pub consts. Added hw-sim to root manifest, check-deps.sh and dep_direction.rs. Deps: clap and tempfile declared but unused yet. Fixed S10 golden churn (see commit): the golden must not embed Cargo.lock's size.
