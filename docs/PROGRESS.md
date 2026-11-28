@@ -58,7 +58,7 @@ Started: 2026-11-27T21:17:35.623Z
 - [x] P3-07 Evidence run: baselines from three full benchmark runs
 - [x] P3-08 Tuning: benchmark floor ratio
 - [x] P3-09 docs/api.md and the route test
-- [ ] P3-10 Claims ledger and README claim ids
+- [x] P3-10 Claims ledger and README claim ids
 - [ ] P3-11 Storyboard and hw tour check
 - [ ] P3-12 hw tour build and docs/video/README.md
 - [ ] P3-13 scripts/tour.sh and the tour step of preflight
@@ -305,3 +305,7 @@ Measurement: lowest/median per gated key, full (three full runs of RESULTS.md) s
 ### P3-09 — 522077f
 
 docs/api.md: one ## per service (sequencer, participant, adversary control API, adversary forwarding tap), one ### METHOD path per route as declared; fields read from the handlers (lanes: kind,count,scope,alg,not_before,not_after,supersedes; commands: command_hex,co_authorizations,lane,submission_id,max_sequencing_time; resubmitted_as on submissions). Debug routes name HW_DEBUG_QUEUE / HW_DEBUG_DROP and the 404 without. Test parses .route() lines of the three router files (a two-method route counts twice), both ways. Interpretation: tap has no .route() (fallback proxy), documented as GET/POST /{path}, checked by test. verify green.
+
+### P3-10 — e79ecbe
+
+docs/CLAIMS.md: 38 claims (11 properties, 8 sizes incl. p256 129/209/351 and baseline envelopes, ratios, e2e 293 tps with CPU model and 'not a production number', 12 sign/verify claims with 'once per ...', 5 PROTO s13 limitations + S12 gap via S12-E1). Values come from docs/bench/thresholds.toml only. claims.rs (13 tests) + readme.rs (2 new). README: S1 line cites C-03,C-05 (129 B key material in a 351 B envelope); S7 dropped its '400' (scenario value, not measured); new 'What is claimed' section links the ledger. Interpretation: limitations 1-5 cite the README limitation test as evidence (no behavioural test for an absence). verify green.
