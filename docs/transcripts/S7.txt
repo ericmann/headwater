@@ -1,0 +1,31 @@
+[S7] measured lanes=4
+[S7] measured pipeline_depth=8
+[S7] measured creates_accepted=400 of 400
+[S7] assert S7-E1 held: all creates are accepted
+[S7] measured lane_uses=100
+[S7] measured lane_uses=100
+[S7] measured lane_uses=100
+[S7] measured lane_uses=100
+[S7] assert S7-E1 held: every lane was used
+[S7] assert S7-E1 held: no lane has two accepted submissions with the same index
+[S7] measured transfers_sent=104
+[S7] expect held: the hook held back exactly one submission
+[S7] measured held_index=121
+[S7] expect held: submissions followed the dropped one on its lane
+[S7] assert S7-E2 held: every later submission on that lane is a commitment mismatch
+[S7] t=<t0> Delegation party=A supersedes the failed lane
+[S7] t=<t0> outcome=Accepted batch=<batch>
+[S7] assert S7-E3 held: the superseding delegation (expected Accepted, got Accepted)
+[S7] measured first_mismatch_to_supersession_micros=<dur>
+[S7] expect held: the superseding delegation follows the first mismatch
+[S7] assert S7-E3 held: the failed lane is revoked
+[S7] t=<t1> Iou.Transfer late delivery of the dropped submission
+[S7] t=<t1> outcome=E_REVOKED batch=<batch>
+[S7] assert S7-E4 held: the late delivery (expected E_REVOKED, got E_REVOKED)
+[S7] assert S7-E5 held: every failed command was re-signed
+[S7] assert S7-E5 held: every re-signed command was accepted
+[S7] measured active_contracts=400
+[S7] assert S7-E5 held: the final active contract count is 400
+[S7] measured elapsed_secs=<dur>
+[S7] expect held: the scenario finished within its time budget
+[S7] PASS lanes, pipelining and an abandoned submission

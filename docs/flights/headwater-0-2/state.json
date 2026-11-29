@@ -1,0 +1,145 @@
+{
+  "round": 1,
+  "implemented": true,
+  "reviewed": true,
+  "verdict": "APPROVED",
+  "summarized": true,
+  "halted": null,
+  "preexistingUntracked": [],
+  "policies": {
+    "signing": "auto",
+    "push": true,
+    "pr": "draft",
+    "feedback": true,
+    "archive": true,
+    "finalize": "ready",
+    "mergeMethod": "merge",
+    "syncBase": true,
+    "metrics": true
+  },
+  "signing": "on",
+  "rounds": [
+    {
+      "round": 1,
+      "fixTasks": 3,
+      "unblocked": 0,
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false,
+      "sources": {
+        "review": 2,
+        "mutation": 1,
+        "blocked": 0
+      },
+      "at": "2026-11-28T17:22:46.895Z"
+    },
+    {
+      "round": 2,
+      "fixTasks": 0,
+      "unblocked": 0,
+      "verdict": "APPROVED",
+      "sources": {
+        "review": 0,
+        "mutation": 0,
+        "blocked": 0
+      },
+      "at": "2026-11-28T18:25:45.095Z"
+    }
+  ],
+  "archived": {
+    "slug": "headwater",
+    "dir": "docs/flights/headwater",
+    "at": "2026-11-27T09:01:18.202Z"
+  },
+  "breaking": false,
+  "timeline": [
+    {
+      "event": "start",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-11-27T20:35:56.469Z"
+    },
+    {
+      "event": "end",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-11-27T21:17:24.396Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-11-27T21:17:24.396Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-11-28T16:57:03.299Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 0,
+      "at": "2026-11-28T16:57:03.299Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 0,
+      "at": "2026-11-28T17:23:04.078Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 1,
+      "at": "2026-11-28T17:23:04.078Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 1,
+      "at": "2026-11-28T18:02:25.653Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 1,
+      "at": "2026-11-28T18:02:25.653Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 1,
+      "at": "2026-11-28T18:26:00.541Z"
+    },
+    {
+      "event": "start",
+      "stage": "summarize",
+      "round": 1,
+      "at": "2026-11-28T18:26:00.541Z"
+    }
+  ],
+  "harness": [
+    {
+      "name": "claude-code",
+      "version": "2.1.332"
+    }
+  ],
+  "cleanroom": {
+    "mode": "general"
+  },
+  "streams": {
+    "guide-protocol": {
+      "branch": "build/2026-11-27-2--guide-protocol",
+      "preexistingUntracked": []
+    },
+    "guide-context": {
+      "branch": "build/2026-11-27-2--guide-context",
+      "preexistingUntracked": []
+    },
+    "guide-system": {
+      "branch": "build/2026-11-27-2--guide-system",
+      "preexistingUntracked": []
+    }
+  }
+}

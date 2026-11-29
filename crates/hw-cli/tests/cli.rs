@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use clap::Parser;
-use hw_cli::client::{LocalParticipant, ParticipantApi};
+use hw_cli::client::{
+    ApiError, CommandRequest, ContractView, Health, LaneListing, LocalParticipant, ParticipantApi,
+    SubmissionView,
+};
 use hw_cli::commands::{
-    Cli, CliError, Waiting, evidence_fetch, iou_issue, iou_transfer, lane_create, party_create,
-    status,
+    Cli, CliError, Waiting, batches_list, contracts_list, evidence_fetch, iou_issue, iou_transfer,
+    issue_request, lane_create, party_create, status, submission_show, submit_no_wait,
 };
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::seal;
 use hw_crypto::traits::Attestor;
-use hw_participant::{InMemoryLink, LaneKind, Participant};
+use hw_participant::{InMemoryLink, LaneKind, LaneRequest, Participant};
 use hw_sequencer::{Sequencer, TestClock, make_genesis};
 use hw_types::config::Config;
-use hw_types::ids::{ContractId, PartyId};
+use hw_types::ids::{ContractId, DelegationId, PartyId, SubmissionId};
 use hw_types::reject::{Outcome, Reject};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -374,4 +377,364 @@ fn sequencer_status_timeout_follows_max_scenario_secs() {
     );
     let stdout = String::from_utf8_lossy(&long.stdout);
     assert!(stdout.contains("height=7"), "{stdout}");
+}
+
+#[test]
+fn parses_the_new_subcommands() {
+    let p = "http://localhost:7100";
+    let id = "ab".repeat(32);
+    let sid = "cd".repeat(16);
+    let forms: Vec<Vec<&str>> = vec![
+        vec!["contracts", "--participant", p],
+        vec![
+            "contracts",
+            "--participant",
+            p,
+            "--template",
+            "Iou",
+            "--party",
+            &id,
+        ],
+        vec!["batches", "--sequencer", p],
+        vec!["batches", "--sequencer", p, "--from", "4"],
+        vec!["submission", "--participant", p, &sid],
+        vec![
+            "iou",
+            "issue",
+            "--participant",
+            p,
+            "--issuer",
+            &id,
+            "--owner",
+            &id,
+            "--amount",
+            "5",
+            "--no-wait",
+        ],
+        vec![
+            "iou",
+            "transfer",
+            "--participant",
+            p,
+            "--owner",
+            &id,
+            "--contract",
+            &id,
+            "--to",
+            &id,
+            "--no-wait",
+        ],
+        vec![
+            "iou",
+            "redeem",
+            "--participant",
+            p,
+            "--owner",
+            &id,
+            "--contract",
+            &id,
+            "--no-wait",
+        ],
+    ];
+    for form in forms {
+        parse(&form).unwrap_or_else(|e| panic!("{form:?}: {e}"));
+    }
+    assert!(parse(&["contracts"]).is_err());
+    assert!(parse(&["batches", "--sequencer", p, "--from", "x"]).is_err());
+    assert!(parse(&["submission", "--participant", p]).is_err());
+}
+
+#[test]
+fn contracts_lists_active_contracts_with_filters() {
+    let rig = rig(2);
+    let mut a = rig.api(0);
+    let mut b = rig.api(1);
+    let mut out = Vec::new();
+    let pa = party_create(&mut a, "A", &mut out).unwrap();
+    let pb = party_create(&mut b, "B", &mut out).unwrap();
+    lane_create(&mut a, pa, LaneKind::Chain, 2, &mut out).unwrap();
+    rig.settle();
+    let mut pause = || rig.settle();
+    let mut waiting = Waiting {
+        pause: &mut pause,
+        polls: 10,
+    };
+    // A's Iou to B and A's Iou to A.
+    iou_issue(&mut a, pa, pb, 100, &mut waiting, &mut out).unwrap();
+    iou_issue(&mut a, pa, pa, 7, &mut waiting, &mut out).unwrap();
+
+    let mut lines = |template: Option<&str>, party: Option<PartyId>| -> Vec<String> {
+        let mut o = Vec::new();
+        contracts_list(&mut b, template, party, &mut o).unwrap();
+        text(&o).lines().map(str::to_string).collect()
+    };
+    let all = lines(None, None);
+    assert_eq!(all.len(), 2, "{all:?}");
+    for l in &all {
+        let parts: Vec<&str> = l.split(' ').collect();
+        assert_eq!(parts.len(), 3, "{l}");
+        assert!(
+            parts[0].starts_with("id=") && parts[0].len() == 3 + 64,
+            "{l}"
+        );
+        assert_eq!(parts[1], "template=Iou", "{l}");
+        let args = hw_types::hexfmt::decode(parts[2].strip_prefix("args=").unwrap()).unwrap();
+        let decoded: hw_contracts::iou::IouArgs =
+            hw_types::canon::from_bytes(&args, u32::MAX).unwrap();
+        assert_eq!(decoded.issuer, pa);
+    }
+    // The party filter keeps the contracts B can see: one is B's, the other only A's.
+    let only_b = lines(Some("Iou"), Some(pb));
+    assert_eq!(only_b.len(), 1, "{only_b:?}");
+    assert!(only_b[0].starts_with("id="));
+    assert!(all.contains(&only_b[0]));
+    // A template with no contracts prints nothing at all.
+    assert!(lines(Some("Treasury"), None).is_empty());
+    let mut o = Vec::new();
+    contracts_list(&mut b, Some("Treasury"), None, &mut o).unwrap();
+    assert!(o.is_empty());
+}
+
+#[test]
+fn batches_prints_one_line_per_batch_with_its_digest() {
+    let rig = rig(1);
+    let mut a = rig.api(0);
+    let mut out = Vec::new();
+    party_create(&mut a, "A", &mut out).unwrap();
+    rig.settle();
+    let pa = party_create(&mut a, "B", &mut out).unwrap();
+    rig.settle();
+    lane_create(&mut a, pa, LaneKind::Chain, 1, &mut out).unwrap();
+    rig.settle();
+    let batches = rig.seq.lock().unwrap().batches_from(1);
+    assert_eq!(batches.len(), 3);
+
+    // A stand-in for GET /v1/batches?from=<height>.
+    let served = batches.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let router = axum::Router::new().route(
+                "/v1/batches",
+                axum::routing::get(
+                    move |axum::extract::Query(q): axum::extract::Query<
+                        std::collections::HashMap<String, String>,
+                    >| {
+                        let from: u64 = q.get("from").and_then(|v| v.parse().ok()).unwrap_or(1);
+                        let body = hw_types::batch::encode_batches(
+                            &served
+                                .iter()
+                                .filter(|b| b.header.height >= from)
+                                .cloned()
+                                .collect::<Vec<_>>(),
+                        );
+                        async move { body }
+                    },
+                ),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            tx.send(listener.local_addr().unwrap()).unwrap();
+            axum::serve(listener, router).await.unwrap();
+        });
+    });
+    let url = format!("http://{}", rx.recv().unwrap());
+
+    let mut o = Vec::new();
+    batches_list(&url, None, &mut o).unwrap();
+    let got: Vec<String> = text(&o).lines().map(str::to_string).collect();
+    assert_eq!(got.len(), 3);
+    for (line, b) in got.iter().zip(&batches) {
+        let h = &b.header;
+        assert_eq!(
+            *line,
+            format!(
+                "height={} count={} first_time={} last_time={} state_digest={}",
+                h.height,
+                h.count,
+                h.first_time,
+                h.last_time,
+                hw_types::hexfmt::encode(&h.state_digest)
+            )
+        );
+    }
+    // The participant reports the digest of the last batch.
+    assert!(got[2].ends_with(&hw_types::hexfmt::encode(&a.health().unwrap().state_digest)));
+    // --from starts at that height.
+    let mut o = Vec::new();
+    batches_list(&url, Some(3), &mut o).unwrap();
+    assert_eq!(text(&o).lines().count(), 1);
+    assert!(text(&o).starts_with("height=3 "));
+    let mut o = Vec::new();
+    batches_list(&url, Some(9), &mut o).unwrap();
+    assert!(o.is_empty(), "an empty answer prints nothing");
+
+    // The binary exits non-zero on a transport error and prints nothing on stdout.
+    let out = Command::new(env!("CARGO_BIN_EXE_hw"))
+        .args(["batches", "--sequencer", "http://127.0.0.1:1"])
+        .env("HW_DEMO_MAX_SCENARIO_SECS", "1")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let out = Command::new(env!("CARGO_BIN_EXE_hw"))
+        .args(["contracts", "--participant", "http://127.0.0.1:1"])
+        .env("HW_DEMO_MAX_SCENARIO_SECS", "1")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn submission_prints_pending_then_the_outcome() {
+    let rig = rig(1);
+    let mut a = rig.api(0);
+    let mut out = Vec::new();
+    let pa = party_create(&mut a, "A", &mut out).unwrap();
+    lane_create(&mut a, pa, LaneKind::Chain, 1, &mut out).unwrap();
+    rig.settle();
+    out.clear();
+    let sid = submit_no_wait(&mut a, &issue_request(pa, pa, 5), &mut out).unwrap();
+    out.clear();
+    submission_show(&mut a, sid, &mut out).unwrap();
+    assert_eq!(text(&out).trim(), "pending");
+    rig.settle();
+    out.clear();
+    submission_show(&mut a, sid, &mut out).unwrap();
+    let line = text(&out);
+    let line = line.trim();
+    let (record_time, height) = match a.submission(sid).unwrap() {
+        SubmissionView::Done {
+            record_time,
+            height,
+            ..
+        } => (record_time, height),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        line,
+        format!(
+            "{} record_time={record_time} height={height} submission={}",
+            Outcome::Accepted,
+            sid.to_hex()
+        )
+    );
+}
+
+/// A participant that only answers `submission`.
+struct Scripted(SubmissionView);
+
+impl ParticipantApi for Scripted {
+    fn create_party(&mut self, _: &str) -> Result<PartyId, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn create_lanes(&mut self, _: PartyId, _: &LaneRequest) -> Result<Vec<DelegationId>, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn lanes(&mut self, _: PartyId) -> Result<LaneListing, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn submit_command(&mut self, _: &CommandRequest) -> Result<SubmissionId, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn authorize(
+        &mut self,
+        _: PartyId,
+        _: SubmissionId,
+        _: u64,
+        _: &hw_types::records::Command,
+    ) -> Result<hw_types::records::Authorization, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn submission(&mut self, _: SubmissionId) -> Result<SubmissionView, ApiError> {
+        Ok(self.0.clone())
+    }
+    fn contracts(
+        &mut self,
+        _: Option<&str>,
+        _: Option<PartyId>,
+    ) -> Result<Vec<ContractView>, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn evidence(&mut self, _: SubmissionId) -> Result<Option<hw_types::batch::Evidence>, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn revoke(&mut self, _: PartyId, _: DelegationId) -> Result<(), ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn health(&mut self) -> Result<Health, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+    fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError> {
+        Err(ApiError::Server("unused".into()))
+    }
+}
+
+#[test]
+fn submission_prints_resubmitted_as_when_resigned() {
+    let sid = SubmissionId([1; 16]);
+    let next = SubmissionId([2; 16]);
+    let mut out = Vec::new();
+    // Sent again before it was sequenced.
+    let mut pending = Scripted(SubmissionView::Pending {
+        resubmitted_as: Some(next),
+    });
+    submission_show(&mut pending, sid, &mut out).unwrap();
+    assert_eq!(
+        text(&out).trim(),
+        format!("pending resubmitted_as={}", next.to_hex())
+    );
+    // Rejected for its lane, then sent again.
+    out.clear();
+    let mut done = Scripted(SubmissionView::Done {
+        record_time: 77,
+        outcome: Outcome::Rejected(Reject::CommitmentMismatch),
+        height: 4,
+        resubmitted_as: Some(next),
+    });
+    submission_show(&mut done, sid, &mut out).unwrap();
+    assert_eq!(
+        text(&out).trim(),
+        format!(
+            "{} record_time=77 height=4 submission={} resubmitted_as={}",
+            Outcome::Rejected(Reject::CommitmentMismatch),
+            sid.to_hex(),
+            next.to_hex()
+        )
+    );
+    // Not sent again: no such field.
+    out.clear();
+    let mut plain = Scripted(SubmissionView::Pending {
+        resubmitted_as: None,
+    });
+    submission_show(&mut plain, sid, &mut out).unwrap();
+    assert!(!text(&out).contains("resubmitted_as"));
+}
+
+#[test]
+fn no_wait_prints_the_submission_id_and_returns() {
+    let rig = rig(1);
+    let mut a = rig.api(0);
+    let mut out = Vec::new();
+    let pa = party_create(&mut a, "A", &mut out).unwrap();
+    lane_create(&mut a, pa, LaneKind::Chain, 1, &mut out).unwrap();
+    rig.settle();
+    out.clear();
+    // Nothing orders the batch while the command runs: it must not poll.
+    let sid = submit_no_wait(&mut a, &issue_request(pa, pa, 5), &mut out).unwrap();
+    assert_eq!(text(&out), format!("submission={}\n", sid.to_hex()));
+    assert!(matches!(
+        a.submission(sid).unwrap(),
+        SubmissionView::Pending { .. }
+    ));
+    // The command is real: it is ordered at the next batch.
+    rig.settle();
+    assert!(matches!(
+        a.submission(sid).unwrap(),
+        SubmissionView::Done {
+            outcome: Outcome::Accepted,
+            ..
+        }
+    ));
 }

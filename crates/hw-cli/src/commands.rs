@@ -13,9 +13,8 @@ use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_ledger::evidence::{EvidenceError, verify_evidence};
 use hw_participant::{LaneKind, LaneRequest};
 use hw_sequencer::boot::load_config;
-use hw_types::batch::Evidence;
+use hw_types::batch::{Batch, Evidence, decode_batches};
 use hw_types::canon::{from_bytes, to_bytes};
-use hw_types::config::Config;
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, PartyId, SubmissionId};
 use hw_types::records::Command;
@@ -66,6 +65,11 @@ pub enum Cmd {
         #[arg(long)]
         list: bool,
     },
+    /// The tour storyboard
+    Tour {
+        #[command(subcommand)]
+        cmd: TourCmd,
+    },
     /// Multi-party treasuries
     Treasury {
         #[command(subcommand)]
@@ -81,6 +85,32 @@ pub enum Cmd {
         #[command(subcommand)]
         cmd: QuantumDayCmd,
     },
+    /// Active contracts of a participant, one line each
+    Contracts {
+        #[arg(long)]
+        participant: String,
+        /// Only this template.
+        #[arg(long)]
+        template: Option<String>,
+        /// Only contracts this party is a signatory or observer of.
+        #[arg(long)]
+        party: Option<String>,
+    },
+    /// The sequencer's batches, one line each
+    Batches {
+        #[arg(long)]
+        sequencer: String,
+        /// First height to list; default 1.
+        #[arg(long)]
+        from: Option<u64>,
+    },
+    /// What a participant knows about a submission
+    Submission {
+        #[arg(long)]
+        participant: String,
+        /// The 16-byte submission id, as 32 hex characters.
+        id: String,
+    },
     /// Height and state digest of a participant
     Status {
         #[arg(
@@ -92,6 +122,38 @@ pub enum Cmd {
         /// Print the sequencer's height instead.
         #[arg(long)]
         sequencer: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TourCmd {
+    /// Resolve the storyboard against one run into `tour.json`.
+    Build {
+        #[arg(long, default_value = "docs/video/storyboard.toml")]
+        storyboard: PathBuf,
+        /// The directory of structured transcripts (`<id>.json`).
+        #[arg(long, default_value = "out/transcripts")]
+        transcripts: PathBuf,
+        /// A benchmark `results.json`.
+        #[arg(long, default_value = "out/bench/results.json")]
+        bench: PathBuf,
+        #[arg(long, default_value = "docs/CLAIMS.md")]
+        claims: PathBuf,
+        /// The repository root, where `docs/protocol.md` is.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        #[arg(short = 'o', long, default_value = "out/tour/tour.json")]
+        output: PathBuf,
+    },
+    /// Check a storyboard against the claims ledger and the protocol, without a run.
+    Check {
+        #[arg(long, default_value = "docs/video/storyboard.toml")]
+        storyboard: PathBuf,
+        #[arg(long, default_value = "docs/CLAIMS.md")]
+        claims: PathBuf,
+        /// The repository root, where `docs/protocol.md` is.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
     },
 }
 
@@ -215,6 +277,9 @@ pub enum LaneCmd {
 pub struct Target {
     #[arg(long)]
     pub participant: String,
+    /// Print `submission=<id>` and return without waiting for the outcome.
+    #[arg(long)]
+    pub no_wait: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -407,14 +472,8 @@ pub fn submit_and_wait(
     Ok(sid)
 }
 
-pub fn iou_issue(
-    api: &mut dyn ParticipantApi,
-    issuer: PartyId,
-    owner: PartyId,
-    amount: u64,
-    waiting: &mut Waiting<'_>,
-    out: &mut dyn Write,
-) -> Result<SubmissionId, CliError> {
+/// The request for `Iou.Create`.
+pub fn issue_request(issuer: PartyId, owner: PartyId, amount: u64) -> CommandRequest {
     let command = Command::Create {
         template: "Iou".into(),
         args: IouArgs {
@@ -424,7 +483,38 @@ pub fn iou_issue(
         }
         .to_bytes(),
     };
-    submit_and_wait(api, &CommandRequest::new(issuer, command), waiting, out)
+    CommandRequest::new(issuer, command)
+}
+
+/// The request for `Iou.Transfer`.
+pub fn transfer_request(owner: PartyId, contract: ContractId, to: PartyId) -> CommandRequest {
+    let command = Command::Exercise {
+        contract_id: contract,
+        choice: "Transfer".into(),
+        args: TransferArgs { new_owner: to }.to_bytes(),
+    };
+    CommandRequest::new(owner, command)
+}
+
+/// The request for `Iou.Redeem`.
+pub fn redeem_request(owner: PartyId, contract: ContractId) -> CommandRequest {
+    let command = Command::Exercise {
+        contract_id: contract,
+        choice: "Redeem".into(),
+        args: Vec::new(),
+    };
+    CommandRequest::new(owner, command)
+}
+
+pub fn iou_issue(
+    api: &mut dyn ParticipantApi,
+    issuer: PartyId,
+    owner: PartyId,
+    amount: u64,
+    waiting: &mut Waiting<'_>,
+    out: &mut dyn Write,
+) -> Result<SubmissionId, CliError> {
+    submit_and_wait(api, &issue_request(issuer, owner, amount), waiting, out)
 }
 
 pub fn iou_transfer(
@@ -435,12 +525,7 @@ pub fn iou_transfer(
     waiting: &mut Waiting<'_>,
     out: &mut dyn Write,
 ) -> Result<SubmissionId, CliError> {
-    let command = Command::Exercise {
-        contract_id: contract,
-        choice: "Transfer".into(),
-        args: TransferArgs { new_owner: to }.to_bytes(),
-    };
-    submit_and_wait(api, &CommandRequest::new(owner, command), waiting, out)
+    submit_and_wait(api, &transfer_request(owner, contract, to), waiting, out)
 }
 
 pub fn iou_redeem(
@@ -450,12 +535,126 @@ pub fn iou_redeem(
     waiting: &mut Waiting<'_>,
     out: &mut dyn Write,
 ) -> Result<SubmissionId, CliError> {
-    let command = Command::Exercise {
-        contract_id: contract,
-        choice: "Redeem".into(),
-        args: Vec::new(),
+    submit_and_wait(api, &redeem_request(owner, contract), waiting, out)
+}
+
+/// Submit once and print `submission=<id>` without waiting for the outcome. A busy
+/// participant is an error: the caller decides whether to try again.
+pub fn submit_no_wait(
+    api: &mut dyn ParticipantApi,
+    req: &CommandRequest,
+    out: &mut dyn Write,
+) -> Result<SubmissionId, CliError> {
+    let sid = api.submit_command(req)?;
+    write_line(out, format!("submission={}", sid.to_hex()))?;
+    Ok(sid)
+}
+
+/// One line per active contract: `id=<hex> template=<name> args=<hex>`. An empty result
+/// prints nothing.
+pub fn contracts_list(
+    api: &mut dyn ParticipantApi,
+    template: Option<&str>,
+    party: Option<PartyId>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    for c in api.contracts(template, party)? {
+        write_line(
+            out,
+            format!(
+                "id={} template={} args={}",
+                c.id.to_hex(),
+                c.template,
+                hexfmt::encode(&c.args)
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// One line per batch: `height=<n> count=<n> first_time=<t> last_time=<t> state_digest=<hex>`.
+pub fn batches_print(batches: &[Batch], out: &mut dyn Write) -> Result<(), CliError> {
+    for b in batches {
+        let h = &b.header;
+        write_line(
+            out,
+            format!(
+                "height={} count={} first_time={} last_time={} state_digest={}",
+                h.height,
+                h.count,
+                h.first_time,
+                h.last_time,
+                hexfmt::encode(&h.state_digest)
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// The batches the sequencer at `url` holds from height `from` (default 1).
+pub fn fetch_batches(url: &str, from: Option<u64>) -> Result<Vec<Batch>, CliError> {
+    let config = load_config().map_err(CliError::Usage)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(http_timeout(&config)))
+        .build()
+        .into();
+    let transport = |e: String| CliError::Api(ApiError::Transport(e));
+    let mut resp = agent
+        .get(format!(
+            "{}/v1/batches?from={}",
+            url.trim_end_matches('/'),
+            from.unwrap_or(1)
+        ))
+        .call()
+        .map_err(|e| transport(e.to_string()))?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .with_config()
+        .limit(u64::MAX)
+        .read_to_vec()
+        .map_err(|e| transport(e.to_string()))?;
+    if status != 200 {
+        return Err(CliError::Api(ApiError::Server(format!(
+            "batches: status {status}"
+        ))));
+    }
+    decode_batches(&body, u32::MAX)
+        .map_err(|e| CliError::Api(ApiError::Server(format!("undecodable batches: {e:?}"))))
+}
+
+/// `hw batches`: fetch and print.
+pub fn batches_list(url: &str, from: Option<u64>, out: &mut dyn Write) -> Result<(), CliError> {
+    batches_print(&fetch_batches(url, from)?, out)
+}
+
+/// `pending`, or `<outcome> record_time=<t> height=<n> submission=<id>`, and
+/// ` resubmitted_as=<id>` when the participant signed the command again.
+pub fn submission_show(
+    api: &mut dyn ParticipantApi,
+    sid: SubmissionId,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let (mut line, again) = match api.submission(sid)? {
+        SubmissionView::Pending { resubmitted_as } => ("pending".to_string(), resubmitted_as),
+        SubmissionView::Done {
+            record_time,
+            outcome,
+            height,
+            resubmitted_as,
+        } => (
+            format!(
+                "{outcome} record_time={record_time} height={height} submission={}",
+                sid.to_hex()
+            ),
+            resubmitted_as,
+        ),
     };
-    submit_and_wait(api, &CommandRequest::new(owner, command), waiting, out)
+    if let Some(next) = again {
+        line.push_str(&format!(" resubmitted_as={}", next.to_hex()));
+    }
+    write_line(out, line)
 }
 
 pub fn status(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), CliError> {
@@ -548,9 +747,7 @@ pub fn evidence_verify(
 }
 
 /// How long one HTTP call may take: the scenario budget.
-pub fn http_timeout(config: &Config) -> Duration {
-    Duration::from_secs(config.demo.max_scenario_secs.max(1))
-}
+pub use hw_sequencer::boot::http_timeout;
 
 /// A participant client whose timeout comes from configuration.
 fn http_participant(url: &str) -> Result<HttpParticipant, CliError> {
@@ -706,6 +903,100 @@ fn proposal_cmd(
     .map(|_| ())
 }
 
+fn read_file(what: &str, path: &std::path::Path) -> Result<String, CliError> {
+    std::fs::read_to_string(path).map_err(|e| io_err(what, path, e))
+}
+
+/// `hw tour check`: print every problem, one per line, and fail if there is one.
+pub fn tour_check(
+    storyboard: &std::path::Path,
+    claims: &std::path::Path,
+    root: &std::path::Path,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let text = read_file("reading the storyboard", storyboard)?;
+    let claims_md = read_file("reading the claims", claims)?;
+    let protocol_md = read_file("reading the protocol", &root.join("docs/protocol.md"))?;
+    let registered = crate::demo::registered();
+    let scenarios: Vec<&str> = registered.iter().map(|s| s.id).collect();
+    let assertions: Vec<&str> = registered
+        .iter()
+        .flat_map(|s| s.assertions.iter().copied())
+        .collect();
+    let ctx = crate::tour::check::Context {
+        claims_md: &claims_md,
+        protocol_md: &protocol_md,
+        assertions: &assertions,
+        scenarios: &scenarios,
+    };
+    let problems = crate::tour::check::check(&text, &ctx);
+    if problems.is_empty() {
+        return write_line(out, "tour check: the storyboard passes".to_string());
+    }
+    for p in &problems {
+        write_line(out, p.to_string())?;
+    }
+    Err(CliError::Usage(format!(
+        "tour check: {} problem(s), the first in scene {}",
+        problems.len(),
+        problems[0].scene
+    )))
+}
+
+/// `hw tour build`: write `tour.json` only if every placeholder and reference resolves.
+pub fn tour_build(
+    storyboard: &std::path::Path,
+    transcripts: &std::path::Path,
+    bench: &std::path::Path,
+    claims: &std::path::Path,
+    root: &std::path::Path,
+    output: &std::path::Path,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let text = read_file("reading the storyboard", storyboard)?;
+    let claims_md = read_file("reading the claims", claims)?;
+    let protocol_md = read_file("reading the protocol", &root.join("docs/protocol.md"))?;
+    let results: serde_json::Value =
+        serde_json::from_str(&read_file("reading the results", bench)?)
+            .map_err(|e| io_err("parsing the results", bench, e))?;
+    let mut by_scenario = std::collections::BTreeMap::new();
+    for sc in crate::demo::registered() {
+        let path = transcripts.join(format!("{}.json", sc.id));
+        if path.exists() {
+            let value = serde_json::from_str(&read_file("reading a transcript", &path)?)
+                .map_err(|e| io_err("parsing a transcript", &path, e))?;
+            by_scenario.insert(sc.id.to_string(), value);
+        }
+    }
+    let inputs = crate::tour::build::Inputs {
+        storyboard: &text,
+        claims_md: &claims_md,
+        protocol_md: &protocol_md,
+        transcripts: &by_scenario,
+        results: &results,
+    };
+    match crate::tour::build::build(&inputs) {
+        Ok(tour) => {
+            if let Some(dir) = output.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir).map_err(|e| io_err("creating", dir, e))?;
+            }
+            let body = serde_json::to_string_pretty(&tour)
+                .map_err(|e| CliError::Io(format!("serializing the tour: {e}")))?;
+            std::fs::write(output, body + "\n").map_err(|e| io_err("writing", output, e))?;
+            write_line(out, format!("tour build: wrote {}", output.display()))
+        }
+        Err(problems) => {
+            for p in &problems {
+                write_line(out, p.clone())?;
+            }
+            Err(CliError::Usage(format!(
+                "tour build: {} problem(s); nothing was written",
+                problems.len()
+            )))
+        }
+    }
+}
+
 /// Run a parsed command line against real participants.
 pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
     match &cli.command {
@@ -745,6 +1036,45 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 polls,
             };
             match cmd {
+                IouCmd::Issue {
+                    target,
+                    issuer,
+                    owner,
+                    amount,
+                } if target.no_wait => submit_no_wait(
+                    &mut http_participant(&target.participant)?,
+                    &issue_request(party(issuer, "issuer")?, party(owner, "owner")?, *amount),
+                    out,
+                )
+                .map(|_| ()),
+                IouCmd::Transfer {
+                    target,
+                    owner,
+                    contract,
+                    to,
+                } if target.no_wait => submit_no_wait(
+                    &mut http_participant(&target.participant)?,
+                    &transfer_request(
+                        party(owner, "owner")?,
+                        ContractId(hex_id::<32>(contract, "contract")?),
+                        party(to, "to")?,
+                    ),
+                    out,
+                )
+                .map(|_| ()),
+                IouCmd::Redeem {
+                    target,
+                    owner,
+                    contract,
+                } if target.no_wait => submit_no_wait(
+                    &mut http_participant(&target.participant)?,
+                    &redeem_request(
+                        party(owner, "owner")?,
+                        ContractId(hex_id::<32>(contract, "contract")?),
+                    ),
+                    out,
+                )
+                .map(|_| ()),
                 IouCmd::Issue {
                     target,
                     issuer,
@@ -800,6 +1130,25 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             ),
             EvidenceCmd::Verify { file, ordering_pk } => evidence_verify(file, ordering_pk, out),
         },
+        Cmd::Tour {
+            cmd:
+                TourCmd::Check {
+                    storyboard,
+                    claims,
+                    root,
+                },
+        } => tour_check(storyboard, claims, root, out),
+        Cmd::Tour {
+            cmd:
+                TourCmd::Build {
+                    storyboard,
+                    transcripts,
+                    bench,
+                    claims,
+                    root,
+                    output,
+                },
+        } => tour_build(storyboard, transcripts, bench, claims, root, output, out),
         Cmd::Treasury { cmd } => run_treasury(cmd, out),
         Cmd::Governance {
             cmd:
@@ -845,6 +1194,22 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             in_process,
             list,
         } => crate::demo::cli(ids, transcripts, *in_process, *list, out),
+        Cmd::Contracts {
+            participant,
+            template,
+            party: p,
+        } => contracts_list(
+            &mut http_participant(participant)?,
+            template.as_deref(),
+            p.as_deref().map(|p| party(p, "party")).transpose()?,
+            out,
+        ),
+        Cmd::Batches { sequencer, from } => batches_list(sequencer, *from, out),
+        Cmd::Submission { participant, id } => submission_show(
+            &mut http_participant(participant)?,
+            SubmissionId(hex_id::<16>(id, "submission id")?),
+            out,
+        ),
         Cmd::Status {
             participant,
             sequencer,

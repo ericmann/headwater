@@ -211,3 +211,91 @@ fn static_command_merges_into_existing_results() {
         Some("10000")
     );
 }
+
+#[test]
+fn scheme_sizes_match_the_protocol_table() {
+    let rows = quick().schemes.as_ref().unwrap();
+    // PROTO section 3: public key and signature sizes, and the Falcon-512 baseline from
+    // the scheme `hw-crypto` exposes.
+    let falcon = Falcon512;
+    let want: [(&str, u64, u64); 6] = [
+        ("slh-dsa-sha2-128s", 32, 7856),
+        ("ml-dsa-65", 1952, 3309),
+        ("p256", 33, 64),
+        ("ed25519", 32, 64),
+        ("ml-dsa-44", 1312, 2420),
+        (
+            "falcon-512",
+            falcon.pk_len() as u64,
+            falcon.sig_len() as u64,
+        ),
+    ];
+    assert_eq!(rows.len(), want.len());
+    for (name, pk, sig) in want {
+        let r = rows
+            .iter()
+            .find(|r| r.scheme == name)
+            .unwrap_or_else(|| panic!("no row for {name}"));
+        assert_eq!((r.pk_bytes, r.sig_bytes), (pk, sig), "{name}");
+    }
+    // The lane rows agree with the measured authorizations: a Chain lane's core is its
+    // key, signature and a 32-byte commitment.
+    let p256 = rows.iter().find(|r| r.scheme == "p256").unwrap();
+    let size = quick()
+        .sizes
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|r| r.mode == MODE_HEADWATER_P256)
+        .unwrap();
+    assert_eq!(size.core_bytes, p256.pk_bytes + p256.sig_bytes + 32);
+}
+
+#[test]
+fn machine_description_carries_the_docker_version() {
+    // The version comes from HW_DOCKER_VERSION, passed to the binary here.
+    let dir = tempfile::tempdir().unwrap();
+    let run = |version: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hw-bench"));
+        cmd.args(["static", "--quick", "--out"])
+            .arg(dir.path())
+            .env_remove("HW_DOCKER_VERSION");
+        if let Some(v) = version {
+            cmd.env("HW_DOCKER_VERSION", v);
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Results::from_json(&std::fs::read_to_string(dir.path().join("results.json")).unwrap())
+            .unwrap()
+            .machine
+            .docker_server_version
+    };
+    assert_eq!(run(Some("27.3.1")), "27.3.1");
+    // Unset or empty is `unknown`, never an empty string.
+    assert_eq!(run(None), "unknown");
+    assert_eq!(run(Some("")), "unknown");
+}
+
+#[test]
+fn old_results_without_new_fields_still_load() {
+    // A file from before `schemes` and `docker_server_version` existed.
+    let old = r#"{
+        "machine": {"cpu_model":"x","cores":2,"memory_bytes":3,"kernel":"k",
+                    "container_cpu_limit":"c","container_memory_limit":"m","commit":"abc"},
+        "config": {"bench.parties": "3"},
+        "quick": true,
+        "sizes": [{"mode":"headwater-p256","authorization_bytes":1,"core_bytes":1,
+                   "envelope_bytes":1,"not_wired_into_ledger":false}]
+    }"#;
+    let r = Results::from_json(old).unwrap();
+    assert_eq!(r.machine.docker_server_version, "unknown");
+    assert!(r.schemes.is_none());
+    assert_eq!(r.sizes.as_ref().unwrap().len(), 1);
+    // And it can be written again with the new fields in place.
+    let again = Results::from_json(&r.to_json().unwrap()).unwrap();
+    assert_eq!(again, r);
+}

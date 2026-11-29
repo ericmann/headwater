@@ -20,6 +20,8 @@ pub const ID: &str = "S11";
 pub const TITLE: &str = "an adversary who has the key";
 /// The adversary needs the escrow, the tap and one unsealed participant (SPEC 6.5).
 pub const SETTINGS: &str = include_str!("../../../../deploy/scenarios/S11.env");
+/// One assertion per `Expect:` line of scenarios.md S11, in order.
+pub const ASSERTIONS: &[&str] = &["S11-E1", "S11-E2", "S11-E3", "S11-E4", "S11-E5", "S11-E6"];
 
 /// A holds two Ious of these amounts; scenarios.md S11 forges a transfer of "A's
 /// other Iou".
@@ -39,6 +41,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }
@@ -135,7 +138,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     );
     let (transfer_sid, auth) = revealed(&transfer.entry.envelope)?;
     let pk = auth.pk.clone();
-    t.measured("revealed_key_bytes", pk.len());
+    t.measured_count("revealed_key_bytes", pk.len() as u64);
     let theft = transfer_command(other, ADVERSARY_PARTY);
 
     // 1. A new transfer of A's other Iou, signed with the recovered sk_i.
@@ -143,7 +146,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .adversary()
         .map_or_else(no_adversary, |adv| adv.forge_reuse(&pk, a, &theft, None))?;
     let o = read_forgery(env, t, &bytes, "Iou.Transfer signed with the recovered key")?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S11-E1",
         &o,
         &Outcome::Rejected(Reject::CommitmentMismatch),
         "a new transfer under the recovered key",
@@ -165,7 +169,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         "Iou.Transfer with a backdated max_sequencing_time and a claimed index",
     )?;
     t.verdict_note("nothing the submitter claims about time is consulted");
-    t.expect_outcome(
+    t.assert_outcome(
+        "S11-E2",
         &o,
         &Outcome::Rejected(Reject::CommitmentMismatch),
         "a backdated claim under the recovered key",
@@ -181,7 +186,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         &bytes,
         "Delegation party=A signed with a classical key",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S11-E3",
         &o,
         &Outcome::Rejected(Reject::BadRootSignature),
         "a delegation without the root signature",
@@ -198,18 +204,20 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         adv.forge_evidence(&pk, a, &genuine, &theft, None)
     })?;
     let verdict = verify_evidence(&forged, &ordering_pk);
-    t.measured(
+    t.measured_text(
         "forged_evidence",
-        verdict
+        &verdict
             .as_ref()
             .err()
             .map_or_else(|| "verified".to_string(), ToString::to_string),
     );
-    t.expect(
+    t.assert_that(
+        "S11-E4",
         verdict.is_err(),
         "the forged evidence bundle does not verify",
     );
-    t.expect(
+    t.assert_that(
+        "S11-E4",
         verify_evidence(&genuine, &ordering_pk).is_ok(),
         "the genuine bundle for the same lane index verifies",
     );
@@ -228,8 +236,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .adversary()
         .map_or_else(no_adversary, |adv| adv.observed())?
         .keys_seen_early;
-    t.measured("keys_seen_early_sealed", early_sealed);
-    t.expect(
+    t.measured_count("keys_seen_early_sealed", early_sealed);
+    t.assert_that(
+        "S11-E5",
         early_sealed == 0,
         "with sealed submissions the tap sees no key before its batch is published",
     );
@@ -255,8 +264,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .adversary()
         .map_or_else(no_adversary, |adv| adv.observed())?
         .keys_seen_early;
-    t.measured("keys_seen_early_unsealed", early_unsealed);
-    t.expect(
+    t.measured_count("keys_seen_early_unsealed", early_unsealed);
+    t.assert_that(
+        "S11-E6",
         early_unsealed > 0,
         "with unsealed submissions the tap sees keys before their batch is published",
     );
@@ -265,7 +275,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         adv.forge_reuse(&b_auth.pk, b, &command, None)
     })?;
     let o = read_forgery(env, t, &bytes, "Iou.Create signed with B's recovered key")?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S11-E6",
         &o,
         &Outcome::Rejected(Reject::CommitmentMismatch),
         "a forgery with a key seen early, after the honest submission",

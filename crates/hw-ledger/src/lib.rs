@@ -17,6 +17,9 @@ pub mod state;
 pub mod submission;
 
 pub use apply::apply;
-pub use batch::{Divergence, build_batch, verify_and_replay};
+pub use batch::{
+    Applier, Canonical, Divergence, build_batch, build_batch_with, verify_and_replay,
+    verify_and_replay_with,
+};
 pub use digest::state_digest;
 pub use state::{Lane, PartyRecord, Rules, State, genesis_state};

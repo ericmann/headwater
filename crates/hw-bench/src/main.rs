@@ -4,13 +4,17 @@
 //! `hw-bench`: run the benchmarks and write `results.json`.
 
 use clap::{Parser, Subcommand};
+use hw_bench::check::check;
 use hw_bench::e2e::{HttpFeed, Rig};
+use hw_bench::median::{Median, reduce};
 use hw_bench::model::Results;
-use hw_bench::report::render;
+use hw_bench::report::{render, render_side_by_side};
+use hw_bench::thresholds::Thresholds;
 use hw_bench::{
     config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess, run_static,
     write_results,
 };
+use hw_bench::{digest_sweep, sweeps};
 use hw_cli::client::HttpParticipant;
 use hw_cli::envnames;
 use std::path::PathBuf;
@@ -51,13 +55,69 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Render `RESULTS.md` from a results file.
+    /// Render `RESULTS.md` from one results file, or from several runs and their median.
     Report {
-        /// The `results.json` to read.
-        #[arg(long = "in")]
-        input: PathBuf,
+        /// The `results.json` to read (one run).
+        #[arg(long = "in", conflicts_with_all = ["median", "runs"], required_unless_present = "median")]
+        input: Option<PathBuf>,
+        /// A `median.json`; the runs it reduces are given with `--runs`.
+        #[arg(long, requires = "runs")]
+        median: Option<PathBuf>,
+        /// The results files of the runs, in the order of their columns.
+        #[arg(long, num_args = 1..)]
+        runs: Vec<PathBuf>,
         /// The Markdown file to write.
         #[arg(long)]
+        out: PathBuf,
+    },
+    /// Time `state_digest` and the apply rate against the number of active contracts.
+    DigestSweep {
+        /// Small counts, to check that the machinery works.
+        #[arg(long)]
+        quick: bool,
+    },
+    /// Resolve the evidence slots from transcripts and a median file.
+    Evidence {
+        /// A directory with `<scenario>.json` for each scenario.
+        #[arg(long)]
+        transcripts: PathBuf,
+        /// The `median.json` of the benchmark runs.
+        #[arg(long)]
+        median: PathBuf,
+        #[arg(long)]
+        commit: String,
+        /// The output of `uname -srm`.
+        #[arg(long)]
+        uname: String,
+        #[arg(long)]
+        docker_version: String,
+        /// The directory to write `machine.json`, `slots.json` and `EVIDENCE.md` into.
+        #[arg(short = 'o', long)]
+        out: PathBuf,
+    },
+    /// Compare a results file with the committed thresholds.
+    Check {
+        #[arg(long)]
+        results: PathBuf,
+        #[arg(long)]
+        thresholds: PathBuf,
+    },
+    /// Write `[sizes]` and the baseline table of a median file into a thresholds file.
+    Thresholds {
+        /// The `median.json` to take the values from.
+        #[arg(long)]
+        median: PathBuf,
+        /// The thresholds file to create or update; its other tables are kept.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Reduce the results of several runs of one commit to `median.json`.
+    Median {
+        /// The `results.json` of every run.
+        #[arg(long, num_args = 0..)]
+        runs: Vec<PathBuf>,
+        /// The file to write.
+        #[arg(short = 'o', long)]
         out: PathBuf,
     },
 }
@@ -115,19 +175,119 @@ fn run(cli: &Cli) -> Result<(), String> {
             println!("wrote {}", results_path(out).display());
             Ok(())
         }
-        Cmd::Report { input, out } => {
-            let text = std::fs::read_to_string(input)
-                .map_err(|e| format!("read {}: {e}", input.display()))?;
-            let report = render(&Results::from_json(&text)?);
-            if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
-                std::fs::create_dir_all(dir)
-                    .map_err(|e| format!("create {}: {e}", dir.display()))?;
-            }
-            std::fs::write(out, report).map_err(|e| format!("write {}: {e}", out.display()))?;
+        Cmd::Report {
+            input,
+            median,
+            runs,
+            out,
+        } => {
+            let report = match (input, median) {
+                (Some(input), None) => render(&read_results(input)?),
+                (None, Some(median)) => {
+                    let text = std::fs::read_to_string(median)
+                        .map_err(|e| format!("read {}: {e}", median.display()))?;
+                    let median = Median::from_json(&text)
+                        .map_err(|e| format!("{}: {e}", median.display()))?;
+                    let runs: Vec<Results> = runs
+                        .iter()
+                        .map(|p| read_results(p))
+                        .collect::<Result<_, _>>()?;
+                    render_side_by_side(&median, &runs)
+                }
+                _ => return Err("name --in, or --median with --runs".to_string()),
+            };
+            write_text(out, &report)
+        }
+        Cmd::Evidence {
+            transcripts,
+            median,
+            commit,
+            uname,
+            docker_version,
+            out,
+        } => {
+            let text = std::fs::read_to_string(median)
+                .map_err(|e| format!("read {}: {e}", median.display()))?;
+            let median =
+                Median::from_json(&text).map_err(|e| format!("{}: {e}", median.display()))?;
+            let evidence = hw_bench::evidence::build(&hw_bench::evidence::Inputs {
+                transcripts,
+                median: &median,
+                commit,
+                uname,
+                docker_version,
+            })?;
+            hw_bench::evidence::write(out, &evidence)?;
             println!("wrote {}", out.display());
             Ok(())
         }
+        Cmd::DigestSweep { quick } => {
+            let config = config_from_env()?;
+            let (counts, probe): (&[u64], u64) = if *quick {
+                (
+                    &sweeps::DIGEST_SWEEP_COUNTS_QUICK,
+                    sweeps::DIGEST_SWEEP_PROBE_QUICK,
+                )
+            } else {
+                (&sweeps::DIGEST_SWEEP_COUNTS, sweeps::DIGEST_SWEEP_PROBE)
+            };
+            let rows = digest_sweep::measure(&config, counts, sweeps::DIGEST_SWEEP_RUNS, probe)?;
+            print!("{}", digest_sweep::render(&rows));
+            Ok(())
+        }
+        Cmd::Check {
+            results,
+            thresholds,
+        } => {
+            let config = config_from_env()?;
+            let results = read_results(results)?;
+            let text = std::fs::read_to_string(thresholds)
+                .map_err(|e| format!("read {}: {e}", thresholds.display()))?;
+            let thresholds = Thresholds::parse(&text)?;
+            let outcome = check(&results, &thresholds, config.bench.floor_ratio_ppm);
+            print!("{}", outcome.render());
+            if outcome.verdict().1 {
+                Ok(())
+            } else {
+                std::process::exit(1)
+            }
+        }
+        Cmd::Thresholds { median, out } => {
+            let text = std::fs::read_to_string(median)
+                .map_err(|e| format!("read {}: {e}", median.display()))?;
+            let median =
+                Median::from_json(&text).map_err(|e| format!("{}: {e}", median.display()))?;
+            let base = match std::fs::read_to_string(out) {
+                Ok(text) => Thresholds::parse(&text)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Thresholds::default(),
+                Err(e) => return Err(format!("read {}: {e}", out.display())),
+            };
+            write_text(out, &base.from_median(&median).to_toml()?)
+        }
+        Cmd::Median { runs, out } => {
+            let runs: Vec<Results> = runs
+                .iter()
+                .map(|p| read_results(p))
+                .collect::<Result<_, _>>()?;
+            let median = reduce(&runs)?;
+            write_text(out, &median.to_json()?)
+        }
     }
+}
+
+fn read_results(path: &std::path::Path) -> Result<Results, String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    Results::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write_text(out: &std::path::Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    }
+    std::fs::write(out, text).map_err(|e| format!("write {}: {e}", out.display()))?;
+    println!("wrote {}", out.display());
+    Ok(())
 }
 
 fn main() {

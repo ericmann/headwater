@@ -177,8 +177,14 @@ fn quick_mode_does_not_write_docs_bench_results() {
 fn project_name_has_bench_suffix() {
     let c = checkout();
     assert!(c.run(&["--quick"], &[]).status.success());
-    let log = c.log();
+    // `docker version` (for the machine description) is not a compose call and has no project.
+    let log: Vec<String> = c
+        .log()
+        .into_iter()
+        .filter(|l| !l.starts_with("docker version"))
+        .collect();
     assert!(!log.is_empty());
+    assert!(c.log().iter().any(|l| l.starts_with("docker version")));
     for l in &log {
         let words: Vec<&str> = l.split_whitespace().collect();
         let i = words
@@ -197,5 +203,10 @@ fn project_name_has_bench_suffix() {
     // Two checkouts get two names.
     let d = checkout();
     assert!(d.run(&["--quick"], &[]).status.success());
-    assert_ne!(log[0], d.log()[0]);
+    let other: Vec<String> = d
+        .log()
+        .into_iter()
+        .filter(|l| !l.starts_with("docker version"))
+        .collect();
+    assert_ne!(log[0], other[0]);
 }

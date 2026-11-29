@@ -1,0 +1,21 @@
+# Provenance of the ML-KEM-768 vectors: NIST ACVP-Server, commit 975de31eb83d87039ec88934fdc47d8c312b892d.
+# keygen.txt is group 2 (ML-KEM-768); decap.txt is group 5 (ML-KEM-768, decapsulation).
+# Regenerate with: python3 -I ../extract.py --regenerate SOURCE.toml --upstream-dir <dir> --out-dir <dir>
+
+[[file]]
+name = "keygen.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-KEM-keyGen-FIPS203/internalProjection.json"
+upstream_sha256 = "d7a62a2c3476957f56dd8d24f9004ea6776ccfe995ffe71a65bb9506dc9c7b1b"
+format = "acvp-mlkem-keygen"
+group = "2"
+ids = [26, 27]
+sha256 = "088075a0ef2c2010d5ca93cfbfdb1e1ddc7d2d3b840d3afe495ec1f3a8460b89"
+
+[[file]]
+name = "decap.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-KEM-encapDecap-FIPS203/internalProjection.json"
+upstream_sha256 = "a556952ce869bb89c3a3196a701dad89647c193a34c86eafb61a9d710d5b810f"
+format = "acvp-mlkem-decap"
+group = "5"
+ids = [86, 88]
+sha256 = "8868e490a8f2b05022d66a5d53a38bce2b4d867156dc63f6e5a347d2afbd31a2"

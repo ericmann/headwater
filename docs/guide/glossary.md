@@ -1,0 +1,284 @@
+# Glossary
+
+Every term of art that this guide or `docs/protocol.md` uses, one definition each, in alphabetical order. The definitions repeat nothing the protocol does not say; the section in brackets is where to read the rule.
+
+
+### attestation
+
+The ordering key's ML-DSA-65 signature over the hash of a batch header (`PROTO §8`).
+
+### authority set
+
+The set of parties on whose behalf a command is being interpreted: the parties of the submission's authorizations at the start, then a contract's signatories plus a choice's controllers inside a choice body (`PROTO §10`).
+
+### authorization
+
+One party's signature on a submission, with the delegation it uses, the link index, the revealed public key and the next commitment (`PROTO §5`).
+
+### batch
+
+The unit the ordering service attests: a header, a list of entries and an attestation (`PROTO §8`).
+
+### batch header
+
+The domain, the height, the hash of the previous header, the first and last record time, the entry root, the state digest and the entry count (`PROTO §8`).
+
+### canonical encoding
+
+The one byte encoding of every structure that is hashed or signed: fields in order, big-endian fixed-width integers, length-prefixed byte strings, counted lists, indexed enums (`PROTO §2`). It is produced by `hw_types::canon` and nothing else.
+
+### chain lane
+
+A lane that authorizes a sequence of single-use classical keys, none of which appears in the delegation, only the first commitment (`PROTO §4.2`).
+
+### choice
+
+A named action of a template, with controllers, a consuming flag and a body (`PROTO §10`).
+
+### classical
+
+The algorithms `p256` and `ed25519`: those a quantum computer is assumed to break (`PROTO §3`).
+
+### command
+
+What a submission asks the ledger to do: create a contract from a template, or exercise a choice on a contract (`PROTO §5`).
+
+### commitment
+
+`H("hw/commit/v1", u8(alg) || pk)`: the hash that hides a single-use public key until it is revealed (`PROTO §4.5`).
+
+### consume on sequencing
+
+The rule that a link is spent as soon as a submission that reveals a matching key is sequenced, whatever then happens to the business transaction, because the key is public from then on (`PROTO §6.1`).
+
+### consuming choice
+
+A choice that archives its contract before its body runs (`PROTO §10`).
+
+### contract
+
+An instance of a template with an id, arguments, signatories, observers and a creation time (`PROTO §10`).
+
+### controller
+
+A party that may exercise a choice. A choice's controllers must be non-empty and all in the authority set (`PROTO §10`).
+
+### delegation
+
+A record, signed by a party's root key, that authorizes a lane for a window of record time with a scope and a use limit (`PROTO §4.2`). Its id is a hash of all its fields but the signature.
+
+### divergence
+
+A mismatch between what a batch says and what a participant computes by replaying it: a bad attestation, a broken link to the previous header, a wrong entry root, a different outcome or a different state digest. The participant stops and logs it (`PROTO §8`).
+
+### domain
+
+One ledger instance. Its id is `H("hw/domain/v1", canonical Genesis)`; every delegation and submission names it so that nothing signed for one domain is valid in another (`PROTO §12`).
+
+### domain-separation tag
+
+The ASCII string that starts every hash input, so that a hash computed for one purpose can never equal a hash computed for another. `H(tag, data)` is SHA3-256 of the length-prefixed tag followed by the data (`PROTO §1`).
+
+### ECDSA
+
+The elliptic-curve signature scheme used on curve P-256 for `p256` lanes. A quantum computer is assumed to break it, which is why a lane key is single-use (`PROTO §3`).
+
+### Ed25519
+
+The elliptic-curve signature scheme used for `ed25519` lanes. Classical, like ECDSA, and used in the same single-use way (`PROTO §3`).
+
+### effective time
+
+The record time at which a quantum day takes effect. A quantum day is effective at `t` when an accepted record has an effective time at or before `t` (`PROTO §9`).
+
+### entry
+
+One envelope of a batch with its record time and its outcome (`PROTO §8`).
+
+### entry root
+
+The Merkle root over the hashes of a batch's entries (`PROTO §8`).
+
+### envelope
+
+What the ordering service orders: a registration, a delegation, a revocation, a submission or a quantum day (`PROTO §5`).
+
+### escrow
+
+The file in which a participant records its classical private keys for the adversary service to read, when `adversary.escrow` is on. It exists only to simulate a quantum computer.
+
+### evidence bundle
+
+An entry, its index and Merkle path, its batch header and the attestation, which proves offline that an envelope was ordered at a record time with an outcome (`PROTO §8`).
+
+### evidence verifier
+
+Anyone who checks an evidence bundle offline with only the ordering public key (`PROTO §8`).
+
+### genesis
+
+The record that fixes a domain: its label, the ordering key and algorithm, the sealing public keys, the governance keys, the governance threshold and the creation time (`PROTO §12`).
+
+### governance member
+
+The holder of one of the ML-DSA-65 keys listed in genesis. A quantum-day record needs the signatures of at least `governance.threshold` distinct members (`PROTO §9`).
+
+### holder rule
+
+The participant's obligation, on a commitment mismatch for its own lane or a submission not sequenced in time, to stop using the lane and issue a superseding delegation (`PROTO §6.2`).
+
+### lane
+
+What a delegation creates: a way for a party to authorize submissions without using its root key. A lane is a chain lane or a static lane (`PROTO §4.2`).
+
+### lane seed
+
+The 32-byte secret from which a participant derives every single-use key of a chain lane. It never leaves the participant's keystore (`PROTO §4.5`).
+
+### lane state
+
+The status of a lane (`Open`, `Closed` or `Revoked`), the commitment the next reveal must match, and the number of uses (`PROTO §4.4`).
+
+### link
+
+One step of a lane: the authorization that reveals the key matching the open commitment and names the next one. Processing a link is steps 4 to 7 of the submission rules (`PROTO §6.1`).
+
+### max_sequencing_time
+
+The latest record time at which a submission may be sequenced, chosen by the submitter and enforced by rule 8 (`PROTO §6.1`, `PROTO §7`).
+
+### ML-DSA
+
+The lattice-based post-quantum signature scheme of FIPS 204. `ml-dsa-65` signs attestations, governance approvals and, optionally, roots; `ml-dsa-44` signs static lanes (`PROTO §3`).
+
+### notice period
+
+The minimum gap, `quantum_day.min_notice_ms`, between the record time of a quantum-day record and its effective time (`PROTO §9`).
+
+### observer
+
+A party that can see a contract without being a signatory (`PROTO §10`). In this build every participant sees every contract regardless.
+
+### operator
+
+The person who runs the stack and the `hw` commands. The operator has no special power over the ledger.
+
+### ordering service
+
+The one process that assigns record time, orders envelopes, builds and attests batches and decides each outcome by running the ledger (`PROTO §7`, `PROTO §8`). The same process as the sequencer.
+
+### outcome
+
+The result of applying one envelope: `Accepted`, or `Rejected` with a rejection code. It is stored in the batch beside the envelope as a `u8`, 0 for accepted (`PROTO §6`).
+
+### participant
+
+The process that holds the root keys and the lane seeds of the parties it serves, signs for them, submits to the ordering service and replays every batch (`PROTO §8`). The demonstration stack runs three, `a`, `b` and `c`.
+
+### party
+
+An identity, which is its root key. Its id is `H("hw/party-id/v1", u8(root_alg) || root_pk)` (`PROTO §4.1`). A party is not a process: a participant holds its keys.
+
+### party registration
+
+The record that creates a party: the root algorithm, the root public key, a label and the root's signature over them (`PROTO §4.1`).
+
+### pipelining
+
+Keeping several submissions in flight on one lane, up to `lane.pipeline_depth`. Submission `i+1` reveals its key before the ledger has opened its commitment (`PROTO §6.2`).
+
+### post-quantum
+
+Every algorithm of `PROTO §3` other than `p256` and `ed25519`.
+
+### quantum day
+
+A scheduled record time from which classical lanes stop being valid. It is set by a governance-signed record, can move while pending and is permanent once effective (`PROTO §9`).
+
+### re-anchor
+
+Issuing a new delegation that supersedes a lane, which is what the holder rule does. The new lane starts from a fresh commitment (`PROTO §6.2`).
+
+### record time
+
+The `u64` count of microseconds since the Unix epoch that the ordering service assigns to every envelope. Strictly increasing across the domain, and the only clock that takes part in a validity decision (`PROTO §7`).
+
+### rejection code
+
+One of the 25 closed, stable strings that name why an envelope was rejected, from `E_WRONG_DOMAIN` to `E_MALFORMED` (`PROTO §6.3`).
+
+### revocation
+
+A record, signed by the party's root key, that makes a lane `Revoked` from its record time on (`PROTO §4.3`).
+
+### root key
+
+The post-quantum key that is a party's identity: `slh-dsa-sha2-128s` by default, or `ml-dsa-65` (`PROTO §3`). It signs registrations, delegations and revocations, and nothing else.
+
+### scope
+
+The part of a delegation that limits what its lane may do: a list of template names (empty means every template) and an optional upper bound on the `amount` argument (`PROTO §4.2`).
+
+### sealed submission
+
+An envelope encrypted to the ordering service with a hybrid X25519 and ML-KEM-768 key exchange and ChaCha20-Poly1305, so that a network observer sees no revealed key before it is ordered (`PROTO §11`). It does not protect against the ordering service.
+
+### sequencer
+
+Another name for the ordering service, used in the code and in the routes (`hw-sequencer`).
+
+### signatory
+
+A party whose authority a contract requires to exist. Every signatory of a new contract must be in the authority set (`PROTO §10`).
+
+### simulated adversary
+
+The `hw-adversary` service, which models an attacker who recovers a classical private key a fixed time after the public key appears, and a dishonest ordering operator. It reads recovered keys from the escrow file and holds no key of its own.
+
+### single-use key
+
+A classical key derived from a lane seed that signs exactly one submission, after which its commitment is replaced and the key is public (`PROTO §4.5`).
+
+### SLH-DSA
+
+The hash-based post-quantum signature scheme of FIPS 205. `slh-dsa-sha2-128s` is the default root key (`PROTO §3`).
+
+### state digest
+
+`H("hw/state/v1", ...)` over the canonical list of active contracts ordered by id, taken after a batch (`PROTO §10`, `PROTO §8`).
+
+### static lane
+
+A lane that authorizes one post-quantum key (`ml-dsa-44`) for repeated use inside the window. It is how a party authorizes after a quantum day (`PROTO §4.2`).
+
+### submission
+
+A command, the domain, a random submission id, a latest sequencing time and one to `limits.max_authorizations` authorizations (`PROTO §5`).
+
+### supersession
+
+A delegation that names an earlier delegation of the same party in `supersedes`. When it is accepted the earlier lane becomes `Revoked` (`PROTO §4.2`).
+
+### tap
+
+The adversary's forwarding proxy in front of the sequencer, which records every submission body it carries.
+
+### tau
+
+The delay, `adversary.tau_ms`, between a public key appearing and the adversary recovering its private key.
+
+### template
+
+A contract type, written in Rust and registered at build time: its argument type, signatories, observers, optional amount and choices (`PROTO §10`).
+
+### treasury member
+
+A party named in the `members` list of a `Treasury` contract. Members propose, approve, execute and expire proposals (`PROTO §10`).
+
+### treasury party
+
+The ordinary party that stands for a treasury as the issuer of what the treasury creates. It signs once, as one authorization on the submission that creates the `Treasury` (`PROTO §10`).
+
+### window check
+
+One of the rules 8 to 12, applied after every link has been processed: the sequencing time, the lane's validity window, the use limit, the quantum day and the scope (`PROTO §6.1`).

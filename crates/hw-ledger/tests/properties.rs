@@ -488,3 +488,135 @@ fn fixture_valid_envelopes_are_accepted_in_order() {
     }
     let _: &dyn RootScheme = root_scheme(AlgId::MlDsa65).unwrap();
 }
+
+/// PROTO 10, last line, written from the definition and nothing else:
+/// `H("hw/state/v1", canonical list of active contracts ordered by id)`.
+fn naive_state_digest(state: &State) -> [u8; 32] {
+    let mut contracts: Vec<hw_types::contract::Contract> =
+        state.contracts.values().cloned().collect();
+    contracts.sort_by_key(|c| c.id);
+    hw_crypto::hash::h(hw_types::tags::STATE, &to_bytes(&contracts))
+}
+
+/// One party with a P-256 `Chain` lane, registered and delegated once.
+fn iou_fixture() -> &'static (State, ChainSigner) {
+    static F: OnceLock<(State, ChainSigner)> = OnceLock::new();
+    F.get_or_init(|| {
+        let mut st = genesis_state(&genesis(), &config());
+        let scheme = root_scheme(AlgId::MlDsa65).unwrap();
+        let keys = scheme.keygen(&vec![9; scheme.seed_len()]).unwrap();
+        let party = party_of(scheme, &keys);
+        assert_eq!(
+            apply(
+                &mut st,
+                1,
+                &Envelope::PartyRegistration(new_registration(scheme, &keys, "digest"))
+            ),
+            Outcome::Accepted
+        );
+        let seed = [3u8; 32];
+        let d = new_delegation(
+            scheme,
+            &keys,
+            DelegationParams {
+                party,
+                domain: st.domain,
+                kind: DelegationKind::Chain {
+                    alg: AlgId::P256.to_u8(),
+                    c1: first_commitment(AlgId::P256, &seed),
+                },
+                scope: Scope {
+                    templates: vec![],
+                    max_amount: None,
+                },
+                not_before: 0,
+                not_after: u64::MAX,
+                max_uses: u64::MAX,
+                supersedes: None,
+                nonce: [1; 16],
+            },
+        );
+        let lane = id_of(&d);
+        assert_eq!(
+            apply(&mut st, 2, &Envelope::Delegation(d)),
+            Outcome::Accepted
+        );
+        (st, ChainSigner::new(AlgId::P256, seed, party, lane))
+    })
+}
+
+#[derive(Clone, Debug)]
+enum IouOp {
+    Create(u64),
+    /// Redeem the n-th active contract (taken modulo the number there are).
+    Redeem(usize),
+    /// Transfer the n-th active contract to the same party, which archives it and creates
+    /// another with a new id.
+    Transfer(usize),
+    /// Redeem a contract that does not exist: refused, and the store is unchanged.
+    RedeemMissing(u8),
+}
+
+fn iou_op() -> impl Strategy<Value = IouOp> {
+    prop_oneof![
+        4 => (1u64..1000).prop_map(IouOp::Create),
+        2 => any::<usize>().prop_map(IouOp::Redeem),
+        2 => any::<usize>().prop_map(IouOp::Transfer),
+        1 => any::<u8>().prop_map(IouOp::RedeemMissing),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// The digest the ledger reports is the one PROTO 10 defines, after every create,
+    /// transfer and redemption, whatever the state keeps beside its contracts.
+    #[test]
+    fn state_digest_equals_a_naive_recomputation(ops in prop::collection::vec(iou_op(), 1..16)) {
+        let (base, signer) = iou_fixture();
+        let mut st = base.clone();
+        let mut signer = signer.clone();
+        let party = signer.party;
+        prop_assert_eq!(state_digest(&st), naive_state_digest(&st));
+        let mut t = 10u64;
+        for (n, op) in ops.iter().enumerate() {
+            let active: Vec<ContractId> = st.contracts.keys().copied().collect();
+            let command = match op {
+                IouOp::Create(amount) => Command::Create {
+                    template: "Iou".into(),
+                    args: hw_contracts::iou::IouArgs { issuer: party, owner: party, amount: *amount }
+                        .to_bytes(),
+                },
+                IouOp::Redeem(i) if !active.is_empty() => Command::Exercise {
+                    contract_id: active[i % active.len()],
+                    choice: "Redeem".into(),
+                    args: vec![],
+                },
+                IouOp::Transfer(i) if !active.is_empty() => Command::Exercise {
+                    contract_id: active[i % active.len()],
+                    choice: "Transfer".into(),
+                    args: hw_contracts::iou::TransferArgs { new_owner: party }.to_bytes(),
+                },
+                IouOp::RedeemMissing(b) => Command::Exercise {
+                    contract_id: ContractId([*b; 32]),
+                    choice: "Redeem".into(),
+                    args: vec![],
+                },
+                _ => continue,
+            };
+            let mut sid = [0u8; 16];
+            sid[..8].copy_from_slice(&(n as u64).to_be_bytes());
+            let sid = SubmissionId(sid);
+            let auth = signer.authorize(&st.domain, &sid, u64::MAX, &command);
+            let env = Envelope::Submission(new_submission(st.domain, sid, u64::MAX, command, vec![auth]));
+            let before = st.contracts.clone();
+            let outcome = apply(&mut st, t, &env);
+            t += 1;
+            if !outcome.is_accepted() {
+                // A refused command leaves the store as it was.
+                prop_assert_eq!(&st.contracts, &before);
+            }
+            prop_assert_eq!(state_digest(&st), naive_state_digest(&st));
+        }
+    }
+}

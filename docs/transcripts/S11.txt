@@ -1,0 +1,39 @@
+[S11] t=<t0> Iou.Create issuer=A owner=A
+[S11] t=<t0> outcome=Accepted batch=<batch>
+[S11] expect held: A creates an Iou (expected Accepted, got Accepted)
+[S11] t=<t1> Iou.Create issuer=A owner=A
+[S11] t=<t1> outcome=Accepted batch=<batch>
+[S11] expect held: A creates an Iou (expected Accepted, got Accepted)
+[S11] t=<t2> Iou.Transfer new_owner=B by A
+[S11] t=<t2> outcome=Accepted batch=<batch>
+[S11] expect held: A's transfer is sequenced (expected Accepted, got Accepted)
+[S11] measured revealed_key_bytes=33
+[S11] t=<t3> Iou.Transfer signed with the recovered key
+[S11] t=<t3> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S11] assert S11-E1 held: a new transfer under the recovered key (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S11] t=<t4> Iou.Transfer with a backdated max_sequencing_time and a claimed index
+[S11] t=<t4> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S11] note nothing the submitter claims about time is consulted
+[S11] assert S11-E2 held: a backdated claim under the recovered key (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S11] t=<t5> Delegation party=A signed with a classical key
+[S11] t=<t5> outcome=E_BAD_ROOT_SIGNATURE batch=<batch>
+[S11] assert S11-E3 held: a delegation without the root signature (expected E_BAD_ROOT_SIGNATURE, got E_BAD_ROOT_SIGNATURE)
+[S11] measured forged_evidence=the entry is not a member of the attested batch entry root
+[S11] assert S11-E4 held: the forged evidence bundle does not verify
+[S11] assert S11-E4 held: the genuine bundle for the same lane index verifies
+[S11] t=<t6> Iou.Create by A, sealed, through the tap
+[S11] t=<t6> outcome=Accepted batch=<batch>
+[S11] expect held: A's sealed create (expected Accepted, got Accepted)
+[S11] measured keys_seen_early_sealed=0
+[S11] assert S11-E5 held: with sealed submissions the tap sees no key before its batch is published
+[S11] t=<t7> Iou.Transfer new_owner=A by B, unsealed
+[S11] t=<t7> outcome=Accepted batch=<batch>
+[S11] expect held: B's unsealed transfer (expected Accepted, got Accepted)
+[S11] measured keys_seen_early_unsealed=1
+[S11] assert S11-E6 held: with unsealed submissions the tap sees keys before their batch is published
+[S11] t=<t8> Iou.Create signed with B's recovered key
+[S11] t=<t8> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S11] assert S11-E6 held: a forgery with a key seen early, after the honest submission (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S11] measured elapsed_secs=<dur>
+[S11] expect held: the scenario finished within its time budget
+[S11] PASS an adversary who has the key

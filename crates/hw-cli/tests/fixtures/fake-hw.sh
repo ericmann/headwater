@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# A stand-in `hw` for the smoke.sh and recovery.sh tests: logs its arguments and answers
+# as told by environment variables. Participants are told apart by the port of their URL
+# (7101 a, 7102 b, 7103 c, 7000 the sequencer), as the fake `docker` publishes them.
+#   FAKE_HW_LOG              file every call is appended to
+#   FAKE_STATE               a directory the fake `docker` also writes markers into:
+#                            `b-started` and `sequencer-restarted`
+#   FAKE_HW_HEIGHT           the sequencer's height, and the participants' by default (5)
+#   FAKE_HW_HEIGHT_A/B/C     one participant's height
+#   FAKE_HW_DIGEST_A/B/C     one participant's state digest (default: 64 hex "d")
+#   FAKE_HW_NO_IOU_C         when set, C has no contracts (a smoke.sh check)
+#   FAKE_HW_ISSUE_STATUS     exit status of `iou ... --no-wait` (default 0)
+#   FAKE_HW_OUTCOME          what `hw submission` prints first (default Accepted)
+#   FAKE_HW_BATCH_HEIGHTS    the heights `hw batches` lists (default 1 to the height)
+#   FAKE_HW_BATCH_DIGEST     the digest of every listed batch (default 64 hex "d")
+#   FAKE_HW_FLAT_TIMES       when set, every batch has the same last_time
+#   FAKE_HW_B_BAD_SAMPLE     when set, the first `hw status` of b after it started shows
+#                            a digest that is not the header's
+#   FAKE_HW_VANISH           the number of the submission that is pending again once the
+#                            sequencer has restarted
+#   FAKE_HW_IOU_DELTA        added to the number of Ious `hw contracts` lists (default 0)
+#   FAKE_HW_RESIGN           the number of the submission that is refused and re-signed as
+#                            the next one
+# Submission ids are the number of the `iou` call that made them, as 32 hex digits.
+echo "hw $*" >> "${FAKE_HW_LOG:?}"
+
+whose() {
+  case "$1" in
+    *:7101*) echo A ;;
+    *:7102*) echo B ;;
+    *:7103*) echo C ;;
+    *) echo S ;;
+  esac
+}
+
+url=""
+has_party=0
+args=("$@")
+for i in "${!args[@]}"; do
+  case "${args[$i]}" in
+    --participant | --sequencer) url="${args[$((i + 1))]}" ;;
+    --party) has_party=1 ;;
+  esac
+done
+who="$(whose "$url")"
+hex() { printf "%0${2}d" 0 | tr 0 "$1"; }
+state="${FAKE_STATE:-}"
+height="${FAKE_HW_HEIGHT:-5}"
+issued() { grep -c '^hw iou ' "$FAKE_HW_LOG" || true; }
+# The number a 32-digit submission id stands for (0 for the smoke.sh ids).
+number_of() {
+  case "$1" in
+    [0-9a-f]*) printf '%d' "0x${1: -8}" 2>/dev/null || echo 0 ;;
+    *) echo 0 ;;
+  esac
+}
+
+case "${1:-}" in
+  party)
+    label=""
+    for i in "${!args[@]}"; do
+      [ "${args[$i]}" = "--label" ] && label="${args[$((i + 1))]}"
+    done
+    case "$label" in
+      A) echo "party_id=$(hex a 64)" ;;
+      B) echo "party_id=$(hex b 64)" ;;
+      *) echo "party_id=$(hex c 64)" ;;
+    esac
+    ;;
+  lane)
+    echo "lane=$(hex 1 64)"
+    ;;
+  iou)
+    if [ "${FAKE_HW_ISSUE_STATUS:-0}" -ne 0 ]; then
+      echo "no lane is available" >&2
+      exit "$FAKE_HW_ISSUE_STATUS"
+    fi
+    printf 'submission=%032x\n' "$(issued)"
+    ;;
+  submission)
+    sid="${args[$((${#args[@]} - 1))]}"
+    n="$(number_of "$sid")"
+    h=$((2 + n))
+    if [ -n "${FAKE_HW_VANISH:-}" ] && [ "$n" = "$FAKE_HW_VANISH" ] \
+      && [ -n "$state" ] && [ -e "$state/sequencer-restarted" ]; then
+      echo "pending"
+    elif [ -n "${FAKE_HW_RESIGN:-}" ] && [ "$n" = "$FAKE_HW_RESIGN" ]; then
+      printf 'E_COMMITMENT_MISMATCH record_time=%d height=%d submission=%s resubmitted_as=%032x\n' \
+        "$n" "$h" "$sid" "$((n + 1000))"
+    elif [ "$n" -ge 1000 ] && [ -n "${FAKE_HW_RESIGN:-}" ]; then
+      printf 'Accepted record_time=%d height=%d submission=%s\n' "$n" "$h" "$sid"
+    else
+      printf '%s record_time=%d height=%d submission=%s\n' "${FAKE_HW_OUTCOME:-Accepted}" "$n" "$h" "$sid"
+    fi
+    ;;
+  contracts)
+    if [ "$has_party" -eq 1 ]; then
+      if [ "$who" = C ] && [ -n "${FAKE_HW_NO_IOU_C:-}" ]; then
+        exit 0
+      fi
+      echo "id=$(hex 7 64) template=Iou args=00"
+    else
+      count=$(($(issued) + ${FAKE_HW_IOU_DELTA:-0}))
+      for ((k = 1; k <= count; k++)); do
+        printf 'id=%064x template=Iou args=00\n' "$k"
+      done
+    fi
+    ;;
+  batches)
+    heights="${FAKE_HW_BATCH_HEIGHTS:-$(seq -s ' ' 1 "$height")}"
+    for h in $heights; do
+      t=$((1000 + 10 * h))
+      [ -n "${FAKE_HW_FLAT_TIMES:-}" ] && t=1000
+      echo "height=$h count=1 first_time=$((t - 5)) last_time=$t state_digest=${FAKE_HW_BATCH_DIGEST:-$(hex d 64)}"
+    done
+    ;;
+  status)
+    case "$who" in
+      S) echo "height=$height" ;;
+      *)
+        hv="FAKE_HW_HEIGHT_$who"
+        dv="FAKE_HW_DIGEST_$who"
+        digest="${!dv-$(hex d 64)}"
+        if [ "$who" = B ] && [ -n "${FAKE_HW_B_BAD_SAMPLE:-}" ] && [ -n "$state" ] \
+          && [ -e "$state/b-started" ] && [ ! -e "$state/b-bad-done" ]; then
+          : > "$state/b-bad-done"
+          digest="$(hex e 64)"
+        fi
+        echo "height=${!hv:-$height} state_digest=$digest"
+        ;;
+    esac
+    ;;
+esac
+exit 0

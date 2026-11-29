@@ -11,6 +11,9 @@ or fail on their own machine, and reproduce the size and throughput numbers. It 
 product: there is one ordering operator, no authentication on the HTTP APIs, and no
 persistence beyond an append-only batch log.
 
+The reference documentation, with the actors, the cryptography, every protocol flow and the
+code map, starts at [the guide](docs/guide/README.md).
+
 ## The five-minute run
 
 You need Docker with the compose plugin. You do not need a Rust toolchain: everything builds
@@ -36,13 +39,13 @@ benchmark report, `docs/bench/RESULTS.md`, states the machine and commit it was 
 Each scenario is an automated test with a transcript (`docs/scenarios.md` has the exact
 steps). Its last line is a verdict; the expected one is below.
 
-- **S1: register, delegate, transact.** Registration, delegation and create are accepted; the revealed key, signature and next commitment total 129 bytes; the three participants report the same state digest; the root key signed exactly twice.
+- **S1: register, delegate, transact.** Registration, delegation and create are accepted; the revealed key, signature and next commitment total 129 bytes of key material in a 351-byte envelope; the three participants report the same state digest; the root key signed exactly twice. <!-- claim: C-03, C-05 -->
 - **S2: a key is good once.** Resubmitting the create, and a new command signed with the spent key, are both `E_COMMITMENT_MISMATCH`; the lane is untouched.
 - **S3: record time decides expiry.** A command after `not_after` is `E_EXPIRED` and still consumes its link; a lane that is not yet valid gives `E_NOT_YET_VALID`.
 - **S4: revocation and supersession.** A revoked lane is `E_REVOKED`; a lane that supersedes another is accepted and the superseded one is `E_REVOKED`.
 - **S5: evidence without trusting classical signatures.** An evidence bundle verifies offline with only the ordering public key; a flipped entry bit, a flipped attestation bit and a swapped header each fail with a distinct error.
 - **S6: authority follows the contract.** A non-owner's transfer and a direct create by the wrong party are `E_AUTHORIZATION`; the owner's transfer is accepted, the new contract is signed by the issuer who signed nothing, and no contract contains a key.
-- **S7: lanes, pipelining and an abandoned submission.** 400 creates are all accepted; a dropped submission makes the later ones on its lane `E_COMMITMENT_MISMATCH`; the holder rule supersedes the lane, a late delivery is `E_REVOKED`, the failed commands are re-signed and the final count is 400.
+- **S7: lanes, pipelining and an abandoned submission.** Every create is accepted; a dropped submission makes the later ones on its lane `E_COMMITMENT_MISMATCH`; the holder rule supersedes the lane, a late delivery is `E_REVOKED`, the failed commands are re-signed and the final count equals the number of creates submitted.
 - **S8: quantum day.** One governance member alone is `E_GOVERNANCE`; two schedule the day; after it a classical submission and a new classical delegation are `E_QUANTUM_DAY`; the state digest is identical either side of the cutover; a `Static` lane then transfers an `Iou` that existed before it.
 - **S9: moving the date.** A second record at an earlier time is accepted and classical submissions are rejected from it; a later record after that time is `E_DUPLICATE`.
 - **S10: two-of-three without threshold signatures.** A treasury contract with three members executes after two approvals; an early execute and a repeated approval are `E_CHOICE_FAILED`; an execute past its expiry fails; the same flow works on `Static` lanes after a quantum day, and the workspace links no threshold, MPC or aggregate signature crate.
@@ -63,6 +66,13 @@ Two more limits come from what the scenarios show:
 
 - **The pipelining residual window.** A holder may keep several submissions in flight on one lane. If an earlier one is not sequenced and a later one is, the later key is public while its commitment could still become the open one, and the validator cannot see that. The participant's holder rule stops the lane and issues a superseding delegation, but the time between the leak and that delegation being sequenced is a window this build does not close. `docs/spikes/pipelining.md` records measurements and ideas, none built.
 - **The dishonest-operator gap.** The ordering operator reads submissions before they are ordered, so one with a fast machine and a derived key can put its own submission first (S12). Closing it needs a fault-tolerant ordering group and encrypt-then-order, which are later work.
+
+## What is claimed
+
+Every claim, and the test, scenario assertion or benchmark key that backs it, is a row of
+[`docs/CLAIMS.md`](docs/CLAIMS.md). The sizes are exact. The timings and throughputs come
+from one machine and are compared by ratio, because none of them is a production number. The
+saving the design claims is bytes per transaction, not CPU time.
 
 ## How to cite
 

@@ -17,6 +17,7 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 const DEFAULT_CONFIG_PATH: &str = "/etc/headwater/config.toml";
 const DEFAULT_DATA_DIR: &str = "/data";
@@ -28,6 +29,11 @@ fn lookup<'a>(vars: &'a [(String, String)], name: &str) -> Option<&'a str> {
     vars.iter()
         .find(|(k, v)| k == name && !v.is_empty())
         .map(|(_, v)| v.as_str())
+}
+
+/// How long one HTTP call may take: the scenario budget, at least one second.
+pub fn http_timeout(config: &Config) -> Duration {
+    Duration::from_secs(config.demo.max_scenario_secs.max(1))
 }
 
 /// The configuration from `Config::default()`, then the TOML file named by

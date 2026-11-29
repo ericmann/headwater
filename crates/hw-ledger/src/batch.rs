@@ -11,6 +11,7 @@ use hw_crypto::mldsa::verify_attestation;
 use hw_crypto::traits::Attestor;
 use hw_types::batch::{Batch, BatchHeader, Entry};
 use hw_types::records::Envelope;
+use hw_types::reject::Outcome;
 use std::fmt;
 
 /// Why a replica refuses a batch.
@@ -53,12 +54,48 @@ impl fmt::Display for Divergence {
 
 impl std::error::Error for Divergence {}
 
+/// The ledger a batch builder or a replica runs. The canonical ledger is `Canonical`;
+/// the simulation installs a sabotaged one to check that the invariants notice.
+pub trait Applier: Send + Sync {
+    /// Decide one envelope at `record_time` and update `state`.
+    fn apply(&self, state: &mut State, record_time: u64, envelope: &Envelope) -> Outcome;
+    /// The digest of `state` a batch header records.
+    fn state_digest(&self, state: &State) -> [u8; 32];
+}
+
+/// `hw_ledger::apply` and `hw_ledger::state_digest`: the only validity decision.
+pub struct Canonical;
+
+impl Applier for Canonical {
+    fn apply(&self, state: &mut State, record_time: u64, envelope: &Envelope) -> Outcome {
+        apply(state, record_time, envelope)
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        state_digest(state)
+    }
+}
+
 /// Apply each `(record_time, envelope)` in order and seal the result in a batch.
 /// The caller assigns record times; rejected envelopes stay in the batch.
 ///
 /// # Panics
 /// Panics when `entries` is empty: an empty batch is never produced.
 pub fn build_batch(
+    state: &mut State,
+    prev: Option<&BatchHeader>,
+    entries: Vec<(u64, Envelope)>,
+    attestor: &dyn Attestor,
+) -> Batch {
+    build_batch_with(&Canonical, state, prev, entries, attestor)
+}
+
+/// `build_batch` with the ledger supplied by the caller.
+///
+/// # Panics
+/// Panics when `entries` is empty: an empty batch is never produced.
+pub fn build_batch_with(
+    applier: &dyn Applier,
     state: &mut State,
     prev: Option<&BatchHeader>,
     entries: Vec<(u64, Envelope)>,
@@ -71,7 +108,7 @@ pub fn build_batch(
     let built: Vec<Entry> = entries
         .into_iter()
         .map(|(record_time, envelope)| {
-            let outcome = apply(state, record_time, &envelope).to_u8();
+            let outcome = applier.apply(state, record_time, &envelope).to_u8();
             Entry {
                 record_time,
                 envelope,
@@ -90,7 +127,7 @@ pub fn build_batch(
         first_time,
         last_time,
         entry_root,
-        state_digest: state_digest(state),
+        state_digest: applier.state_digest(state),
         count: u32::try_from(built.len()).unwrap_or(u32::MAX),
     };
     let attestation = attestor.attest(&batch_hash(&header));
@@ -104,6 +141,17 @@ pub fn build_batch(
 /// Verify a batch and replay it onto `state`. Checks before replay leave `state`
 /// untouched; after a replay error the state is unspecified and the caller must stop.
 pub fn verify_and_replay(
+    state: &mut State,
+    prev: Option<&BatchHeader>,
+    batch: &Batch,
+    ordering_pk: &[u8],
+) -> Result<(), Divergence> {
+    verify_and_replay_with(&Canonical, state, prev, batch, ordering_pk)
+}
+
+/// `verify_and_replay` with the ledger supplied by the caller.
+pub fn verify_and_replay_with(
+    applier: &dyn Applier,
     state: &mut State,
     prev: Option<&BatchHeader>,
     batch: &Batch,
@@ -140,14 +188,14 @@ pub fn verify_and_replay(
         return Err(Divergence::BadRecordTime);
     }
     for (i, e) in batch.entries.iter().enumerate() {
-        let out = apply(state, e.record_time, &e.envelope).to_u8();
+        let out = applier.apply(state, e.record_time, &e.envelope).to_u8();
         if out != e.outcome {
             return Err(Divergence::OutcomeMismatch {
                 index: u32::try_from(i).unwrap_or(u32::MAX),
             });
         }
     }
-    if state_digest(state) != h.state_digest {
+    if applier.state_digest(state) != h.state_digest {
         return Err(Divergence::StateDigestMismatch);
     }
     Ok(())

@@ -1,0 +1,69 @@
+[S10] t=<t0> Treasury.Create authorizing=T,A,B,C
+[S10] t=<t0> outcome=Accepted batch=<batch>
+[S10] assert S10-E1 held: one submission creates the Treasury (expected Accepted, got Accepted)
+[S10] measured lane_uses_T=1
+[S10] assert S10-E1 held: one link consumed for T
+[S10] measured lane_uses_A=1
+[S10] assert S10-E1 held: one link consumed for A
+[S10] measured lane_uses_B=1
+[S10] assert S10-E1 held: one link consumed for B
+[S10] measured lane_uses_C=1
+[S10] assert S10-E1 held: one link consumed for C
+[S10] measured treasury=<contract-1>
+[S10] t=<t1> Treasury.Propose by A
+[S10] t=<t1> outcome=Accepted batch=<batch>
+[S10] expect held: A proposes (expected Accepted, got Accepted)
+[S10] t=<t2> Proposal.Approve by A
+[S10] t=<t2> outcome=Accepted batch=<batch>
+[S10] expect held: A approves (expected Accepted, got Accepted)
+[S10] t=<t3> Proposal.Execute by A
+[S10] t=<t3> outcome=E_CHOICE_FAILED batch=<batch>
+[S10] assert S10-E2 held: Execute with one approval (expected E_CHOICE_FAILED, got E_CHOICE_FAILED)
+[S10] t=<t4> Proposal.Approve by A again
+[S10] t=<t4> outcome=E_CHOICE_FAILED batch=<batch>
+[S10] assert S10-E3 held: a second approval by the same member (expected E_CHOICE_FAILED, got E_CHOICE_FAILED)
+[S10] t=<t5> Proposal.Approve by B
+[S10] t=<t5> outcome=Accepted batch=<batch>
+[S10] assert S10-E3 held: B approves (expected Accepted, got Accepted)
+[S10] t=<t6> Proposal.Execute by B
+[S10] t=<t6> outcome=Accepted batch=<batch>
+[S10] assert S10-E3 held: B executes with two approvals (expected Accepted, got Accepted)
+[S10] assert S10-E3 held: an Iou issued by T to C for 50 exists
+[S10] measured lane_uses_T_after=1
+[S10] assert S10-E4 held: T's keys signed nothing after the treasury was created
+[S10] t=<t7> Treasury.Propose by A with a short expiry
+[S10] t=<t7> outcome=Accepted batch=<batch>
+[S10] expect held: A proposes again (expected Accepted, got Accepted)
+[S10] t=<t8> Proposal.Approve by A (second proposal)
+[S10] t=<t8> outcome=Accepted batch=<batch>
+[S10] expect held: A approves the second proposal (expected Accepted, got Accepted)
+[S10] t=<t9> Proposal.Approve by C after expires_at
+[S10] t=<t9> outcome=Accepted batch=<batch>
+[S10] assert S10-E5 held: approval has no deadline (expected Accepted, got Accepted)
+[S10] t=<t10> Proposal.Execute by C after expires_at
+[S10] t=<t10> outcome=E_CHOICE_FAILED batch=<batch>
+[S10] assert S10-E5 held: Execute after expires_at (expected E_CHOICE_FAILED, got E_CHOICE_FAILED)
+[S10] t=<t11> Proposal.Expire by A
+[S10] t=<t11> outcome=Accepted batch=<batch>
+[S10] assert S10-E5 held: Expire after expires_at (expected Accepted, got Accepted)
+[S10] measured effective_record_time=<t12>
+[S10] expect held: governance schedules the quantum day (expected Accepted, got Accepted)
+[S10] t=<t13> Treasury.Propose by A on Static lanes
+[S10] t=<t13> outcome=Accepted batch=<batch>
+[S10] assert S10-E6 held: A proposes on Static lanes (expected Accepted, got Accepted)
+[S10] t=<t14> Proposal.Approve by A on Static lanes
+[S10] t=<t14> outcome=Accepted batch=<batch>
+[S10] assert S10-E6 held: A approves on Static lanes (expected Accepted, got Accepted)
+[S10] t=<t15> Proposal.Approve by B on Static lanes
+[S10] t=<t15> outcome=Accepted batch=<batch>
+[S10] assert S10-E6 held: B approves on Static lanes (expected Accepted, got Accepted)
+[S10] t=<t16> Proposal.Execute by B on Static lanes
+[S10] t=<t16> outcome=Accepted batch=<batch>
+[S10] assert S10-E6 held: B executes on Static lanes (expected Accepted, got Accepted)
+[S10] assert S10-E6 held: the Treasury keeps its contract id across the quantum day
+[S10] measured banned_packages_listed=16
+[S10] measured banned_packages_found=0
+[S10] assert S10-E7 held: the workspace links no threshold, MPC or aggregate signature crate
+[S10] measured elapsed_secs=<dur>
+[S10] expect held: the scenario finished within its time budget
+[S10] PASS two-of-three without threshold signatures

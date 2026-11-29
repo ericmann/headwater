@@ -1,0 +1,215 @@
+{
+  "v": 1,
+  "plugin": "0.9.0",
+  "flight": "headwater-0-2",
+  "spec": {
+    "title": "Headwater 0.2 — Specification",
+    "sha256": "d5aab2aeb5f45652ba868d7afbcac47aa861eb95889df3197ec531dca8b26191"
+  },
+  "harness": [
+    {
+      "name": "claude-code",
+      "version": "2.1.332"
+    }
+  ],
+  "usage": {
+    "source": "usage.jsonl",
+    "records": 10,
+    "chainHead": null
+  },
+  "mode": "general",
+  "enforcement": null,
+  "outcome": {
+    "verdict": "APPROVED",
+    "halted": null,
+    "reviews": 2,
+    "fixRounds": 1,
+    "approvedAtRound": 2,
+    "caps": {
+      "maxRounds": 6,
+      "maxRoundsHard": 6
+    }
+  },
+  "wall": {
+    "startedAt": "2026-11-27T20:35:56.469Z",
+    "endedAt": "2026-11-28T18:27:47.090Z",
+    "seconds": 78711,
+    "stageSeconds": {
+      "plan": 2488,
+      "implement": 73140,
+      "review": 2976,
+      "summarize": 107
+    },
+    "activateSeconds": {},
+    "idleSeconds": 0
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "implementSeconds": 70779,
+      "reviewSeconds": 1561,
+      "findings": 3,
+      "sources": {
+        "review": 2,
+        "mutation": 1,
+        "blocked": 0
+      },
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false
+    },
+    {
+      "round": 2,
+      "implementSeconds": 2362,
+      "reviewSeconds": 1415,
+      "findings": 0,
+      "sources": {
+        "review": 0,
+        "mutation": 0,
+        "blocked": 0
+      },
+      "verdict": "APPROVED",
+      "nonConverging": false
+    }
+  ],
+  "roles": {
+    "planner": {
+      "model": "claude-fable-5-2",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "reported": [
+        "claude-fable-5-2"
+      ],
+      "requests": 47,
+      "input": 94,
+      "output": 262908,
+      "cacheRead": 13230208,
+      "cacheWrite": 1487088,
+      "activeSeconds": 2453,
+      "outputPerActiveSecond": 107.2,
+      "toolCalls": 129,
+      "toolErrors": 0,
+      "apiErrors": 0,
+      "cost": 36.956522,
+      "costSource": "rates"
+    },
+    "implementer": {
+      "model": "sonnet",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "reported": [
+        "claude-sonnet-5-5"
+      ],
+      "requests": 1143,
+      "input": 2290,
+      "output": 1137602,
+      "cacheRead": 413737385,
+      "cacheWrite": 18989576,
+      "activeSeconds": 8575,
+      "outputPerActiveSecond": 132.7,
+      "toolCalls": 2519,
+      "toolErrors": 19,
+      "apiErrors": 0,
+      "cost": 128.712643,
+      "costSource": "rates"
+    },
+    "reviewer": {
+      "model": "claude-opus-5-5",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "reported": [
+        "claude-opus-5-5"
+      ],
+      "requests": 97,
+      "input": 194,
+      "output": 46950,
+      "cacheRead": 17855066,
+      "cacheWrite": 562262,
+      "activeSeconds": 638,
+      "outputPerActiveSecond": 73.6,
+      "toolCalls": 208,
+      "toolErrors": 3,
+      "apiErrors": 0,
+      "cost": 9.008885,
+      "costSource": "rates"
+    },
+    "summarizer": {
+      "model": "claude-opus-5-5",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "usage": null,
+      "reported": null,
+      "requests": null,
+      "input": null,
+      "output": null,
+      "cacheRead": null,
+      "cacheWrite": null,
+      "activeSeconds": null,
+      "outputPerActiveSecond": null,
+      "toolCalls": null,
+      "toolErrors": null,
+      "apiErrors": null,
+      "cost": null,
+      "costSource": null
+    },
+    "controller": {
+      "model": null,
+      "runner": null,
+      "locality": null,
+      "family": null,
+      "reported": [
+        "claude-fable-5-2",
+        "claude-sonnet-5-5"
+      ],
+      "requests": 28,
+      "input": 72,
+      "output": 4416,
+      "cacheRead": 2265904,
+      "cacheWrite": 315475,
+      "activeSeconds": 54,
+      "outputPerActiveSecond": 82.2,
+      "toolCalls": 22,
+      "toolErrors": 0,
+      "apiErrors": 0,
+      "cost": 5.105812,
+      "costSource": "rates"
+    }
+  },
+  "totals": {
+    "requests": 1315,
+    "input": 2650,
+    "output": 1451876,
+    "cost": 179.783862,
+    "missing": [
+      "summarizer"
+    ]
+  },
+  "tasks": {
+    "total": 83,
+    "done": 83,
+    "blocked": 0,
+    "skipped": 0,
+    "reopened": 0
+  },
+  "friction": {
+    "feedback": {
+      "doc-mismatch": 1,
+      "restart": 0,
+      "runner-drift": 0,
+      "tool-availability": 1
+    },
+    "guardReblocks": 5,
+    "verifyRuns": 91,
+    "verifyFailures": 6,
+    "activateFailures": 0
+  },
+  "tree": {
+    "commits": 191,
+    "filesChanged": 225,
+    "insertions": 30421,
+    "deletions": 608
+  }
+}

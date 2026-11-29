@@ -1,6 +1,6 @@
-# Headwater benchmark results
+# Headwater benchmark results, 3 runs side by side
 
-Generated from `out/bench/results.json` by `hw-bench report`. Every number below is read from that file.
+Generated from the results files of the runs and `median.json` by `hw-bench report`. Every number below is read from them.
 
 ## Machine and run
 
@@ -12,161 +12,184 @@ Generated from `out/bench/results.json` by `hw-bench report`. Every number below
 | kernel | 7.2.15-76070215-generic |
 | container CPU limit | unlimited |
 | container memory limit | unlimited |
-| commit | f1836cb |
+| commit | 38125f9 |
+| Docker server version | 29.10.1 |
+| runs | 3 |
 | counts | full |
-
-### Configuration
-
-| key | value |
-| --- | --- |
-| adversary.escrow | false |
-| adversary.tau_ms | 200 |
-| algs.lane | p256 |
-| algs.root | slh-dsa-sha2-128s |
-| algs.static_lane | ml-dsa-44 |
-| batch.interval_ms | 50 |
-| batch.max_entries | 2000 |
-| bench.allow_classical_static | true |
-| bench.duration_secs | 30 |
-| bench.lane_sweep | 1,2,4,8,16 |
-| bench.parties | 3 |
-| bench.target_tps | 10000 |
-| bench.warmup_secs | 5 |
-| demo.max_scenario_secs | 60 |
-| governance.members | 3 |
-| governance.threshold | 2 |
-| lane.lanes_per_party | 4 |
-| lane.max_uses | 10000 |
-| lane.pipeline_depth | 8 |
-| lane.ttl_secs | 3600 |
-| limits.max_authorizations | 8 |
-| limits.max_record_bytes | 65536 |
-| quantum_day.min_notice_ms | 1000 |
-| submit.max_sequencing_ms | 2000 |
-| submit.sealed | true |
 
 ## Measurement 1: bytes per transaction
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
-Bytes on the wire and in the batch log for one `Iou` transfer, per mode. The Falcon-512 row is measured for size only and is not wired into the ledger.
+Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.
 
-| mode | authorization bytes | key, signature and next commitment bytes | envelope bytes | note |
-| --- | --- | --- | --- | --- |
-| headwater-p256 | 209 | 129 | 351 |  |
-| headwater-ed25519 | 208 | 128 | 350 |  |
-| direct-ecdsa | 176 | 96 | 318 |  |
-| direct-mldsa44 | 2532 | 2452 | 2674 |  |
-| direct-falcon512 | 778 | 698 | 920 | not wired into the ledger |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| schemes.ed25519.pk_bytes | 32 | 32 | 32 | 32 | 32 | 32 |  |
+| schemes.ed25519.sig_bytes | 64 | 64 | 64 | 64 | 64 | 64 |  |
+| schemes.falcon-512.pk_bytes | 897 | 897 | 897 | 897 | 897 | 897 |  |
+| schemes.falcon-512.sig_bytes | 666 | 666 | 666 | 666 | 666 | 666 |  |
+| schemes.ml-dsa-44.pk_bytes | 1312 | 1312 | 1312 | 1312 | 1312 | 1312 |  |
+| schemes.ml-dsa-44.sig_bytes | 2420 | 2420 | 2420 | 2420 | 2420 | 2420 |  |
+| schemes.ml-dsa-65.pk_bytes | 1952 | 1952 | 1952 | 1952 | 1952 | 1952 |  |
+| schemes.ml-dsa-65.sig_bytes | 3309 | 3309 | 3309 | 3309 | 3309 | 3309 |  |
+| schemes.p256.pk_bytes | 33 | 33 | 33 | 33 | 33 | 33 |  |
+| schemes.p256.sig_bytes | 64 | 64 | 64 | 64 | 64 | 64 |  |
+| schemes.slh-dsa-sha2-128s.pk_bytes | 32 | 32 | 32 | 32 | 32 | 32 |  |
+| schemes.slh-dsa-sha2-128s.sig_bytes | 7856 | 7856 | 7856 | 7856 | 7856 | 7856 |  |
+| sizes.direct-ecdsa.authorization_bytes | 176 | 176 | 176 | 176 | 176 | 176 |  |
+| sizes.direct-ecdsa.core_bytes | 96 | 96 | 96 | 96 | 96 | 96 |  |
+| sizes.direct-ecdsa.envelope_bytes | 318 | 318 | 318 | 318 | 318 | 318 |  |
+| sizes.direct-falcon512.authorization_bytes | 778 | 778 | 778 | 778 | 778 | 778 |  |
+| sizes.direct-falcon512.core_bytes | 698 | 698 | 698 | 698 | 698 | 698 |  |
+| sizes.direct-falcon512.envelope_bytes | 920 | 920 | 920 | 920 | 920 | 920 |  |
+| sizes.direct-mldsa44.authorization_bytes | 2532 | 2532 | 2532 | 2532 | 2532 | 2532 |  |
+| sizes.direct-mldsa44.core_bytes | 2452 | 2452 | 2452 | 2452 | 2452 | 2452 |  |
+| sizes.direct-mldsa44.envelope_bytes | 2674 | 2674 | 2674 | 2674 | 2674 | 2674 |  |
+| sizes.headwater-ed25519.authorization_bytes | 208 | 208 | 208 | 208 | 208 | 208 |  |
+| sizes.headwater-ed25519.core_bytes | 128 | 128 | 128 | 128 | 128 | 128 |  |
+| sizes.headwater-ed25519.envelope_bytes | 350 | 350 | 350 | 350 | 350 | 350 |  |
+| sizes.headwater-p256.authorization_bytes | 209 | 209 | 209 | 209 | 209 | 209 |  |
+| sizes.headwater-p256.core_bytes | 129 | 129 | 129 | 129 | 129 | 129 |  |
+| sizes.headwater-p256.envelope_bytes | 351 | 351 | 351 | 351 | 351 | 351 |  |
 
 ## Measurement 2: sign and verify time per scheme
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
 Single thread, nanoseconds per operation.
 
-| scheme | operation | operations | median ns | p99 ns |
-| --- | --- | --- | --- | --- |
-| slh-dsa-sha2-128s | sign | 1000 | 165636265 | 182020389 |
-| slh-dsa-sha2-128s | verify | 10000 | 156425 | 195665 |
-| ml-dsa-65 | sign | 10000 | 1378288 | 6139436 |
-| ml-dsa-65 | verify | 10000 | 289168 | 438602 |
-| ml-dsa-44 | sign | 10000 | 886024 | 3808593 |
-| ml-dsa-44 | verify | 10000 | 186135 | 278078 |
-| p256 | sign | 10000 | 203795 | 296278 |
-| p256 | verify | 10000 | 357310 | 518675 |
-| ed25519 | sign | 10000 | 47961 | 75122 |
-| ed25519 | verify | 10000 | 86353 | 117033 |
-| falcon-512 | sign | 10000 | 311128 | 520134 |
-| falcon-512 | verify | 10000 | 20530 | 29090 |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| primitives.ed25519.sign.median_ns | 48311 | 48982 | 41672 | 48311 | 41672 | 48982 | yes |
+| primitives.ed25519.sign.p99_ns | 69082 | 77132 | 67742 | 69082 | 67742 | 77132 | yes |
+| primitives.ed25519.verify.median_ns | 73942 | 87752 | 73892 | 73942 | 73892 | 87752 | yes |
+| primitives.ed25519.verify.p99_ns | 134974 | 132104 | 144514 | 134974 | 132104 | 144514 |  |
+| primitives.falcon-512.sign.median_ns | 312979 | 323479 | 304398 | 312979 | 304398 | 323479 |  |
+| primitives.falcon-512.sign.p99_ns | 583116 | 473703 | 457153 | 473703 | 457153 | 583116 | yes |
+| primitives.falcon-512.verify.median_ns | 18750 | 20160 | 19491 | 19491 | 18750 | 20160 |  |
+| primitives.falcon-512.verify.p99_ns | 29610 | 29211 | 26671 | 29211 | 26671 | 29610 | yes |
+| primitives.ml-dsa-44.sign.median_ns | 880744 | 908745 | 878894 | 880744 | 878894 | 908745 |  |
+| primitives.ml-dsa-44.sign.p99_ns | 3767941 | 3966288 | 3758151 | 3767941 | 3758151 | 3966288 |  |
+| primitives.ml-dsa-44.verify.median_ns | 169474 | 188665 | 186585 | 186585 | 169474 | 188665 | yes |
+| primitives.ml-dsa-44.verify.p99_ns | 263557 | 271507 | 274597 | 271507 | 263557 | 274597 |  |
+| primitives.ml-dsa-65.sign.median_ns | 1366617 | 1540372 | 1384767 | 1384767 | 1366617 | 1540372 | yes |
+| primitives.ml-dsa-65.sign.p99_ns | 6236647 | 6685250 | 6340922 | 6340922 | 6236647 | 6685250 |  |
+| primitives.ml-dsa-65.verify.median_ns | 289378 | 293148 | 283528 | 289378 | 283528 | 293148 |  |
+| primitives.ml-dsa-65.verify.p99_ns | 591286 | 432621 | 445942 | 445942 | 432621 | 591286 | yes |
+| primitives.p256.sign.median_ns | 186235 | 205806 | 195936 | 195936 | 186235 | 205806 | yes |
+| primitives.p256.sign.p99_ns | 294398 | 254997 | 278368 | 278368 | 254997 | 294398 | yes |
+| primitives.p256.verify.median_ns | 346619 | 363489 | 333569 | 346619 | 333569 | 363489 |  |
+| primitives.p256.verify.p99_ns | 641868 | 468363 | 587736 | 587736 | 468363 | 641868 | yes |
+| primitives.slh-dsa-sha2-128s.sign.median_ns | 165214753 | 164065765 | 165109437 | 165109437 | 164065765 | 165214753 |  |
+| primitives.slh-dsa-sha2-128s.sign.p99_ns | 182674332 | 183772015 | 183505385 | 183505385 | 182674332 | 183772015 |  |
+| primitives.slh-dsa-sha2-128s.verify.median_ns | 157934 | 153894 | 157724 | 157724 | 153894 | 157934 |  |
+| primitives.slh-dsa-sha2-128s.verify.p99_ns | 179144 | 194605 | 196195 | 194605 | 179144 | 196195 |  |
 
 ## Measurement 3: in-process throughput
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
 `apply` calls per second through `build_batch`, single thread, submissions pre-signed.
 
-| mode | transactions | accepted | apply calls per second |
-| --- | --- | --- | --- |
-| headwater-p256 | 20000 | 20000 | 2657.5198006435476 |
-| headwater-ed25519 | 20000 | 20000 | 10532.038799580167 |
-| direct-ecdsa | 20000 | 20000 | 2764.0784384009826 |
-| direct-mldsa44 | 20000 | 20000 | 4923.043917778672 |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| inprocess.direct-ecdsa.apply_per_second | 2732.523686756224 | 2674.513890474959 | 2724.2168221930674 | 2724.2168221930674 | 2674.513890474959 | 2732.523686756224 |  |
+| inprocess.direct-mldsa44.apply_per_second | 4926.647633584993 | 5104.102890821294 | 4776.580044387459 | 4926.647633584993 | 4776.580044387459 | 5104.102890821294 |  |
+| inprocess.headwater-ed25519.apply_per_second | 10374.290117607212 | 10161.964226104657 | 10510.657962731948 | 10374.290117607212 | 10161.964226104657 | 10510.657962731948 |  |
+| inprocess.headwater-p256.apply_per_second | 2695.9598771646865 | 2635.237300641141 | 2745.5529531683937 | 2695.9598771646865 | 2635.237300641141 | 2745.5529531683937 |  |
 
 ## Measurement 4: end-to-end throughput and latency
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
 Accepted transactions per second through compose, and submit-to-batch latency percentiles.
 
-| mode | parties | duration secs | accepted | transactions per second | p50 ms | p99 ms |
-| --- | --- | --- | --- | --- | --- | --- |
-| headwater-p256 | 3 | 30 | 9166 | 305.53333333333336 | 35.821 | 99.691 |
-| headwater-ed25519 | 3 | 30 | 5441 | 181.36666666666667 | 48.521 | 104.946 |
-| direct-ecdsa | 3 | 30 | 2076 | 69.2 | 97.305 | 119.578 |
-| direct-mldsa44 | 3 | 30 | 1840 | 61.333333333333336 | 98.612 | 118.813 |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| e2e.direct-ecdsa.p50_ms | 97.255 | 90.1 | 97.485 | 97.255 | 90.1 | 97.485 |  |
+| e2e.direct-ecdsa.p99_ms | 205.286 | 154.412 | 112.922 | 154.412 | 112.922 | 205.286 | yes |
+| e2e.direct-ecdsa.tps | 61.733333333333334 | 81.46666666666667 | 69.73333333333333 | 69.73333333333333 | 61.733333333333334 | 81.46666666666667 | yes |
+| e2e.direct-mldsa44.p50_ms | 101.706 | 98.122 | 98.706 | 98.706 | 98.122 | 101.706 |  |
+| e2e.direct-mldsa44.p99_ms | 243.955 | 151.309 | 119.492 | 151.309 | 119.492 | 243.955 | yes |
+| e2e.direct-mldsa44.tps | 47.833333333333336 | 62.733333333333334 | 61.53333333333333 | 61.53333333333333 | 47.833333333333336 | 62.733333333333334 | yes |
+| e2e.headwater-ed25519.p50_ms | 48.586 | 49.533 | 48.883 | 48.883 | 48.586 | 49.533 |  |
+| e2e.headwater-ed25519.p99_ms | 104.109 | 128.593 | 103.869 | 104.109 | 103.869 | 128.593 | yes |
+| e2e.headwater-ed25519.tps | 180.06666666666666 | 158.0 | 174.8 | 174.8 | 158.0 | 180.06666666666666 | yes |
+| e2e.headwater-p256.p50_ms | 36.701 | 36.278 | 35.796 | 36.278 | 35.796 | 36.701 |  |
+| e2e.headwater-p256.p99_ms | 98.932 | 98.509 | 99.031 | 98.932 | 98.509 | 99.031 |  |
+| e2e.headwater-p256.tps | 293.03333333333336 | 294.3 | 289.23333333333335 | 293.03333333333336 | 289.23333333333335 | 294.3 |  |
 
 ## Measurement 5: lane sweep
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
 End-to-end throughput per party against the number of lanes, with the re-anchors observed during it.
 
-| mode | lanes | transactions per second per party | re-anchors |
-| --- | --- | --- | --- |
-| headwater-p256 | 1 | 20.233333333333334 | 0 |
-| headwater-p256 | 2 | 19.055555555555554 | 0 |
-| headwater-p256 | 4 | 17.98888888888889 | 0 |
-| headwater-p256 | 8 | 15.344444444444443 | 0 |
-| headwater-p256 | 16 | 17.566666666666666 | 0 |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| lane_sweep.headwater-p256.1.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
+| lane_sweep.headwater-p256.1.tps_per_party | 22.444444444444443 | 19.22222222222222 | 20.288888888888888 | 20.288888888888888 | 19.22222222222222 | 22.444444444444443 | yes |
+| lane_sweep.headwater-p256.16.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
+| lane_sweep.headwater-p256.16.tps_per_party | 17.155555555555555 | 15.5 | 16.48888888888889 | 16.48888888888889 | 15.5 | 17.155555555555555 | yes |
+| lane_sweep.headwater-p256.2.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
+| lane_sweep.headwater-p256.2.tps_per_party | 22.099999999999998 | 20.444444444444446 | 18.677777777777777 | 20.444444444444446 | 18.677777777777777 | 22.099999999999998 | yes |
+| lane_sweep.headwater-p256.4.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
+| lane_sweep.headwater-p256.4.tps_per_party | 20.977777777777778 | 20.2 | 15.844444444444443 | 20.2 | 15.844444444444443 | 20.977777777777778 | yes |
+| lane_sweep.headwater-p256.8.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
+| lane_sweep.headwater-p256.8.tps_per_party | 20.3 | 14.799999999999999 | 15.4 | 15.4 | 14.799999999999999 | 20.3 | yes |
 
 ## Measurement 6: single-use key derivation
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
 Keys derived per second, per lane algorithm.
 
-| algorithm | keys derived | keys per second |
-| --- | --- | --- |
-| p256 | 10000 | 10167.778957797105 |
-| ed25519 | 10000 | 42028.07059878661 |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| derivation.ed25519.keys_per_second | 41713.13127119908 | 40506.94391703841 | 45041.844030751025 | 41713.13127119908 | 40506.94391703841 | 45041.844030751025 | yes |
+| derivation.p256.keys_per_second | 10281.196058419731 | 9836.502572491334 | 10577.26616885807 | 10281.196058419731 | 9836.502572491334 | 10577.26616885807 |  |
 
 ## Measurement 7: delegation cost
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
-Bytes and verify time of one delegation, per root algorithm. The re-anchors observed during the lane sweep are in the last column of its table.
+Bytes and verify time of one delegation, per root algorithm.
 
-| root algorithm | delegation bytes | verifications | verify median ns | verify p99 ns |
-| --- | --- | --- | --- | --- |
-| slh-dsa-sha2-128s | 8004 | 10000 | 161334 | 174895 |
-| ml-dsa-65 | 3457 | 10000 | 290218 | 455222 |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| delegations.ml-dsa-65.delegation_bytes | 3457 | 3457 | 3457 | 3457 | 3457 | 3457 |  |
+| delegations.ml-dsa-65.verify_median_ns | 259357 | 299578 | 270457 | 270457 | 259357 | 299578 | yes |
+| delegations.ml-dsa-65.verify_p99_ns | 411191 | 451052 | 589716 | 451052 | 411191 | 589716 | yes |
+| delegations.slh-dsa-sha2-128s.delegation_bytes | 8004 | 8004 | 8004 | 8004 | 8004 | 8004 |  |
+| delegations.slh-dsa-sha2-128s.verify_median_ns | 163454 | 160764 | 162825 | 162825 | 160764 | 163454 |  |
+| delegations.slh-dsa-sha2-128s.verify_p99_ns | 185045 | 185375 | 209465 | 185375 | 185045 | 209465 | yes |
 
 ## Measurement 8: storage arithmetic
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
 Bytes per day at the target rate, computed from measurement 1; arithmetic, not measured.
 
-| mode | envelope bytes | target transactions per second | bytes per day | kind |
-| --- | --- | --- | --- | --- |
-| headwater-p256 | 351 | 10000 | 303264000000 | arithmetic |
-| headwater-ed25519 | 350 | 10000 | 302400000000 | arithmetic |
-| direct-ecdsa | 318 | 10000 | 274752000000 | arithmetic |
-| direct-mldsa44 | 2674 | 10000 | 2310336000000 | arithmetic |
-| direct-falcon512 | 920 | 10000 | 794880000000 | arithmetic |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| storage.direct-ecdsa.bytes_per_day | 274752000000 | 274752000000 | 274752000000 | 274752000000 | 274752000000 | 274752000000 |  |
+| storage.direct-falcon512.bytes_per_day | 794880000000 | 794880000000 | 794880000000 | 794880000000 | 794880000000 | 794880000000 |  |
+| storage.direct-mldsa44.bytes_per_day | 2310336000000 | 2310336000000 | 2310336000000 | 2310336000000 | 2310336000000 | 2310336000000 |  |
+| storage.headwater-ed25519.bytes_per_day | 302400000000 | 302400000000 | 302400000000 | 302400000000 | 302400000000 | 302400000000 |  |
+| storage.headwater-p256.bytes_per_day | 303264000000 | 303264000000 | 303264000000 | 303264000000 | 303264000000 | 303264000000 |  |
 
 ## Measurement 9: Merkle-variant arithmetic
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit f1836cb.*
+*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
 
 Extra bytes per delegation for a Merkle variant, one hash per level of the tree; arithmetic, the variant is not built.
 
-| log2 of N | N | extra bytes | kind |
-| --- | --- | --- | --- |
-| 10 | 1024 | 320 | arithmetic |
-| 16 | 65536 | 512 | arithmetic |
-| 20 | 1048576 | 640 | arithmetic |
+| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| merkle.10.extra_bytes | 320 | 320 | 320 | 320 | 320 | 320 |  |
+| merkle.16.extra_bytes | 512 | 512 | 512 | 512 | 512 | 512 |  |
+| merkle.20.extra_bytes | 640 | 640 | 640 | 640 | 640 | 640 |  |
 
 ## What this report is
 

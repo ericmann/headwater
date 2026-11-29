@@ -1,0 +1,27 @@
+[S6] measured party_a=<party-1>
+[S6] measured party_b=<party-2>
+[S6] measured party_c=<party-3>
+[S6] t=<t0> Iou.Create issuer=A owner=B
+[S6] t=<t0> outcome=Accepted batch=<batch>
+[S6] expect held: A creates the Iou (expected Accepted, got Accepted)
+[S6] measured original_contract=<contract-1>
+[S6] t=<t1> Iou.Transfer new_owner=C authorizing=C
+[S6] t=<t1> outcome=E_AUTHORIZATION batch=<batch>
+[S6] assert S6-E1 held: C cannot transfer an Iou it does not own (expected E_AUTHORIZATION, got E_AUTHORIZATION)
+[S6] t=<t2> Iou.Create issuer=A owner=B authorizing=B
+[S6] t=<t2> outcome=E_AUTHORIZATION batch=<batch>
+[S6] assert S6-E1 held: B cannot create an Iou issued by A (expected E_AUTHORIZATION, got E_AUTHORIZATION)
+[S6] t=<t3> Iou.Transfer new_owner=C authorizing=B
+[S6] t=<t3> outcome=Accepted batch=<batch>
+[S6] assert S6-E1 held: B transfers the Iou to C (expected Accepted, got Accepted)
+[S6] measured authorizing_parties=B
+[S6] measured new_contract_signatories=A
+[S6] assert S6-E2 held: the new Iou has signatory A
+[S6] assert S6-E2 held: A signed nothing in the transaction that created it
+[S6] measured contracts_scanned=1
+[S6] measured patterns_scanned=17
+[S6] measured leaks_found=0
+[S6] assert S6-E3 held: no contract contains a root key, a commitment, a revealed key or a delegation id
+[S6] measured elapsed_secs=<dur>
+[S6] expect held: the scenario finished within its time budget
+[S6] PASS authority follows the contract

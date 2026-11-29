@@ -1,0 +1,25 @@
+[S12] t=<t0> Iou.Create issuer=A owner=A
+[S12] t=<t0> outcome=Accepted batch=<batch>
+[S12] expect held: A creates an Iou (expected Accepted, got Accepted)
+[S12] t=<t1> Iou.Create issuer=A owner=A
+[S12] t=<t1> outcome=Accepted batch=<batch>
+[S12] expect held: A creates an Iou (expected Accepted, got Accepted)
+[S12] measured run1_tau_ms=100
+[S12] measured run1_batch_interval_ms=1000
+[S12] t=<t2> Iou.Transfer inserted by the dishonest operator
+[S12] t=<t2> outcome=Accepted batch=<batch>
+[S12] t=<t3> Iou.Transfer by A, the honest one
+[S12] t=<t3> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S12] assert S12-E1 held: tau below the batch interval: the forged submission (expected Accepted, got Accepted)
+[S12] assert S12-E1 held: tau below the batch interval: the honest submission (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S12] measured run2_tau_ms=2000
+[S12] measured run2_batch_interval_ms=1000
+[S12] t=<t4> Iou.Transfer inserted by the dishonest operator
+[S12] t=<t4> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S12] t=<t5> Iou.Transfer by A, the honest one
+[S12] t=<t5> outcome=Accepted batch=<batch>
+[S12] assert S12-E2 held: tau above the batch interval: the honest submission (expected Accepted, got Accepted)
+[S12] assert S12-E2 held: tau above the batch interval: the forged submission (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S12] measured elapsed_secs=<dur>
+[S12] expect held: the scenario finished within its time budget
+[S12] PASS known gap demonstrated: a dishonest ordering operator with a fast machine wins

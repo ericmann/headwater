@@ -6,7 +6,8 @@
     "kernel": "6.1.0-fixture",
     "container_cpu_limit": "400000/100000 microseconds",
     "container_memory_limit": "8589934592 bytes",
-    "commit": "abc1234"
+    "commit": "abc1234",
+    "docker_server_version": "27.3.1"
   },
   "config": {
     "batch.interval_ms": "50",
@@ -20,6 +21,14 @@
     {"mode": "direct-ecdsa", "authorization_bytes": 176, "core_bytes": 96, "envelope_bytes": 318, "not_wired_into_ledger": false},
     {"mode": "direct-mldsa44", "authorization_bytes": 2532, "core_bytes": 2452, "envelope_bytes": 2674, "not_wired_into_ledger": false},
     {"mode": "direct-falcon512", "authorization_bytes": 778, "core_bytes": 698, "envelope_bytes": 920, "not_wired_into_ledger": true}
+  ],
+  "schemes": [
+    {"scheme": "slh-dsa-sha2-128s", "pk_bytes": 32, "sig_bytes": 7856},
+    {"scheme": "ml-dsa-65", "pk_bytes": 1952, "sig_bytes": 3309},
+    {"scheme": "p256", "pk_bytes": 33, "sig_bytes": 64},
+    {"scheme": "ed25519", "pk_bytes": 32, "sig_bytes": 64},
+    {"scheme": "ml-dsa-44", "pk_bytes": 1312, "sig_bytes": 2420},
+    {"scheme": "falcon-512", "pk_bytes": 897, "sig_bytes": 666}
   ],
   "primitives": [
     {"scheme": "slh-dsa-sha2-128s", "operation": "sign", "count": 1000, "median_ns": 190214581, "p99_ns": 201000000},

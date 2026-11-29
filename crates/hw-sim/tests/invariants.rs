@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use hw_contracts::iou::IouArgs;
+use hw_ledger::Canonical;
+use hw_ledger::build::new_submission;
+use hw_sim::invariants::{
+    IndexBook, check_i1, check_i3, check_i4, check_i5, check_i6, check_i6_with, check_i7,
+    recompute_digest,
+};
+use hw_sim::{
+    Expect, FaultRecord, Intent, LaneKind, Model, NodeView, Params, RunResult, Step, StepKind, run,
+};
+use hw_types::batch::{Batch, Entry};
+use hw_types::config::Config;
+use hw_types::contract::Contract;
+use hw_types::ids::{ContractId, DomainId, PartyId, SubmissionId};
+use hw_types::records::{Command, Envelope, QuantumDay};
+use hw_types::reject::{Outcome, Reject};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+fn go(seed: u64, steps: u64) -> RunResult {
+    let dir = tempfile::tempdir().unwrap();
+    run(
+        seed,
+        &Params {
+            steps,
+            parties: 4,
+            fault_rate_ppm: 0,
+        },
+        &Config::default(),
+        Arc::new(Canonical),
+        dir.path(),
+    )
+}
+
+fn model_of(batches: &[Batch]) -> Model {
+    let mut m = Model::new();
+    for b in batches {
+        for e in &b.entries {
+            m.observe(e.record_time, &e.envelope, e.outcome().unwrap());
+        }
+    }
+    m
+}
+
+/// A run with `Iou` contracts and accepted submissions on chain lanes.
+fn busy_run() -> (RunResult, Model) {
+    let r = go(2, 60);
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    let m = model_of(&r.batches);
+    assert!(!m.ious().is_empty(), "the run issued no Iou");
+    (r, m)
+}
+
+fn accepted_chain_entries(r: &RunResult, m: &Model) -> Vec<Entry> {
+    let found: Vec<Entry> = r
+        .batches
+        .iter()
+        .flat_map(|b| b.entries.iter())
+        .filter(|e| {
+            e.outcome() == Some(Outcome::Accepted)
+                && matches!(&e.envelope, Envelope::Submission(s)
+                    if s.authorizations.iter().any(|a|
+                        m.lane(&a.delegation_id).is_some_and(|l| l.kind == LaneKind::Chain)))
+        })
+        .cloned()
+        .collect();
+    assert!(!found.is_empty());
+    found
+}
+
+fn view(digest: [u8; 32], contracts: Vec<Contract>, halted: bool) -> NodeView {
+    NodeView {
+        index: 0,
+        height: 1,
+        digest,
+        halted,
+        contracts,
+    }
+}
+
+fn iou_contract(id: u8, issuer: PartyId, owner: PartyId, amount: u64) -> Contract {
+    Contract {
+        id: ContractId([id; 32]),
+        template: "Iou".into(),
+        args: IouArgs {
+            issuer,
+            owner,
+            amount,
+        }
+        .to_bytes(),
+        signatories: BTreeSet::new(),
+        observers: BTreeSet::new(),
+        created_at: 0,
+    }
+}
+
+#[test]
+fn i1_flags_a_wrong_digest() {
+    let c = iou_contract(1, PartyId([1; 32]), PartyId([2; 32]), 5);
+    let good = recompute_digest(std::slice::from_ref(&c));
+    let headers = [good];
+    assert!(check_i1(&headers, &[view(good, vec![c.clone()], false)]).is_none());
+    // The participant reports a digest that is not the header's.
+    let v = check_i1(&headers, &[view([9; 32], vec![c.clone()], false)]).unwrap();
+    assert_eq!(v.invariant, "I1");
+    // It reports the right digest but its store does not hash to it.
+    let v = check_i1(&headers, &[view(good, vec![], false)]).unwrap();
+    assert_eq!(v.invariant, "I1");
+}
+
+#[test]
+fn i1_flags_a_halted_participant() {
+    let good = recompute_digest(&[]);
+    let v = check_i1(&[good], &[view(good, vec![], true)]).unwrap();
+    assert_eq!(v.invariant, "I1");
+    assert!(v.detail.contains("halted"));
+}
+
+#[test]
+fn i2_flags_a_key_accepted_twice() {
+    let (r, m) = busy_run();
+    let entries = accepted_chain_entries(&r, &m);
+    let mut book = IndexBook::new();
+    assert!(book.check(&m, 1, &entries[..1]).is_none());
+    // The same accepted submission again: its key and index are repeated.
+    let v = book.check(&m, 2, &entries[..1]).unwrap();
+    assert_eq!(v.invariant, "I2");
+    // A whole honest log passes.
+    let mut book = IndexBook::new();
+    for b in &r.batches {
+        assert!(book.check(&m, b.header.height, &b.entries).is_none());
+    }
+}
+
+#[test]
+fn i3_flags_a_supply_mismatch() {
+    let (r, m) = busy_run();
+    let mut contracts: Vec<Contract> = m
+        .ious()
+        .iter()
+        .enumerate()
+        .map(|(i, v)| iou_contract(i as u8 + 1, v.issuer, v.owner, v.amount))
+        .collect();
+    let height = r.batches.len() as u64;
+    let node = |contracts: Vec<Contract>| NodeView {
+        index: 1,
+        height,
+        digest: [0; 32],
+        halted: false,
+        contracts,
+    };
+    assert!(check_i3(&m, &node(contracts.clone())).is_none());
+    // One amount differs from the model's issued minus redeemed.
+    let first = m.ious()[0].clone();
+    contracts[0] = iou_contract(1, first.issuer, first.owner, first.amount + 1);
+    assert_eq!(
+        check_i3(&m, &node(contracts.clone())).unwrap().invariant,
+        "I3"
+    );
+    // A missing contract is a mismatch too.
+    contracts.remove(0);
+    assert_eq!(check_i3(&m, &node(contracts)).unwrap().invariant, "I3");
+}
+
+#[test]
+fn i4_flags_a_replay_difference() {
+    let (r, _) = busy_run();
+    let genesis = r.genesis.clone().unwrap();
+    assert!(check_i4(&genesis, &r.config, &Canonical, &r.batches).is_none());
+    let mut changed = r.batches.clone();
+    let e = &mut changed[0].entries[0];
+    e.outcome = if e.outcome == 0 { 1 } else { 0 };
+    let v = check_i4(&genesis, &r.config, &Canonical, &changed).unwrap();
+    assert_eq!(v.invariant, "I4");
+    assert_eq!(v.height, Some(1));
+}
+
+#[test]
+fn i5_flags_a_classical_acceptance_after_the_cutover() {
+    let (r, mut m) = busy_run();
+    let entries = accepted_chain_entries(&r, &m);
+    assert!(check_i5(&m, 1, &entries).is_none());
+    // The model learns of a quantum day that was already effective for these entries.
+    m.observe(
+        0,
+        &Envelope::QuantumDay(QuantumDay {
+            domain: DomainId([0; 32]),
+            effective_record_time: 1,
+            affected: vec![],
+            nonce: [0; 16],
+            approvals: vec![],
+        }),
+        Outcome::Accepted,
+    );
+    let v = check_i5(&m, 1, &entries).unwrap();
+    assert_eq!(v.invariant, "I5");
+}
+
+#[test]
+fn i6_flags_evidence_that_survives_a_flipped_bit() {
+    let (r, _) = busy_run();
+    let pk = r.genesis.clone().unwrap().ordering_pk;
+    let batch = &r.batches[0];
+    for flip in [0u64, 1, 977, 123_456, u64::MAX] {
+        assert!(check_i6(batch, 0, flip, &pk).is_none(), "flip {flip}");
+    }
+    // A verifier that ignores its input lets the flipped bundle through.
+    let v = check_i6_with(batch, 0, 5, &|_| true).unwrap();
+    assert_eq!(v.invariant, "I6");
+    // A bundle that does not verify under the key at all.
+    let wrong = vec![0u8; pk.len()];
+    assert_eq!(check_i6(batch, 0, 5, &wrong).unwrap().invariant, "I6");
+    // No such entry.
+    assert_eq!(check_i6(batch, 9_999, 5, &pk).unwrap().invariant, "I6");
+}
+
+fn sid(n: u8) -> SubmissionId {
+    SubmissionId([n; 16])
+}
+
+fn submission_entry(id: SubmissionId, outcome: Outcome) -> Entry {
+    let command = Command::Create {
+        template: "Iou".into(),
+        args: vec![],
+    };
+    Entry {
+        record_time: 1,
+        envelope: Envelope::Submission(new_submission(DomainId([0; 32]), id, 0, command, vec![])),
+        outcome: outcome.to_u8(),
+    }
+}
+
+fn intent(step_no: u64, expect: Expect, ids: Vec<SubmissionId>) -> Intent {
+    Intent {
+        step_no,
+        kind: StepKind::IssueIou,
+        step: Step::IssueIou {
+            issuer: PartyId([1; 32]),
+            owner: PartyId([2; 32]),
+            amount: 1,
+        },
+        expect,
+        submissions: ids,
+        refused_at_intake: None,
+        not_submitted: None,
+    }
+}
+
+fn fault(step_no: u64) -> FaultRecord {
+    FaultRecord {
+        step_no,
+        kind: "drop".into(),
+        detail: String::new(),
+    }
+}
+
+#[test]
+fn i7_flags_a_double_acceptance() {
+    let once = [submission_entry(sid(1), Outcome::Accepted)];
+    let i = intent(1, Expect::Accepted, vec![sid(1)]);
+    assert!(check_i7(std::slice::from_ref(&i), &once, &[], &BTreeMap::new()).is_none());
+    // Accepted twice under one id.
+    let twice = [
+        submission_entry(sid(1), Outcome::Accepted),
+        submission_entry(sid(1), Outcome::Accepted),
+    ];
+    let v = check_i7(std::slice::from_ref(&i), &twice, &[], &BTreeMap::new()).unwrap();
+    assert_eq!(v.invariant, "I7");
+    // Accepted once under the original id and once under its resubmission.
+    let chain = [
+        submission_entry(sid(1), Outcome::Accepted),
+        submission_entry(sid(2), Outcome::Accepted),
+    ];
+    let resubmitted = BTreeMap::from([(sid(1), sid(2))]);
+    let v = check_i7(std::slice::from_ref(&i), &chain, &[], &resubmitted).unwrap();
+    assert_eq!(v.invariant, "I7");
+    // Rejected, then accepted after a resubmission: once.
+    let ok = [
+        submission_entry(sid(1), Outcome::Rejected(Reject::Expired)),
+        submission_entry(sid(2), Outcome::Accepted),
+    ];
+    assert!(check_i7(std::slice::from_ref(&i), &ok, &[], &resubmitted).is_none());
+}
+
+#[test]
+fn i7_flags_a_lost_command_without_a_fault() {
+    let i = intent(7, Expect::Accepted, vec![sid(1)]);
+    let v = check_i7(std::slice::from_ref(&i), &[], &[], &BTreeMap::new()).unwrap();
+    assert_eq!(v.invariant, "I7");
+    assert_eq!(v.step, Some(7));
+    // With a fault recorded against that step it is allowed; against another step it is not.
+    assert!(check_i7(std::slice::from_ref(&i), &[], &[fault(7)], &BTreeMap::new()).is_none());
+    assert!(check_i7(std::slice::from_ref(&i), &[], &[fault(8)], &BTreeMap::new()).is_some());
+    // Never submitted at all.
+    let never = intent(3, Expect::Accepted, vec![]);
+    assert!(check_i7(std::slice::from_ref(&never), &[], &[], &BTreeMap::new()).is_some());
+}
+
+#[test]
+fn i7_flags_an_accepted_invalid_submission() {
+    let want = Expect::Rejected(Reject::Authorization);
+    let i = intent(1, want, vec![sid(1)]);
+    let right = [submission_entry(
+        sid(1),
+        Outcome::Rejected(Reject::Authorization),
+    )];
+    assert!(check_i7(std::slice::from_ref(&i), &right, &[], &BTreeMap::new()).is_none());
+    // Accepted.
+    let accepted = [submission_entry(sid(1), Outcome::Accepted)];
+    let v = check_i7(std::slice::from_ref(&i), &accepted, &[], &BTreeMap::new()).unwrap();
+    assert_eq!(v.invariant, "I7");
+    // Rejected with another code.
+    let other = [submission_entry(sid(1), Outcome::Rejected(Reject::Expired))];
+    assert!(check_i7(std::slice::from_ref(&i), &other, &[], &BTreeMap::new()).is_some());
+    // Intake: bytes that were not refused.
+    let mut m = intent(2, Expect::RefusedAtIntake, vec![]);
+    m.step = Step::MalformedBytes { bytes: vec![255] };
+    m.refused_at_intake = Some(false);
+    assert!(check_i7(std::slice::from_ref(&m), &[], &[], &BTreeMap::new()).is_some());
+    m.refused_at_intake = Some(true);
+    assert!(check_i7(std::slice::from_ref(&m), &[], &[], &BTreeMap::new()).is_none());
+}
+
+#[test]
+fn fault_free_seeds_hold_every_invariant() {
+    let seeds: Vec<u64> = (0..8).collect();
+    let results: Vec<RunResult> = std::thread::scope(|s| {
+        let handles: Vec<_> = seeds
+            .iter()
+            .map(|seed| s.spawn(|| go(*seed, 250)))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for r in results {
+        assert!(
+            r.violations.is_empty(),
+            "seed {}: {:?}",
+            r.seed,
+            r.violations
+        );
+        assert_eq!(r.intents.len(), 250, "seed {}", r.seed);
+    }
+}
+
+fn mismatch_entry(id: SubmissionId, parties: &[u8]) -> Entry {
+    let auths = parties
+        .iter()
+        .map(|p| hw_types::records::Authorization {
+            party: PartyId([*p; 32]),
+            delegation_id: hw_types::ids::DelegationId([0; 32]),
+            index: 0,
+            pk: vec![],
+            c_next: [0; 32],
+            sig: vec![],
+        })
+        .collect();
+    let command = Command::Create {
+        template: "Iou".into(),
+        args: vec![],
+    };
+    Entry {
+        record_time: 1,
+        envelope: Envelope::Submission(new_submission(DomainId([0; 32]), id, 0, command, auths)),
+        outcome: Outcome::Rejected(Reject::CommitmentMismatch).to_u8(),
+    }
+}
+
+#[test]
+fn i7_flags_a_single_party_command_lost_to_commitment_mismatches() {
+    let i = intent(7, Expect::Accepted, vec![sid(1)]);
+    let entries = [mismatch_entry(sid(1), &[1])];
+    let v = check_i7(
+        std::slice::from_ref(&i),
+        &entries,
+        &[fault(8)],
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(v.invariant, "I7");
+    assert_eq!(v.step, Some(7));
+}
+
+#[test]
+fn i7_excuses_a_multi_party_submission_desynced_by_a_fault() {
+    let mut i = intent(7, Expect::Accepted, vec![sid(1)]);
+    i.kind = StepKind::TreasuryCreate;
+    let entries = [mismatch_entry(sid(1), &[1, 2])];
+    assert!(
+        check_i7(
+            std::slice::from_ref(&i),
+            &entries,
+            &[fault(8)],
+            &BTreeMap::new()
+        )
+        .is_none()
+    );
+}

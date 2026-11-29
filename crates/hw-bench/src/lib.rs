@@ -5,14 +5,20 @@
 //! measurements. Every scheme is reached through `hw_crypto`.
 
 pub mod arithmetic;
+pub mod check;
+pub mod digest_sweep;
 pub mod e2e;
+pub mod evidence;
 pub mod inprocess;
 pub mod machine;
+pub mod median;
 pub mod model;
 pub mod primitives;
 pub mod report;
 pub mod sizes;
+pub mod slots;
 pub mod sweeps;
+pub mod thresholds;
 
 use hw_types::config::Config;
 use model::Results;
@@ -69,6 +75,7 @@ pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Res
     results.config = snapshot(config);
     results.quick = quick;
     results.sizes = Some(sizes::measure_sizes()?);
+    results.schemes = Some(sizes::measure_schemes()?);
     results.primitives = Some(primitives::measure_primitives(counts)?);
     results.derivation = Some(primitives::measure_derivation(counts)?);
     results.delegations = Some(sizes::measure_delegations(counts)?);

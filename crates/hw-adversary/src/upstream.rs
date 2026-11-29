@@ -34,7 +34,7 @@ pub fn timings(config: &Config) -> Timings {
         feed_wait_ms: wait,
         feed_timeout: Duration::from_millis(wait.saturating_mul(4)),
         retry_pause: Duration::from_millis(config.batch.interval_ms.max(1)),
-        http_timeout: Duration::from_secs(config.demo.max_scenario_secs.max(1)),
+        http_timeout: hw_sequencer::boot::http_timeout(config),
     }
 }
 

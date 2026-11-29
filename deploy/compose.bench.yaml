@@ -30,6 +30,7 @@ services:
     networks: [headwater]
     environment:
       HW_GIT_COMMIT: ${HW_GIT_COMMIT:-}
+      HW_DOCKER_VERSION: ${HW_DOCKER_VERSION:-}
       HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
       HW_PARTICIPANT_A_URL: http://participant-a:7100
       HW_PARTICIPANT_B_URL: http://participant-b:7100
@@ -59,6 +60,11 @@ services:
       HW_BENCH_PARTIES: ${HW_BENCH_PARTIES:-}
       HW_BENCH_LANE_SWEEP: ${HW_BENCH_LANE_SWEEP:-}
       HW_BENCH_TARGET_TPS: ${HW_BENCH_TARGET_TPS:-}
+      HW_BENCH_FLOOR_RATIO_PPM: ${HW_BENCH_FLOOR_RATIO_PPM:-}
+      HW_SIM_STEPS: ${HW_SIM_STEPS:-}
+      HW_SIM_PARTIES: ${HW_SIM_PARTIES:-}
+      HW_SIM_FAULT_RATE_PPM: ${HW_SIM_FAULT_RATE_PPM:-}
+      HW_SIM_SOAK_SEEDS: ${HW_SIM_SOAK_SEEDS:-}
     depends_on:
       participant-a:
         condition: service_healthy

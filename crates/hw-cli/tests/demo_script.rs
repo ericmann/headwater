@@ -46,6 +46,16 @@ fn checkout() -> Checkout {
     )
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The goldens the compose transcripts are compared with: what the fake `docker`
+    // writes by default.
+    std::fs::create_dir_all(root.join("golden")).unwrap();
+    for id in ["S1", "S2", "S7"] {
+        std::fs::write(
+            root.join(format!("golden/{id}.txt")),
+            format!("[{id}] normalised\n"),
+        )
+        .unwrap();
+    }
     let log = root.join("docker.log");
     Checkout { dir, bin, log }
 }
@@ -66,6 +76,7 @@ impl Checkout {
             .args(args)
             .env("PATH", path)
             .env("FAKE_DOCKER_LOG", &self.log)
+            .env("HW_GOLDEN_DIR", self.root().join("golden"))
             .env_remove("HW_SEQ_PORT")
             .env_remove("HW_PA_PORT");
         for (k, v) in env {
@@ -278,5 +289,68 @@ fn all_runs_every_listed_scenario() {
     assert_eq!(
         stdout(&out).lines().last().unwrap(),
         "2 scenarios run, 1 passed"
+    );
+}
+
+#[test]
+fn passes_when_the_normalised_transcript_equals_the_golden() {
+    let c = checkout();
+    let out = c.run(&["S1"], &[]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        stdout(&out).lines().last().unwrap(),
+        "1 scenarios run, 1 passed"
+    );
+    // The normalised file was written beside the raw ones, in the mounted directory.
+    let norm = std::fs::read_to_string(c.root().join("out/transcripts/S1.norm.txt")).unwrap();
+    assert_eq!(norm, "[S1] normalised\n");
+}
+
+#[test]
+fn exits_nonzero_on_a_golden_mismatch() {
+    let c = checkout();
+    let out = c.run(&["S1", "S2"], &[("FAKE_NORM_S1", "[S1] something else")]);
+    assert_ne!(code(&out), 0);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("demo: S1: transcript differs from the golden"),
+        "{err}"
+    );
+    assert!(err.contains("-[S1] normalised"), "{err}");
+    assert!(err.contains("+[S1] something else"), "{err}");
+    // The other scenario still ran and passed; the summary counts only that one.
+    assert_eq!(
+        stdout(&out).lines().last().unwrap(),
+        "2 scenarios run, 1 passed"
+    );
+    assert!(!err.contains("demo: S2: transcript differs"), "{err}");
+}
+
+#[test]
+fn exits_nonzero_when_a_golden_is_missing() {
+    let c = checkout();
+    std::fs::remove_file(c.root().join("golden/S2.txt")).unwrap();
+    let out = c.run(&["S2"], &[]);
+    assert_ne!(code(&out), 0);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("demo: S2: transcript differs from the golden"),
+        "{err}"
+    );
+    assert_eq!(
+        stdout(&out).lines().last().unwrap(),
+        "1 scenarios run, 0 passed"
+    );
+}
+
+#[test]
+fn exits_nonzero_when_the_demo_wrote_no_normalised_transcript() {
+    let c = checkout();
+    let out = c.run(&["S1"], &[("FAKE_NORM_NONE", "1")]);
+    assert_ne!(code(&out), 0);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("transcript differs from the golden"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }

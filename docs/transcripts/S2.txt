@@ -1,0 +1,23 @@
+[S2] t=<t0> PartyRegistration party=A
+[S2] t=<t0> outcome=Accepted batch=<batch>
+[S2] expect held: A's registration (expected Accepted, got Accepted)
+[S2] t=<t1> Delegation party=A kind=Chain
+[S2] t=<t1> outcome=Accepted batch=<batch>
+[S2] expect held: A's delegation (expected Accepted, got Accepted)
+[S2] t=<t2> Iou.Create party=A owner=B index=1
+[S2] t=<t2> outcome=Accepted batch=<batch>
+[S2] expect held: the create (expected Accepted, got Accepted)
+[S2] t=<t3> Iou.Create resubmitted byte for byte
+[S2] t=<t3> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S2] expect held: the resubmission was sequenced in a later batch
+[S2] assert S2-E1 held: the resubmitted create (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S2] t=<t4> Iou.Create new command signed with sk_1
+[S2] t=<t4> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S2] assert S2-E1 held: the new command under the spent key (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S2] measured lane=<lane-1>
+[S2] measured lane_uses=1
+[S2] assert S2-E2 held: the lane's uses is still 1
+[S2] assert S2-E2 held: the lane is still open
+[S2] measured elapsed_secs=<dur>
+[S2] expect held: the scenario finished within its time budget
+[S2] PASS a key is good once

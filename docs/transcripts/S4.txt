@@ -1,0 +1,27 @@
+[S4] t=<t0> Revocation party=A lane=L1
+[S4] t=<t0> outcome=Accepted batch=<batch>
+[S4] expect held: the revocation of L1 (expected Accepted, got Accepted)
+[S4] t=<t1> Iou.Create party=A on L1
+[S4] t=<t1> outcome=E_REVOKED batch=<batch>
+[S4] measured lane_l1=<lane-1>
+[S4] assert S4-E1 held: the command on the revoked L1 (expected E_REVOKED, got E_REVOKED)
+[S4] t=<t2> Delegation party=A lane=L3 supersedes=L2
+[S4] t=<t2> outcome=Accepted batch=<batch>
+[S4] expect held: the delegation of L3 (expected Accepted, got Accepted)
+[S4] t=<t3> Iou.Create party=A on L2
+[S4] t=<t3> outcome=E_REVOKED batch=<batch>
+[S4] measured lane_l2=<lane-2>
+[S4] assert S4-E2 held: the command on the superseded L2 (expected E_REVOKED, got E_REVOKED)
+[S4] t=<t4> Iou.Create party=A on L3
+[S4] t=<t4> outcome=Accepted batch=<batch>
+[S4] measured lane_l3=<lane-3>
+[S4] assert S4-E2 held: the command on L3 (expected Accepted, got Accepted)
+[S4] measured lane_l1_status=revoked
+[S4] expect held: l1 ends revoked
+[S4] measured lane_l2_status=revoked
+[S4] expect held: l2 ends revoked
+[S4] measured lane_l3_status=open
+[S4] expect held: l3 ends open
+[S4] measured elapsed_secs=<dur>
+[S4] expect held: the scenario finished within its time budget
+[S4] PASS revocation and supersession

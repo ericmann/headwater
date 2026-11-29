@@ -3,7 +3,7 @@
 //! S4: revocation and supersession (`docs/scenarios.md`).
 
 use super::env::{DemoEnv, Who, find_entry};
-use super::transcript::Transcript;
+use super::transcript::{IdKind, Transcript};
 use super::{Scenario, iou_create, new_party, submit_and_read};
 use crate::client::CommandRequest;
 use hw_ledger::hashes::delegation_id;
@@ -15,6 +15,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S4";
 pub const TITLE: &str = "revocation and supersession";
 pub const SETTINGS: &str = "";
+/// One assertion per `Expect:` line of scenarios.md S4, in order.
+pub const ASSERTIONS: &[&str] = &["S4-E1", "S4-E2"];
 
 /// scenarios.md S4: A has lanes L1 and L2.
 const INITIAL_LANES: u32 = 2;
@@ -25,6 +27,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }
@@ -86,7 +89,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let mut req = CommandRequest::new(a, iou_create(a, a, AMOUNT));
     req.lane = Some(l1);
     let on_l1 = submit_and_read(env, Who::A, &req, t, "Iou.Create party=A on L1")?;
-    t.expect_outcome(
+    t.measured_id("lane_l1", IdKind::Lane, &l1.0);
+    t.assert_outcome(
+        "S4-E1",
         &on_l1.outcome(),
         &Outcome::Rejected(Reject::Revoked),
         "the command on the revoked L1",
@@ -120,7 +125,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let mut req = CommandRequest::new(a, iou_create(a, a, AMOUNT));
     req.lane = Some(l2);
     let on_l2 = submit_and_read(env, Who::A, &req, t, "Iou.Create party=A on L2")?;
-    t.expect_outcome(
+    t.measured_id("lane_l2", IdKind::Lane, &l2.0);
+    t.assert_outcome(
+        "S4-E2",
         &on_l2.outcome(),
         &Outcome::Rejected(Reject::Revoked),
         "the command on the superseded L2",
@@ -129,7 +136,13 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let mut req = CommandRequest::new(a, iou_create(a, a, AMOUNT));
     req.lane = Some(l3);
     let on_l3 = submit_and_read(env, Who::A, &req, t, "Iou.Create party=A on L3")?;
-    t.expect_outcome(&on_l3.outcome(), &Outcome::Accepted, "the command on L3");
+    t.measured_id("lane_l3", IdKind::Lane, &l3.0);
+    t.assert_outcome(
+        "S4-E2",
+        &on_l3.outcome(),
+        &Outcome::Accepted,
+        "the command on L3",
+    );
 
     for (name, lane, want) in [
         ("l1", l1, "revoked"),
@@ -137,7 +150,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         ("l3", l3, "open"),
     ] {
         let status = lane_status(env, a, lane)?;
-        t.measured(&format!("lane_{name}_status"), &status);
+        t.measured_text(&format!("lane_{name}_status"), &status);
         t.expect(status == want, &format!("{name} ends {want}"));
     }
     Ok(())

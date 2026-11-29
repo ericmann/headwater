@@ -28,6 +28,10 @@ export HW_PB_PORT="${HW_PB_PORT-}"
 export HW_PC_PORT="${HW_PC_PORT-}"
 HW_GIT_COMMIT="${HW_GIT_COMMIT:-$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
 export HW_GIT_COMMIT
+# The Docker server's version goes into the machine description of every results file.
+HW_DOCKER_VERSION="${HW_DOCKER_VERSION:-$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)}"
+HW_DOCKER_VERSION="${HW_DOCKER_VERSION:-unknown}"
+export HW_DOCKER_VERSION
 
 out_dir="out/bench"
 step_flags=()

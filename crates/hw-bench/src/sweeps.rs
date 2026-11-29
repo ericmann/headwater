@@ -53,3 +53,18 @@ pub const READY_TIMEOUT_SECS: u64 = 120;
 pub const READY_POLL_MS: u64 = 50;
 /// The `Iou` amount of every generated create.
 pub const LOAD_AMOUNT: u64 = 1;
+
+/// Runs of one commit disagree when the highest value exceeds the lowest by more than this
+/// share of the lowest, in percent (`hw-bench median`).
+pub const SPREAD_PERCENT: u32 = 10;
+
+/// `hw-bench digest-sweep`: the numbers of active contracts to build a state with.
+pub const DIGEST_SWEEP_COUNTS: [u64; 4] = [100, 1_000, 10_000, 50_000];
+/// The same, for a quick run.
+pub const DIGEST_SWEEP_COUNTS_QUICK: [u64; 3] = [10, 100, 1_000];
+/// How many times `state_digest` is timed over each state.
+pub const DIGEST_SWEEP_RUNS: usize = 21;
+/// Creates applied through `build_batch` on top of each state.
+pub const DIGEST_SWEEP_PROBE: u64 = 2_000;
+/// The same, for a quick run.
+pub const DIGEST_SWEEP_PROBE_QUICK: u64 = 100;

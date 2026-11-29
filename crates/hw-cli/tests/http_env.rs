@@ -314,3 +314,63 @@ async fn http_adversary_retries_404_within_its_config_window() {
         observe_retries(&narrow) + 1
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_adversary_last_attempt_returns_the_404_text() {
+    use hw_cli::demo::adversary_api::{
+        AdversaryApi, HttpAdversary, observe_pause, observe_retries,
+    };
+    use hw_types::ids::PartyId;
+
+    let mut config = Config::default();
+    config.batch.interval_ms = 500;
+    config.demo.max_scenario_secs = 1;
+    let retries = observe_retries(&config);
+    let pause = observe_pause(&config);
+    assert!(retries >= 1);
+    // The stub never stops answering 404.
+    let (url, calls) = flaky_adversary(usize::MAX).await;
+    let (result, elapsed) = tokio::task::spawn_blocking(move || {
+        let mut adv = HttpAdversary::new(&url, &config);
+        let start = std::time::Instant::now();
+        let r = adv.forge_delegation(&[1], PartyId([2; 32]), None);
+        (r, start.elapsed())
+    })
+    .await
+    .unwrap();
+    let err = result.unwrap_err();
+    assert!(err.contains("status 404"), "{err}");
+    assert_eq!(calls.load(Ordering::SeqCst) as u64, retries + 1);
+    assert!(
+        elapsed < pause * (retries as u32 + 1),
+        "{elapsed:?} for {retries} pauses of {pause:?}"
+    );
+}
+
+#[test]
+fn timeout_formula_appears_once_in_the_source_tree() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut count = 0;
+    let mut stack = vec![];
+    for entry in std::fs::read_dir(&crates).unwrap() {
+        let src = entry.unwrap().path().join("src");
+        if src.is_dir() {
+            stack.push(src);
+        }
+    }
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                count += text
+                    .lines()
+                    .filter(|l| l.contains("max_scenario_secs.max(1)"))
+                    .count();
+            }
+        }
+    }
+    assert_eq!(count, 1);
+}

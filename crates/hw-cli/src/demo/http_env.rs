@@ -37,7 +37,7 @@ impl HttpEnv {
         sequencer: String,
         escrow_path: Option<PathBuf>,
     ) -> HttpEnv {
-        let timeout = Duration::from_secs(config.demo.max_scenario_secs.max(1));
+        let timeout = hw_sequencer::boot::http_timeout(&config);
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
             .http_status_as_error(false)

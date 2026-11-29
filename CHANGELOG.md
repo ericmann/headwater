@@ -1,0 +1,41 @@
+# Changelog
+
+## [0.2.0]
+
+Breaking: no
+
+- Hardening flight: every manual check of 0.1 replaced by an automated one; no protocol rule changed
+- `scripts/preflight.sh`: the single verification entry point, with an exit contract tested against stub programs.
+- The GitHub workflow is reduced to one `./scripts/preflight.sh` step and stays on-demand only.
+- One HTTP timeout function (`hw_sequencer::boot::http_timeout`) replaces four copies of the formula; the adversary retry loop is pinned by a test.
+- Three automated checks replace manual ones: spike versions against `Cargo.lock`, PROTO section 3 sizes against `hw-crypto`, PROTO section 13 limitations against the README.
+- Vector provenance: every vector directory has a `SOURCE.toml` (upstream URL and SHA-256, ids, hash of the extract); `extract.py` regenerates the files and `scripts/check-vectors.sh` re-fetches and compares them (`preflight.sh` runs it, offline under `--quick`).
+- Structured and normalised transcripts: each scenario writes `<id>.json` and `<id>.norm.txt` beside its text, with typed measured values; the normalised in-process and compose transcripts are compared with golden files under `docs/transcripts/`, written only by `scripts/bless-transcripts.sh`.
+- Assertion ids and negative controls: every `Expect:` line of `docs/scenarios.md` (44) has an id `S<n>-E<k>` and a test that alters one value behind a `Tamper` environment and checks that exactly that assertion fails.
+- Mutation pass: `scripts/mutants.sh` (cargo-mutants 27.1.0) and `docs/testing/mutants.md`; the survivors of the restricted pass are killed by new tests or classified, and `mutants.sh --check` runs under `preflight.sh --full`.
+- Simulation: the new crate `hw-sim` (a seeded workload of seventeen step kinds, an oracle and a model written from PROTO, six injected faults, invariants I1 to I8, `hw-sim run` and `hw-sim soak`) with a fixed seed list under `cargo test` and sabotage tests that must catch three deliberately broken ledgers; `docs/testing/simulation.md`. The `Applier` hook lets `hw-sim` install a sabotaged ledger on the sequencer and the participants; nothing else may name it.
+- `scripts/soak.sh`, a `soak` step in `preflight.sh`, and `docs/tuning/simulation.md`: the fault rate stays at 20000 ppm and the default soak is 10 seeds.
+- Participant restart recovery: a restarted participant rebuilds its lane book from its keystore and replayed log (open `Static` lanes stay usable, open `Chain` lanes are superseded by the holder rule), and adopts lanes whose delegation was sequenced after its replay point.
+- `scripts/smoke.sh` and `scripts/recovery.sh`, and their `smoke` and `recovery` steps in `preflight.sh`: the compose stack is brought up and an `Iou` issued and transferred with three equal state digests; participant b and then the sequencer are restarted in the middle of a workload and nothing is lost or doubled.
+- New `hw` subcommands `contracts`, `batches` and `submission`, and `--no-wait` on `hw iou issue`, `transfer` and `redeem`.
+- Benchmarks as evidence: `hw-bench median` (the median of several runs, flagging keys whose runs disagree by more than ten percent), `hw-bench check` (sizes exact, throughput against a share of the baseline) and `hw-bench evidence` (twenty slots, `machine.json`, `slots.json` and `EVIDENCE.md`); `docs/bench/RESULTS.md` now shows the runs side by side.
+- `docs/bench/thresholds.toml`: the sizes, the full-run and quick-run baselines, the timings and the machine, from three full runs and three quick runs; `./scripts/bench.sh --quick` is followed by `hw-bench check` in verification and in `preflight.sh --bench`.
+- Tuning: `bench.floor_ratio_ppm` now defaults to 250000 (it was 500000), from the lowest-to-median ratios of the repeated runs (`docs/tuning/bench-floor.md`); SPEC section 5 still says 500000. A cached state digest was measured and not kept (`docs/tuning/state-digest.md`).
+- `scripts/evidence.sh`: every scenario over compose, three full benchmarks, their median, the regenerated results table and the evidence slots, in one command (about forty minutes; not a preflight step).
+- `docs/api.md`: every route and field of the sequencer, the participant, the adversary and its forwarding tap, checked against the routers by a test.
+- `docs/CLAIMS.md`: every claim of the repository with its evidence (a test, a scenario assertion or a benchmark key); each number in the README carries a claim id, and a test checks the ledger against the tests, assertions and thresholds it cites.
+- `docs/video/storyboard.toml`, `hw tour check`, `hw tour build` and `scripts/tour.sh`: the narration of a nine-scene tour with no digit in it, checked statically under `cargo test` and resolved against a real run into `out/tour/tour.json` (documented in `docs/video/README.md`); `preflight.sh --bench` ends with a `tour` step.
+- Five new configuration keys: `sim.steps`, `sim.parties`, `sim.fault_rate_ppm`, `sim.soak_seeds` and `bench.floor_ratio_ppm`.
+- `docs/guide/`: seventeen reference pages (reading order and one-page design, the problem, actors and trust, cryptography, identity and lanes, submissions, ordering and evidence, contracts, the quantum day, the adversary, limitations, running and operating, code map, verification, a paper map, prior art, design rationale) and a glossary, with Mermaid sequence diagrams for fifteen flows; `crates/hw-cli/tests/guide.rs` checks them against the code (links and anchors, glossary, protocol sections, codes, algorithms, tags, config keys and defaults, routes, `hw` subcommands, sizes, both worked examples, rule tests, code map, flows).
+- `scripts/check-docs.sh`: parses every Mermaid block of the documentation with a pinned `mermaid-cli`; a `preflight.sh` step.
+- `scripts/fresh-clone.sh`: runs `preflight.sh` in a fresh clone of the current commit so nothing untracked can make a run pass.
+
+## [0.1.0]
+
+Breaking: no
+
+- Phase 0: Cargo workspace, canonical encoder, identifiers, records and `Config`; every signature scheme behind a trait in `hw-crypto` (ML-DSA, SLH-DSA, P-256, Ed25519, hybrid seal, Falcon for benchmarks).
+- Phase 1: pure `hw-ledger` with state digest, record builders, registration, delegations, batch Merkle tree, evidence bundles and the submission pipeline; scenarios S1 to S5 as in-process tests.
+- Phase 2: `hw-contracts` templates, `hw-sequencer` and `hw-participant` services, the `hw` CLI, demo framework with honest transcripts, scenarios S1 to S7, compose topology and `demo.sh`; lane count, lifetime and window tuned.
+- Phase 3: quantum day records and rule 11, `Proposal` and `Treasury` templates, static lanes, governance and treasury CLI, scenarios S8 to S10.
+- Phase 4: `hw-adversary`, scenarios S11 and S12, `hw-bench` with a committed full run, README and the pipelining spike.

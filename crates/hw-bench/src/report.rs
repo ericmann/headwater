@@ -4,7 +4,10 @@
 //! number in it is read from the results; none is typed here. A measurement missing
 //! from the file is stated as not measured, never omitted and never invented.
 
+use crate::median::Median;
 use crate::model::Results;
+use hw_cli::benchkeys::lookup;
+use serde_json::Value;
 
 const NOT_MEASURED: &str = "Status: not measured in this run.";
 
@@ -87,6 +90,7 @@ pub fn render(results: &Results) -> String {
         ("container CPU limit", m.container_cpu_limit.clone()),
         ("container memory limit", m.container_memory_limit.clone()),
         ("commit", m.commit.clone()),
+        ("Docker server version", m.docker_server_version.clone()),
         (
             "counts",
             if results.quick { "quick" } else { "full" }.to_string(),
@@ -139,6 +143,26 @@ pub fn render(results: &Results) -> String {
             }
         },
     );
+
+    out.push('\n');
+    line(&mut out, "### Key and signature sizes per scheme");
+    out.push('\n');
+    match results.schemes.as_deref() {
+        Some(rows) if !rows.is_empty() => {
+            header(&mut out, &["scheme", "public key bytes", "signature bytes"]);
+            for r in rows {
+                row(
+                    &mut out,
+                    &[
+                        r.scheme.clone(),
+                        r.pk_bytes.to_string(),
+                        r.sig_bytes.to_string(),
+                    ],
+                );
+            }
+        }
+        _ => line(&mut out, "Scheme sizes were not taken in this run."),
+    }
 
     section(
         &mut out,
@@ -375,6 +399,154 @@ pub fn render(results: &Results) -> String {
             }
         },
     );
+
+    out.push('\n');
+    line(&mut out, "## What this report is");
+    out.push('\n');
+    line(
+        &mut out,
+        "This is one machine, one ordering node and Rust reference implementations. The numbers show how the design behaves on that machine; they are not a claim about other hardware, a replicated ordering service or optimised implementations.",
+    );
+    out
+}
+
+/// The measurement sections of the side-by-side report: heading, note and the key prefixes
+/// (as `hw_cli::benchkeys` names them) whose values belong in it.
+const SIDE_SECTIONS: [(&str, &str, &[&str]); 9] = [
+    (
+        "Measurement 1: bytes per transaction",
+        "Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.",
+        &["sizes.", "schemes."],
+    ),
+    (
+        "Measurement 2: sign and verify time per scheme",
+        "Single thread, nanoseconds per operation.",
+        &["primitives."],
+    ),
+    (
+        "Measurement 3: in-process throughput",
+        "`apply` calls per second through `build_batch`, single thread, submissions pre-signed.",
+        &["inprocess."],
+    ),
+    (
+        "Measurement 4: end-to-end throughput and latency",
+        "Accepted transactions per second through compose, and submit-to-batch latency percentiles.",
+        &["e2e."],
+    ),
+    (
+        "Measurement 5: lane sweep",
+        "End-to-end throughput per party against the number of lanes, with the re-anchors observed during it.",
+        &["lane_sweep."],
+    ),
+    (
+        "Measurement 6: single-use key derivation",
+        "Keys derived per second, per lane algorithm.",
+        &["derivation."],
+    ),
+    (
+        "Measurement 7: delegation cost",
+        "Bytes and verify time of one delegation, per root algorithm.",
+        &["delegations."],
+    ),
+    (
+        "Measurement 8: storage arithmetic",
+        "Bytes per day at the target rate, computed from measurement 1; arithmetic, not measured.",
+        &["storage."],
+    ),
+    (
+        "Measurement 9: Merkle-variant arithmetic",
+        "Extra bytes per delegation for a Merkle variant, one hash per level of the tree; arithmetic, the variant is not built.",
+        &["merkle."],
+    ),
+];
+
+/// Render the runs side by side: one column per run, then the median, the lowest, the
+/// highest, and a mark where the runs disagree by more than the spread limit. Pure.
+pub fn render_side_by_side(median: &Median, runs: &[Results]) -> String {
+    let docs: Vec<Value> = runs
+        .iter()
+        .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+        .collect();
+    let mut out = String::new();
+    line(
+        &mut out,
+        &format!(
+            "# Headwater benchmark results, {} runs side by side",
+            median.runs
+        ),
+    );
+    out.push('\n');
+    line(
+        &mut out,
+        "Generated from the results files of the runs and `median.json` by `hw-bench report`. Every number below is read from them.",
+    );
+    out.push('\n');
+    line(&mut out, "## Machine and run");
+    out.push('\n');
+    let m = &median.machine;
+    header(&mut out, &["field", "value"]);
+    for (k, v) in [
+        ("CPU model", m.cpu_model.clone()),
+        ("cores", m.cores.to_string()),
+        ("memory (bytes)", m.memory_bytes.to_string()),
+        ("kernel", m.kernel.clone()),
+        ("container CPU limit", m.container_cpu_limit.clone()),
+        ("container memory limit", m.container_memory_limit.clone()),
+        ("commit", median.commit.clone()),
+        ("Docker server version", m.docker_server_version.clone()),
+        ("runs", median.runs.to_string()),
+        (
+            "counts",
+            if median.quick { "quick" } else { "full" }.to_string(),
+        ),
+    ] {
+        row(&mut out, &[k.to_string(), v]);
+    }
+
+    for (heading, note, prefixes) in SIDE_SECTIONS {
+        out.push('\n');
+        line(&mut out, &format!("## {heading}"));
+        out.push('\n');
+        line(
+            &mut out,
+            &format!(
+                "*Machine: {}; {} cores; commit {}.*",
+                m.cpu_model, m.cores, median.commit
+            ),
+        );
+        out.push('\n');
+        line(&mut out, note);
+        out.push('\n');
+        let keys: Vec<(&String, &crate::median::Stat)> = median
+            .values
+            .iter()
+            .filter(|(k, _)| prefixes.iter().any(|p| k.starts_with(p)))
+            .collect();
+        if keys.is_empty() {
+            line(&mut out, NOT_MEASURED);
+            continue;
+        }
+        let mut columns: Vec<String> = vec!["key".to_string()];
+        columns.extend((1..=docs.len()).map(|i| format!("run {i}")));
+        columns.extend(
+            ["median", "lowest", "highest", "runs disagree"]
+                .iter()
+                .map(|c| (*c).to_string()),
+        );
+        let columns_ref: Vec<&str> = columns.iter().map(String::as_str).collect();
+        header(&mut out, &columns_ref);
+        for (key, stat) in keys {
+            let mut cells = vec![(*key).clone()];
+            for doc in &docs {
+                cells.push(lookup(doc, key).map(|v| v.to_string()).unwrap_or_default());
+            }
+            cells.push(stat.median.to_string());
+            cells.push(stat.min.to_string());
+            cells.push(stat.max.to_string());
+            cells.push(if stat.spread_flag { "yes" } else { "" }.to_string());
+            row(&mut out, &cells);
+        }
+    }
 
     out.push('\n');
     line(&mut out, "## What this report is");

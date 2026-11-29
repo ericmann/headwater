@@ -25,9 +25,7 @@ use std::time::Duration;
 const MICROS_PER_MS: u64 = 1_000;
 
 /// How long one call to the adversary service may take: the scenario budget.
-pub fn http_timeout(config: &Config) -> Duration {
-    Duration::from_secs(config.demo.max_scenario_secs.max(1))
-}
+pub use hw_sequencer::boot::http_timeout;
 
 /// Pause between retries while the service has not yet seen the public key in the
 /// batch feed: one batch interval.

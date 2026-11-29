@@ -3,7 +3,7 @@
 //! S6: authority follows the contract (`docs/scenarios.md`).
 
 use super::env::{DemoEnv, Who, entries};
-use super::transcript::Transcript;
+use super::transcript::{IdKind, Transcript};
 use super::{Scenario, iou_create, new_party, submit_and_read};
 use crate::client::CommandRequest;
 use hw_contracts::iou::TransferArgs;
@@ -18,6 +18,8 @@ use std::collections::BTreeSet;
 pub const ID: &str = "S6";
 pub const TITLE: &str = "authority follows the contract";
 pub const SETTINGS: &str = "";
+/// One assertion per `Expect:` line of scenarios.md S6, in order.
+pub const ASSERTIONS: &[&str] = &["S6-E1", "S6-E2", "S6-E3"];
 
 /// scenarios.md S6: `Iou { issuer: A, owner: B, amount: 100 }`.
 const IOU_AMOUNT: u64 = 100;
@@ -29,6 +31,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }
@@ -61,6 +64,13 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     }
     env.settle();
     let known = [("A", a), ("B", b), ("C", c)];
+    for (label, p) in &known {
+        t.measured_id(
+            &format!("party_{}", label.to_lowercase()),
+            IdKind::Party,
+            &p.0,
+        );
+    }
 
     // Setup: Iou { A, B, 100 }, created by A.
     let created = submit_and_read(
@@ -78,6 +88,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .first()
         .ok_or("the Iou is not in B's contract list")?
         .id;
+    t.measured_id("original_contract", IdKind::Contract, &original.0);
 
     let transfer = |to: PartyId| Command::Exercise {
         contract_id: original,
@@ -93,7 +104,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         t,
         "Iou.Transfer new_owner=C authorizing=C",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S6-E1",
         &by_c.outcome(),
         &Outcome::Rejected(Reject::Authorization),
         "C cannot transfer an Iou it does not own",
@@ -107,7 +119,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         t,
         "Iou.Create issuer=A owner=B authorizing=B",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S6-E1",
         &greedy.outcome(),
         &Outcome::Rejected(Reject::Authorization),
         "B cannot create an Iou issued by A",
@@ -121,7 +134,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         t,
         "Iou.Transfer new_owner=C authorizing=B",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S6-E1",
         &moved.outcome(),
         &Outcome::Accepted,
         "B transfers the Iou to C",
@@ -134,7 +148,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
             .collect(),
         _ => Vec::new(),
     };
-    t.measured("authorizing_parties", authorizing.join(","));
+    t.measured_text("authorizing_parties", &authorizing.join(","));
 
     // The new Iou has signatory A although A signed nothing in that transaction.
     let after = env
@@ -143,9 +157,14 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let new = after.first().ok_or("C holds no Iou after the transfer")?;
     let signatories: Vec<&str> = new.signatories.iter().map(|p| name(p, &known)).collect();
-    t.measured("new_contract_signatories", signatories.join(","));
-    t.expect(new.signatories == vec![a], "the new Iou has signatory A");
-    t.expect(
+    t.measured_text("new_contract_signatories", &signatories.join(","));
+    t.assert_that(
+        "S6-E2",
+        new.signatories == vec![a],
+        "the new Iou has signatory A",
+    );
+    t.assert_that(
+        "S6-E2",
         !authorizing.contains(&"A"),
         "A signed nothing in the transaction that created it",
     );
@@ -174,8 +193,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .participant(Who::A)
         .contracts(None, None)
         .map_err(|e| e.to_string())?;
-    t.measured("contracts_scanned", all.len());
-    t.measured("patterns_scanned", patterns.len());
+    t.measured_count("contracts_scanned", all.len() as u64);
+    t.measured_count("patterns_scanned", patterns.len() as u64);
     let mut leaks = 0usize;
     for v in &all {
         let contract = Contract {
@@ -189,8 +208,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         let bytes = to_bytes(&contract);
         leaks += patterns.iter().filter(|p| contains(&bytes, p)).count();
     }
-    t.measured("leaks_found", leaks);
-    t.expect(
+    t.measured_count("leaks_found", leaks as u64);
+    t.assert_that(
+        "S6-E3",
         leaks == 0,
         "no contract contains a root key, a commitment, a revealed key or a delegation id",
     );

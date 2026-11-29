@@ -5,7 +5,7 @@
 
 use super::env::{DemoEnv, Who, submission_entry};
 use super::s08::{NOTICE_MARGIN_MS, effective_after_notice, submit_when_ready, wait_until};
-use super::transcript::Transcript;
+use super::transcript::{IdKind, Transcript};
 use super::{Scenario, new_party};
 use crate::client::{
     ApiError, CommandRequest, ContractView, Health, LaneListing, ParticipantApi, SubmissionView,
@@ -24,6 +24,10 @@ use std::cell::RefCell;
 pub const ID: &str = "S10";
 pub const TITLE: &str = "two-of-three without threshold signatures";
 pub const SETTINGS: &str = "";
+/// One assertion per `Expect:` line of scenarios.md S10, in order.
+pub const ASSERTIONS: &[&str] = &[
+    "S10-E1", "S10-E2", "S10-E3", "S10-E4", "S10-E5", "S10-E6", "S10-E7",
+];
 
 /// scenarios.md S10: the treasury needs two approvals out of three members.
 const THRESHOLD: u32 = 2;
@@ -39,6 +43,8 @@ const PAST_EXPIRY_MS: u64 = 500;
 const PAST_EFFECTIVE_MS: u64 = 500;
 const MICROS_PER_MS: u64 = 1_000;
 const LABEL: &str = "ops";
+/// The outcome the ledger gives an accepted record.
+const ACCEPTED: Outcome = Outcome::Accepted;
 
 /// SPEC 3.7 and scenarios.md S10: crates that would signal a threshold, MPC or
 /// aggregate signature primitive.
@@ -61,13 +67,12 @@ const BANNED_PACKAGES: [&str; 16] = [
     "givre",
 ];
 
-const LOCKFILE: &str = include_str!("../../../../Cargo.lock");
-
 pub fn scenario() -> Scenario {
     Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }
@@ -159,14 +164,6 @@ impl ParticipantApi for Via<'_, '_> {
     }
 }
 
-/// The package names in a `Cargo.lock`, one per `[[package]]`.
-fn package_names(lock: &str) -> Vec<&str> {
-    lock.lines()
-        .filter_map(|l| l.strip_prefix("name = \""))
-        .filter_map(|l| l.strip_suffix('"'))
-        .collect()
-}
-
 /// The one active contract of a template.
 fn only(env: &mut dyn DemoEnv, template: &str) -> Result<ContractId, String> {
     env.participant(Who::A)
@@ -254,7 +251,12 @@ fn propose_approve_approve_execute(
         exercise(treasury, "Propose", propose.to_bytes()),
         &format!("Treasury.Propose by A {suffix}"),
     )?;
-    t.expect_outcome(&o, &Outcome::Accepted, &format!("A proposes {suffix}"));
+    t.assert_outcome(
+        "S10-E6",
+        &o,
+        &Outcome::Accepted,
+        &format!("A proposes {suffix}"),
+    );
     for (name, member) in [("A", m.a), ("B", m.b)] {
         let p = only(env, "Proposal")?;
         let o = act(
@@ -265,7 +267,12 @@ fn propose_approve_approve_execute(
             exercise(p, "Approve", MemberArg { member }.to_bytes()),
             &format!("Proposal.Approve by {name} {suffix}"),
         )?;
-        t.expect_outcome(&o, &Outcome::Accepted, &format!("{name} approves {suffix}"));
+        t.assert_outcome(
+            "S10-E6",
+            &o,
+            &Outcome::Accepted,
+            &format!("{name} approves {suffix}"),
+        );
     }
     let p = only(env, "Proposal")?;
     let o = act(
@@ -276,7 +283,12 @@ fn propose_approve_approve_execute(
         exercise(p, "Execute", MemberArg { member: m.b }.to_bytes()),
         &format!("Proposal.Execute by B {suffix}"),
     )?;
-    t.expect_outcome(&o, &Outcome::Accepted, &format!("B executes {suffix}"));
+    t.assert_outcome(
+        "S10-E6",
+        &o,
+        &Outcome::Accepted,
+        &format!("B executes {suffix}"),
+    );
     Ok(())
 }
 
@@ -353,7 +365,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let loc = submission_entry(env, &sid).ok_or("the create is not in the batch feed")?;
     t.event(loc.entry.record_time, "Treasury.Create authorizing=T,A,B,C");
     t.outcome(loc.entry.record_time, &loc.outcome(), loc.height);
-    t.expect_outcome(
+    t.assert_outcome(
+        "S10-E1",
         &loc.outcome(),
         &Outcome::Accepted,
         "one submission creates the Treasury",
@@ -365,10 +378,15 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         ("C", Who::C, c),
     ] {
         let uses = lane_uses(env, who, p)?;
-        t.measured(&format!("lane_uses_{name}"), uses);
-        t.expect(uses == 1, &format!("one link consumed for {name}"));
+        t.measured_count(&format!("lane_uses_{name}"), uses);
+        t.assert_that(
+            "S10-E1",
+            uses == 1,
+            &format!("one link consumed for {name}"),
+        );
     }
     let treasury = only(env, "Treasury")?;
+    t.measured_id("treasury", IdKind::Contract, &treasury.0);
 
     // The first proposal: A proposes, approves, tries to execute alone.
     let expires = env.now_micros() + LONG_EXPIRY_MS * MICROS_PER_MS;
@@ -408,7 +426,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         exercise(p, "Execute", MemberArg { member: a }.to_bytes()),
         "Proposal.Execute by A",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S10-E2",
         &o,
         &Outcome::Rejected(Reject::ChoiceFailed),
         "Execute with one approval",
@@ -421,7 +440,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         exercise(p, "Approve", MemberArg { member: a }.to_bytes()),
         "Proposal.Approve by A again",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S10-E3",
         &o,
         &Outcome::Rejected(Reject::ChoiceFailed),
         "a second approval by the same member",
@@ -434,7 +454,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         exercise(p, "Approve", MemberArg { member: b }.to_bytes()),
         "Proposal.Approve by B",
     )?;
-    t.expect_outcome(&o, &Outcome::Accepted, "B approves");
+    t.assert_outcome("S10-E3", &o, &ACCEPTED, "B approves");
     let p = only(env, "Proposal")?;
     let o = act(
         env,
@@ -444,7 +464,12 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         exercise(p, "Execute", MemberArg { member: b }.to_bytes()),
         "Proposal.Execute by B",
     )?;
-    t.expect_outcome(&o, &Outcome::Accepted, "B executes with two approvals");
+    t.assert_outcome(
+        "S10-E3",
+        &o,
+        &Outcome::Accepted,
+        "B executes with two approvals",
+    );
     let want = IouArgs {
         issuer: tp,
         owner: c,
@@ -457,10 +482,11 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .iter()
         .any(|k| k.args == want);
-    t.expect(issued, "an Iou issued by T to C for 50 exists");
+    t.assert_that("S10-E3", issued, "an Iou issued by T to C for 50 exists");
     let t_uses = lane_uses(env, Who::A, tp)?;
-    t.measured("lane_uses_T_after", t_uses);
-    t.expect(
+    t.measured_count("lane_uses_T_after", t_uses);
+    t.assert_that(
+        "S10-E4",
         t_uses == 1,
         "T's keys signed nothing after the treasury was created",
     );
@@ -504,7 +530,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         exercise(p, "Approve", MemberArg { member: c }.to_bytes()),
         "Proposal.Approve by C after expires_at",
     )?;
-    t.expect_outcome(&o, &Outcome::Accepted, "approval has no deadline");
+    t.assert_outcome("S10-E5", &o, &ACCEPTED, "approval has no deadline");
     let p = only(env, "Proposal")?;
     let o = act(
         env,
@@ -514,7 +540,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         exercise(p, "Execute", MemberArg { member: c }.to_bytes()),
         "Proposal.Execute by C after expires_at",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S10-E5",
         &o,
         &Outcome::Rejected(Reject::ChoiceFailed),
         "Execute after expires_at",
@@ -527,12 +554,12 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         exercise(p, "Expire", MemberArg { member: a }.to_bytes()),
         "Proposal.Expire by A",
     )?;
-    t.expect_outcome(&o, &Outcome::Accepted, "Expire after expires_at");
+    t.assert_outcome("S10-E5", &o, &ACCEPTED, "Expire after expires_at");
 
     // A quantum day, then the same flow on Static lanes.
     let effective = effective_after_notice(env, NOTICE_MARGIN_MS);
     let scheduled = env.schedule_quantum_day(effective, &[0, 1]);
-    t.measured("effective_record_time", effective);
+    t.measured_time("effective_record_time", effective);
     t.expect_outcome(
         &scheduled,
         &Outcome::Accepted,
@@ -545,21 +572,26 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     env.settle();
     propose_approve_approve_execute(env, t, &m, treasury, "on Static lanes")?;
     let after = only(env, "Treasury")?;
-    t.expect(
+    t.assert_that(
+        "S10-E6",
         after == treasury,
         "the Treasury keeps its contract id across the quantum day",
     );
 
     // No threshold, MPC or aggregate signature primitive is linked.
-    let names = package_names(LOCKFILE);
+    let names = env.dependency_names();
     let found: Vec<&&str> = BANNED_PACKAGES
         .iter()
-        .filter(|b| names.contains(*b))
+        .filter(|b| names.iter().any(|n| n == **b))
         .collect();
-    t.measured("packages_checked", names.len());
-    t.measured("banned_packages_found", found.len());
-    t.expect(
-        found.is_empty(),
+    // The size of the dependency list changes with every dependency, so it is not
+    // printed (the golden transcript would change with it); the number of names looked
+    // for is fixed.
+    t.measured_count("banned_packages_listed", BANNED_PACKAGES.len() as u64);
+    t.measured_count("banned_packages_found", found.len() as u64);
+    t.assert_that(
+        "S10-E7",
+        found.is_empty() && !names.is_empty(),
         "the workspace links no threshold, MPC or aggregate signature crate",
     );
     Ok(())

@@ -77,7 +77,8 @@ fn p256_rfc6979_kat() {
 #[test]
 fn ed25519_rfc8032_kat() {
     let vs = ed_vectors();
-    assert_eq!(vs.len(), 2);
+    // RFC 8032 section 7.1 tests 1, 2 and 3.
+    assert_eq!(vs.len(), 3);
     for v in vs {
         let kp = Ed25519Lane.keypair_from_bytes(&arr32(&v["sk"])).unwrap();
         assert_eq!(kp.pk, v["pk"]);

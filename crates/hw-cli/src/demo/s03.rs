@@ -3,7 +3,7 @@
 //! S3: record time decides expiry (`docs/scenarios.md`).
 
 use super::env::{DemoEnv, Who, find_entry};
-use super::transcript::Transcript;
+use super::transcript::{IdKind, Transcript};
 use super::{Scenario, iou_create, latest_record_time, new_party, submit_and_read};
 use crate::client::CommandRequest;
 use hw_ledger::hashes::delegation_id;
@@ -15,6 +15,8 @@ use hw_types::reject::{Outcome, Reject};
 pub const ID: &str = "S3";
 pub const TITLE: &str = "record time decides expiry";
 pub const SETTINGS: &str = "";
+/// One assertion per `Expect:` line of scenarios.md S3, in order.
+pub const ASSERTIONS: &[&str] = &["S3-E1", "S3-E2", "S3-E3"];
 
 /// scenarios.md S3: a lane with `not_after` two seconds ahead.
 const LANE_SECONDS: u64 = 2;
@@ -30,6 +32,7 @@ pub fn scenario() -> Scenario {
         id: ID,
         title: TITLE,
         settings: SETTINGS,
+        assertions: ASSERTIONS,
         run,
     }
 }
@@ -81,7 +84,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let mut req = CommandRequest::new(a, iou_create(a, a, AMOUNT));
     req.lane = Some(short);
     let late = submit_and_read(env, Who::A, &req, t, "Iou.Create party=A on the short lane")?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S3-E1",
         &late.outcome(),
         &Outcome::Rejected(Reject::Expired),
         "the command after not_after",
@@ -99,8 +103,13 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .iter()
         .find(|l| l.id == short)
         .map_or(0, |l| l.uses);
-    t.measured("short_lane_uses", uses);
-    t.expect(uses == 1, "the link is consumed: uses was incremented");
+    t.measured_id("short_lane", IdKind::Lane, &short.0);
+    t.measured_count("short_lane_uses", uses);
+    t.assert_that(
+        "S3-E2",
+        uses == 1,
+        "the link is consumed: uses was incremented",
+    );
 
     // A lane whose not_before is in the future, submitted now.
     let not_before = latest_record_time(env) + FUTURE_SECONDS * MICROS_PER_SEC;
@@ -124,7 +133,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         t,
         "Iou.Create party=A on the future lane",
     )?;
-    t.expect_outcome(
+    t.assert_outcome(
+        "S3-E3",
         &early.outcome(),
         &Outcome::Rejected(Reject::NotYetValid),
         "the command before not_before",

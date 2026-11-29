@@ -3,7 +3,7 @@
 use hw_types::config::{Config, ConfigError};
 
 /// SPEC section 5: every key and its default.
-const SPEC_TABLE: [(&str, &str); 24] = [
+const SPEC_TABLE: [(&str, &str); 30] = [
     ("algs.root", "slh-dsa-sha2-128s"),
     ("algs.lane", "p256"),
     ("algs.static_lane", "ml-dsa-44"),
@@ -28,6 +28,12 @@ const SPEC_TABLE: [(&str, &str); 24] = [
     ("bench.parties", "3"),
     ("bench.lane_sweep", "1,2,4,8,16"),
     ("bench.target_tps", "10000"),
+    ("bench.allow_classical_static", "false"),
+    ("bench.floor_ratio_ppm", "250000"),
+    ("sim.steps", "2000"),
+    ("sim.parties", "4"),
+    ("sim.fault_rate_ppm", "20000"),
+    ("sim.soak_seeds", "10"),
 ];
 
 #[test]
@@ -40,12 +46,17 @@ fn every_section_5_key_exists_with_its_default() {
 
 #[test]
 fn keys_list_is_complete() {
-    assert_eq!(Config::KEYS.len(), SPEC_TABLE.len() + 1);
+    assert_eq!(Config::KEYS.len(), SPEC_TABLE.len());
     let c = Config::default();
     for (k, _) in SPEC_TABLE {
         assert!(Config::KEYS.contains(&k), "{k}");
     }
-    assert!(Config::KEYS.contains(&"bench.allow_classical_static"));
+    for k in Config::KEYS {
+        assert!(
+            SPEC_TABLE.iter().any(|(t, _)| t == k),
+            "{k} is not in the table"
+        );
+    }
     for k in Config::KEYS {
         assert!(c.get(k).is_some(), "{k}");
     }
@@ -142,4 +153,65 @@ fn allow_classical_static_defaults_false() {
     let mut c = c;
     c.set("bench.allow_classical_static", "true").unwrap();
     assert!(c.bench.allow_classical_static);
+}
+
+/// The five keys SPEC section 5 adds in 0.2, each with a non-default value.
+const NEW_KEYS: [(&str, &str, &str); 5] = [
+    ("sim.steps", "17", "[sim]\nsteps = 17\n"),
+    ("sim.parties", "6", "[sim]\nparties = 6\n"),
+    (
+        "sim.fault_rate_ppm",
+        "12345",
+        "[sim]\nfault_rate_ppm = 12345\n",
+    ),
+    ("sim.soak_seeds", "9", "[sim]\nsoak_seeds = 9\n"),
+    (
+        "bench.floor_ratio_ppm",
+        "375000",
+        "[bench]\nfloor_ratio_ppm = 375000\n",
+    ),
+];
+
+#[test]
+fn new_keys_parse_from_toml_and_overrides() {
+    let d = Config::default();
+    for (key, value, toml) in NEW_KEYS {
+        // Through TOML.
+        let c = Config::from_toml_str(toml).unwrap();
+        assert_eq!(c.get(key).as_deref(), Some(value), "{key} from toml");
+        // Through its HW_* name.
+        assert_eq!(
+            Config::env_name(key),
+            format!("HW_{}", key.to_uppercase().replace('.', "_"))
+        );
+        let mut c = Config::default();
+        c.apply_overrides(vec![(Config::env_name(key), value.to_string())].into_iter())
+            .unwrap();
+        assert_eq!(c.get(key).as_deref(), Some(value), "{key} from env");
+        // Nothing else moved.
+        for (other, _) in SPEC_TABLE {
+            if other != key {
+                assert_eq!(c.get(other), d.get(other), "{other} moved with {key}");
+            }
+        }
+    }
+    assert_eq!(
+        Config::env_name("sim.fault_rate_ppm"),
+        "HW_SIM_FAULT_RATE_PPM"
+    );
+}
+
+#[test]
+fn ppm_keys_reject_non_numeric_values() {
+    let mut c = Config::default();
+    for key in ["sim.fault_rate_ppm", "bench.floor_ratio_ppm"] {
+        for bad in ["abc", "-1", "1.5", "5000000000"] {
+            assert!(
+                matches!(c.set(key, bad), Err(ConfigError::BadValue { .. })),
+                "{key} accepted {bad}"
+            );
+        }
+        assert_eq!(c.get(key), Config::default().get(key), "{key} changed");
+    }
+    assert!(Config::from_toml_str("[sim]\nfault_rate_ppm = \"x\"\n").is_err());
 }

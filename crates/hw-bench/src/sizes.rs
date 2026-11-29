@@ -5,7 +5,7 @@
 
 use crate::model::{
     DelegationRow, MODE_DIRECT_ECDSA, MODE_DIRECT_FALCON512, MODE_DIRECT_MLDSA44,
-    MODE_HEADWATER_ED25519, MODE_HEADWATER_P256, SizeRow,
+    MODE_HEADWATER_ED25519, MODE_HEADWATER_P256, SchemeRow, SizeRow,
 };
 use crate::primitives::{summary, time_ns};
 use crate::sweeps::Counts;
@@ -108,6 +108,59 @@ fn falcon_row() -> Result<SizeRow, String> {
         sig,
     };
     Ok(size_row(MODE_DIRECT_FALCON512, auth, transfer(), true))
+}
+
+/// The size of a public key and of a signature, taken from a real key pair and a real
+/// signature over a fixed message, for every PROTO section 3 scheme that has sizes and for
+/// the Falcon-512 baseline.
+pub fn measure_schemes() -> Result<Vec<SchemeRow>, String> {
+    const MESSAGE: [u8; 32] = [0x5a; 32];
+    let mut rows = Vec::new();
+    for alg in [AlgId::SlhDsaSha2_128s, AlgId::MlDsa65] {
+        let scheme =
+            root_scheme(alg).ok_or_else(|| format!("no root scheme for {}", alg.name()))?;
+        let keys = scheme
+            .keygen(&vec![7; scheme.seed_len()])
+            .ok_or("root key generation failed")?;
+        let sig = scheme
+            .sign(&keys.sk, &MESSAGE)
+            .ok_or_else(|| format!("{} signing failed", alg.name()))?;
+        rows.push(SchemeRow {
+            scheme: alg.name().to_string(),
+            pk_bytes: keys.pk.len() as u64,
+            sig_bytes: sig.len() as u64,
+        });
+    }
+    for alg in [AlgId::P256, AlgId::Ed25519, AlgId::MlDsa44] {
+        let scheme =
+            lane_scheme(alg).ok_or_else(|| format!("no lane scheme for {}", alg.name()))?;
+        let mut candidate = LANE_SEED;
+        let keys = loop {
+            if let Some(k) = scheme.keypair_from_bytes(&candidate) {
+                break k;
+            }
+            candidate[0] = candidate[0].wrapping_add(1);
+        };
+        let sig = scheme
+            .sign(&keys.sk, &MESSAGE)
+            .ok_or_else(|| format!("{} signing failed", alg.name()))?;
+        rows.push(SchemeRow {
+            scheme: alg.name().to_string(),
+            pk_bytes: keys.pk.len() as u64,
+            sig_bytes: sig.len() as u64,
+        });
+    }
+    let falcon = Falcon512;
+    let keys = falcon.keygen();
+    let sig = falcon
+        .sign(&keys.sk, &MESSAGE)
+        .ok_or("falcon signing failed")?;
+    rows.push(SchemeRow {
+        scheme: "falcon-512".to_string(),
+        pk_bytes: keys.pk.len() as u64,
+        sig_bytes: sig.len() as u64,
+    });
+    Ok(rows)
 }
 
 /// Measurement 1, one row per mode.

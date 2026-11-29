@@ -14,12 +14,14 @@ fn allowed(name: &str) -> Option<&'static [&'static str]> {
         "hw-types" => Some(&[]),
         "hw-crypto" | "hw-contracts" => Some(&["hw-types"]),
         "hw-ledger" => Some(&["hw-types", "hw-crypto", "hw-contracts"]),
-        "hw-sequencer" | "hw-participant" | "hw-cli" | "hw-adversary" | "hw-bench" => None,
+        "hw-sequencer" | "hw-participant" | "hw-cli" | "hw-adversary" | "hw-bench" | "hw-sim" => {
+            None
+        }
         other => panic!("unknown crate {other}"),
     }
 }
 
-const WORKSPACE: [&str; 9] = [
+const WORKSPACE: [&str; 10] = [
     "hw-types",
     "hw-crypto",
     "hw-contracts",
@@ -29,6 +31,7 @@ const WORKSPACE: [&str; 9] = [
     "hw-cli",
     "hw-adversary",
     "hw-bench",
+    "hw-sim",
 ];
 const CRYPTO: [&str; 10] = [
     "ml-dsa",
