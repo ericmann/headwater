@@ -43,6 +43,8 @@ h1 { font-size: clamp(2.5rem, 6.4vw, 5.25rem); letter-spacing: -0.015em; max-wid
 h2 { font-size: clamp(2rem, 4.2vw, 3.25rem); letter-spacing: -0.01em; margin-bottom: 1.25rem; max-width: 20ch; }
 h3 { font-size: 1.5rem; margin-bottom: 0.75rem; }
 h3.sub { font-size: clamp(1.5rem, 2.6vw, 2rem); margin-top: 4rem; }
+h3.sub.first { margin-top: 0; }
+#attack-lab { padding-top: 2rem; }
 p { margin: 0 0 1.1rem; max-width: var(--measure); }
 dfn { font-style: normal; font-weight: 700; }
 a { color: inherit; text-underline-offset: 0.2em; }
@@ -163,9 +165,9 @@ svg .arrow { stroke: var(--ink-soft); stroke-width: 2; fill: none; stroke-dashar
 
 /* scene: one payment */
 #payment .root-ring { fill: var(--silt-pale); stroke: var(--silt); stroke-width: 3; } #payment .root-dot { fill: var(--silt); }
-#payment .row { stroke-width: 2; }
-#payment .silt-r { fill: var(--silt-pale); stroke: var(--silt); }
-#payment .water-r { fill: var(--water-pale); stroke: var(--water); }
+svg .row { stroke-width: 2; }
+svg .silt-r { fill: var(--silt-pale); stroke: var(--silt); }
+svg .water-r { fill: var(--water-pale); stroke: var(--water); }
 #payment .kbox { fill: var(--ink); transition: fill 0.5s, stroke 0.5s; stroke: var(--ink); stroke-width: 2; }
 #payment.at-3 .kbox.k1 { fill: var(--water); stroke: var(--water); }
 #payment.at-4 .kbox.k1 { fill: none; stroke: var(--line); }
@@ -181,6 +183,17 @@ svg .arrow { stroke: var(--ink-soft); stroke-width: 2; fill: none; stroke-dashar
 #payment .seal { fill: var(--silt); }
 #payment .replica rect { fill: var(--foam); stroke: var(--line); stroke-width: 1.5; }
 #payment .tick { fill: var(--water); font-weight: 700; font-size: 18px; }
+
+/* scene: the attacker */
+.night svg .silt-r { fill: #3a2c0c; } .night svg .water-r { fill: #0f3b46; }
+#attacker .st-ring { fill: #4a1230; stroke: var(--flare); stroke-width: 2; }
+#attacker .forge { fill: #4a1230; stroke: var(--flare); stroke-width: 2; }
+#attacker .fly-f { transform: translateX(-210px); opacity: 0; transition: transform 0.9s cubic-bezier(.3,.7,.2,1), opacity 0.4s; }
+#attacker .rej { opacity: 0; transition: opacity 0.4s; }
+#attacker .rej text { fill: #ff8fb5; }
+#attacker.at-3 .f1, #attacker.at-4 .f2, #attacker.at-5 .f3, #attacker.at-6 .f4 { transform: none; opacity: 1; }
+#attacker.at-3 .j1, #attacker.at-4 .j2, #attacker.at-5 .j3, #attacker.at-6 .j4 { opacity: 1; transition-delay: 0.8s; }
+#attacker.at-4 .f1, #attacker.at-5 .f2, #attacker.at-6 .f3 { opacity: 0.45; }
 
 /* ── bars and dots ── */
 .bars { display: grid; gap: 0.55rem; margin: 2rem 0 0; max-width: 60rem !important; }
@@ -259,7 +272,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #evSigned { color: var(--silt-deep); }
 
 /* ── night ── */
-.night { background: var(--deep); color: #e3eeef; --ink-soft: #9db9c0; --line: #24505f; --foam: #123846; }
+.night { background: var(--deep); color: #e3eeef; --paper: var(--deep); --ink: #e3eeef; --ink-soft: #9db9c0; --line: #24505f; --foam: #123846; }
 .night .verdict.ok { color: #7fd3e2; } .night .verdict.bad { color: #ff8fb5; }
 .night :focus-visible { outline-color: #ff8fb5; }
 .night .code.ok { background: #14505e; color: #c9f1f8; } .night .code.bad { background: #5d1535; color: #ffd0e0; }

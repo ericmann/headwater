@@ -294,10 +294,65 @@
 </section>
 
 <div class="night">
-<section class="prose wide" id="attacker" data-chapter>
-  <h2>Now hand the attacker the key</h2>
-  <p>Let's be generous to the attacker. Say the quantum computer exists, and say it's quick: a moment after any small key shows up in public, the attacker has its private half. The project's own tests set that moment at a fifth of a second.</p>
-  <p>The attacker below holds the key Ana spent most recently, in the lane you were just using. What would you try with it? Here are four things, the same four the project's test attacker tries. Run them.</p>
+<section class="scene" id="attacker" data-chapter>
+  <div class="scene-steps">
+    <div class="step" data-step="1">
+      <h2>Now hand the attacker the key</h2>
+      <p>Let's be generous to the attacker. Say the quantum computer exists, and say it's quick. Ana has just paid Ben, so her first small key is sitting in the public record where anyone can pick it up.</p>
+    </div>
+    <div class="step" data-step="2">
+      <p>A moment later the attacker has its private half. The project's own tests set that moment at a fifth of a second. Now the attacker can sign exactly as Ana did. What would you try?</p>
+    </div>
+    <div class="step" data-step="3">
+      <p>The obvious thing: sign a payment from Ana to yourself. The signature is perfect, and the ledger never looks at it. It asks its first question, does this key match the fingerprint on file, and the fingerprint on file belongs to key 2.</p>
+    </div>
+    <div class="step" data-step="4">
+      <p>Fine. Write an old date on it, from before Ana's payment, when key 1 was still good. That doesn't work either. You can write any date you like on a letter, and the post office still stamps it with today's. The ledger reads only the stamp.</p>
+    </div>
+    <div class="step" data-step="5">
+      <p>Then forget payments and open a whole new lane in Ana's name, with keys of your own. But a lane has to be signed by Ana's big key, and the quantum computer picks only small locks.</p>
+    </div>
+    <div class="step" data-step="6">
+      <p>Last try: forge a record and say it's an old one. An old record counts if it connects to the ordering service's big signature on its batch. A payment that was never in the batch doesn't connect.</p>
+    </div>
+  </div>
+  <div class="scene-stage">
+    <svg viewBox="0 0 640 520" role="img" aria-label="The attacker takes Ana's spent key and sends four forgeries. The ledger turns each one away.">
+      <text class="col-h flare-t" x="110" y="32">Attacker</text>
+      <text class="col-h" x="320" y="32">Ordering service</text>
+      <text class="col-h" x="530" y="32">Everyone's ledger</text>
+      <path class="life" d="M110 50 V506 M320 50 V506 M530 50 V506"/>
+
+      <rect class="row silt-r" x="434" y="58" width="192" height="38" rx="8"/>
+      <text class="lbl-s mid" x="530" y="83">lane expects c₂</text>
+      <rect class="row water-r" x="434" y="104" width="192" height="38" rx="8"/>
+      <text class="lbl-s mid" x="530" y="129">Ana pays Ben 10</text>
+      <text class="lbl-xs" x="440" y="164">key 1, now public</text>
+
+      <g class="r2">
+        <circle class="st-ring" cx="110" cy="104" r="30"/>
+        <use href="#keyX" x="88" y="90"/>
+        <text class="lbl-xs mid" x="110" y="158">key 1, private half</text>
+      </g>
+
+      <g class="fly-f f1"><rect class="forge" x="232" y="190" width="176" height="50" rx="10"/><text class="lbl-s mid" x="320" y="221">Ana pays Mal 900</text></g>
+      <g class="rej j1"><text class="lbl-xs" x="440" y="210">✗ that's key 1,</text><text class="lbl-xs" x="440" y="232">waiting for key 2</text></g>
+
+      <g class="fly-f f2"><rect class="forge" x="232" y="268" width="176" height="50" rx="10"/><text class="lbl-s mid" x="320" y="299">same, backdated</text></g>
+      <g class="rej j2"><text class="lbl-xs" x="440" y="288">✗ the postmark</text><text class="lbl-xs" x="440" y="310">says now</text></g>
+
+      <g class="fly-f f3"><rect class="forge" x="232" y="346" width="176" height="50" rx="10"/><text class="lbl-s mid" x="320" y="377">new lane for Ana</text></g>
+      <g class="rej j3"><text class="lbl-xs" x="440" y="366">✗ needs Ana's</text><text class="lbl-xs" x="440" y="388">big key</text></g>
+
+      <g class="fly-f f4"><rect class="forge" x="232" y="424" width="176" height="50" rx="10"/><text class="lbl-s mid" x="320" y="455">a forged record</text></g>
+      <g class="rej j4"><text class="lbl-xs" x="440" y="444">✗ was never in</text><text class="lbl-xs" x="440" y="466">a signed batch</text></g>
+    </svg>
+  </div>
+</section>
+
+<section class="prose wide" id="attack-lab">
+  <h3 class="sub first">Run them yourself</h3>
+  <p>The attacker below holds the key Ana spent most recently, in the lane you were using further up. Same four attacks, with real keys this time.</p>
 
   <div class="attack" id="attackRoot">
     <div class="attack-btns">
