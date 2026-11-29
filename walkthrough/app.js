@@ -50,52 +50,52 @@
   const CAST = {
     party: {
       name: "A party",
-      what: "An identity, such as Ana. A party is a key, and software acts for it.",
-      holds: "One root key, quantum-safe. It is the identity.",
-      signs: "Her registration, each new lane, and each lane she withdraws. Rarely.",
-      breaks: "She can do what her own contracts allow and nothing else. She cannot move anyone else's assets.",
+      what: "A somebody: Ana, a bank, a company. On the ledger, Ana simply is her big key.",
+      holds: "One big quantum-safe key. Think of the master password to a password manager.",
+      signs: "Almost nothing. Joining, opening a lane, closing a lane.",
+      breaks: "She can do what her own contracts let her do. She can't touch anyone else's money.",
     },
     participant: {
       name: "Her participant",
-      what: "The software that works for Ana. It keeps her keys, signs for her, submits to the ordering service and replays every batch.",
-      holds: "Ana's root key and the seeds for her small single-use keys, on its own disk.",
-      signs: "Day-to-day payments with single-use keys. Root signatures only when a lane is opened or withdrawn.",
-      breaks: "It can sign anything for the parties whose keys it holds. It cannot make the ledger accept what the rules reject.",
+      what: "The software that works for Ana. It keeps her keys, signs for her, sends her payments in, and re-checks every batch that comes back.",
+      holds: "Ana's big key and the seeds her small keys are made from, on its own disk.",
+      signs: "Everyday payments, each with a fresh small key. It reaches for the big key only to open or close a lane.",
+      breaks: "It can sign anything for the people whose keys it holds. It still can't get the ledger to accept something the rules turn away.",
     },
     ordering: {
       name: "The ordering service",
-      what: "The one process that puts submissions in order and gives each a record time. In this build there is exactly one.",
-      holds: "A quantum-safe signing key of its own, and the keys that open sealed submissions.",
-      signs: "One signature per batch, covering every entry in it.",
-      breaks: "It can delay or refuse submissions. It can also read a submission before ordering it, which is the gap shown further down. It cannot fake an outcome unnoticed, because everyone replays its batches.",
+      what: "The post office. It puts payments in order and postmarks each with the time. This experiment has exactly one.",
+      holds: "A big quantum-safe key of its own, and the keys that open sealed messages.",
+      signs: "Each batch, once. That one signature covers every payment in it.",
+      breaks: "It can stall you or ignore you. It can also peek at a payment before putting it in line, and that is the hole described further down. What it can't do is fake a result, because everybody re-checks its batches.",
     },
     others: {
       name: "Everyone else's participants",
       what: "The same software, working for Ben, Cy and the rest.",
-      holds: "Their own parties' keys, and the ordering service's public key.",
-      signs: "Their own parties' payments.",
-      breaks: "Nothing of Ana's. Each one replays every batch and stops with a logged reason if its result differs.",
+      holds: "Their own people's keys, plus the ordering service's public key.",
+      signs: "Their own people's payments.",
+      breaks: "Nothing of Ana's. Each one re-runs every batch and stops, saying why, if it gets a different answer.",
     },
     governance: {
       name: "Governance members",
-      what: "Three key holders named when the ledger is created. Their only job is to schedule the quantum day.",
-      holds: "One quantum-safe key each.",
-      signs: "A date for the switch-over, and nothing else.",
-      breaks: "One alone can do nothing. Two together can set the date, after a minimum notice period. They cannot change any contract.",
+      what: "Three key holders named on the day the ledger is created. They have one job, which is to set the date the small keys retire.",
+      holds: "One big quantum-safe key each.",
+      signs: "A date. Nothing else.",
+      breaks: "One alone can do nothing. Two together can set the date, with a minimum notice period. They can't alter a single contract.",
     },
     verifier: {
       name: "An evidence verifier",
-      what: "Anyone, at any later time, checking that one entry really was recorded.",
-      holds: "The ordering service's public key. Nothing more.",
+      what: "Anybody, any number of years later, who wants to know whether a payment was really recorded.",
+      holds: "The ordering service's public key. That's all.",
       signs: "Nothing.",
-      breaks: "Given the wrong public key it would accept evidence the real service never signed. Given the right one, a single flipped bit makes the check fail.",
+      breaks: "Hand it the wrong public key and it will believe a fake. Hand it the right one and changing a single bit of the record makes the check fail.",
     },
     attacker: {
       name: "The attacker",
-      what: "A stand-in for someone with a quantum computer. It sees what is public and, a short time after seeing a classical public key, holds the matching private key.",
-      holds: "Private keys for classical public keys it has already seen. Never a root key.",
-      signs: "Forged payments, forged lanes and forged evidence, with recovered classical keys only.",
-      breaks: "It is the thing being defended against. What it manages, and what it does not, is the second half of this page.",
+      what: "Somebody with a quantum computer. It watches everything public, and a moment after it sees one of today's keys it has the private half.",
+      holds: "Private keys for the small keys it has seen. Never a big key.",
+      signs: "Forged payments, forged lanes and forged records, with stolen small keys.",
+      breaks: "Breaking things is its job. The second half of this page is about how far it gets.",
     },
   };
   const castPanel = $("#castPanel");
@@ -186,7 +186,7 @@
     const expected = short(lab.open);
     const res = await apply(sub);
     if (res.ok) lab.entries.push(await sha(cat(enc.encode(msg), sub.pk)));
-    addLog(msg, res, `Key ${i + 1} hashes to ${expected}, the signature verifies, and the lane now expects ${short(next)}.`);
+    addLog(msg, res, `Key ${i + 1} matches ${expected}, the signature checks out, and the ledger is now waiting for ${short(next)}.`);
     lab.busy = false; renderLab();
   }
   payBtn.addEventListener("click", pay);
@@ -209,7 +209,7 @@
     $("#evRoot").textContent = short(root);
     const v = $("#evVerdict"), ok = same(root, evSigned);
     v.className = `verdict ${ok ? "ok" : "bad"}`;
-    v.textContent = ok ? "The hashes lead to the signed root. This entry was recorded." : "The hashes do not lead to the signed root. This is not what was recorded.";
+    v.textContent = ok ? "It connects. This payment is in the record." : "It doesn't connect. That is not what was recorded.";
   }
   $("#evEntry").addEventListener("input", evidenceCheck);
 
@@ -225,37 +225,37 @@
     const mine = await newKey();
     const msg = "Ana pays Mal 900";
     if (kind === "reuse" || kind === "backdate") {
-      if (lab.uses >= USES) { show("The lane is used up", [], "Every key in this lane is spent, so there is nothing left for it to expect. Open a fresh lane above and try again.", "lane used up"); return; }
+      if (lab.uses >= USES) { show("The lane is used up", [], "Every key in this lane is spent, so the ledger isn't waiting for anything. Open a fresh lane above and try again.", "lane used up"); return; }
       const sub = { pk: stolen.pk, sig: await sign(stolen, msg, mine.commit), next: mine.commit, msg };
       const expects = short(lab.open);
       const res = await apply(sub);
-      addLog(msg, res, kind === "reuse" ? `Signed with spent key ${i + 1}.` : `Signed with spent key ${i + 1}, claiming an earlier time.`, true);
+      addLog(msg, res, kind === "reuse" ? `Signed with stolen key ${i + 1}.` : `Signed with stolen key ${i + 1}, with an earlier date written on it.`, true);
       renderLab();
       if (kind === "reuse") {
-        show("Reusing the spent key", [
-          [`Hash of the key presented (key ${i + 1})`, short(await sha(stolen.pk)), true],
-          ["Hash the lane expects now", expects, true],
-        ], "The signature is genuine: the attacker really does hold the private key. It does not matter. The lane moved on when Ana spent that key, so the ledger stops at the first check and never looks at the signature. The lane is unchanged.", res.code);
+        show("Spending with the stolen key", [
+          [`Fingerprint of the key the attacker presents (key ${i + 1})`, short(await sha(stolen.pk)), true],
+          ["Fingerprint the ledger is waiting for", expects, true],
+        ], "The signature is perfectly good. The attacker really has the key. And it makes no difference, because the ledger never gets as far as the signature. It asks the first question, does this key match the fingerprint on file, and the answer is no. Ana's payment already moved the lane along.", res.code);
       } else {
-        show("Claiming an earlier time", [
-          ["Time the forged payment claims", "three seconds before Ana's payment"],
-          ["Time the ledger uses", "the ordering service's record time, now"],
-          ["Hash the lane expects now", expects, true],
-        ], "Nothing a submitter says about time is consulted. The forgery is judged at the moment it is recorded, and by then the lane expects a different key.", res.code);
+        show("Pretending it was signed earlier", [
+          ["Date written on the forgery", "three seconds before Ana's payment"],
+          ["Date the ledger goes by", "the ordering service's postmark, which says now"],
+          ["Fingerprint the ledger is waiting for", expects, true],
+        ], "You can write any date you like on a letter. The post office stamps it with today's. The ledger reads only the stamp, and by now it is waiting for a different key.", res.code);
       }
     } else if (kind === "delegation") {
-      show("Opening a new lane in Ana's name", [
-        ["A new lane must be signed by", "Ana's root key, which is quantum-safe"],
-        ["The attacker signed with", `spent classical key ${i + 1}`],
-      ], "The attacker's method only breaks classical keys. Ana's root key is quantum-safe, so it cannot be recovered, and a classical signature in its place does not verify.", "E_BAD_ROOT_SIGNATURE", "The root-key check is described here, not run: browsers have no quantum-safe signatures built in yet.");
+      show("Opening a new lane as Ana", [
+        ["A new lane has to be signed by", "Ana's big key"],
+        ["What the attacker has", `her small key ${i + 1}`],
+      ], "The quantum computer picks small locks. Ana's big key is a different kind of lock, built so that it can't, and a small key's signature is not accepted in its place.", "E_BAD_ROOT_SIGNATURE", "This one is described, not run. Browsers don't have quantum-safe signatures built in yet.");
     } else {
       const forged = await sha(cat(enc.encode(msg), stolen.pk));
       const signedRoot = await merkleRoot(lab.entries);
       const claimed = await merkleRoot([...lab.entries.slice(0, -1), forged]);
-      show("Presenting a forged entry as old evidence", [
-        ["Root the ordering service signed for this batch", short(signedRoot), true],
-        ["Root the forged bundle leads to", short(claimed), true],
-      ], "The forged payment carries a valid classical signature, and that is no help. Evidence is checked against the ordering service's quantum-safe signature over the batch, and that signature never covered this entry.", "not in the signed batch", "The two roots are computed in your browser from the payments in the lane above.");
+      show("Faking an old record", [
+        ["What the ordering service signed for this batch", short(signedRoot), true],
+        ["Where the forged record leads", short(claimed), true],
+      ], "The forged payment has a genuine small signature on it. That proves nothing, since small signatures are exactly what we have stopped trusting. A record counts if it connects to the ordering service's big signature, and this one doesn't, because it was never in the batch.", "not in the signed batch", "Both fingerprints are computed in your browser from the payments in the lane above.");
     }
   }
   $$("[data-attack]").forEach((b) => b.addEventListener("click", () => attack(b.dataset.attack)));
@@ -266,9 +266,9 @@
     const k = lab.keys[Math.min(lab.uses, USES - 1)];
     if (sealToggle.checked) {
       const noise = hex(crypto.getRandomValues(new Uint8Array(96))).replace(/(.{32})/g, "$1\n").trim();
-      tap.textContent = `What the tap sees:\n${noise}\nKeys seen early: 0`;
+      tap.textContent = `What the eavesdropper gets:\n${noise}\nKeys seen early: 0`;
     } else {
-      tap.innerHTML = `What the tap sees:\n  payment: Ana pays Ben 10\n  key:     <span class="seen">${k ? hex(k.pk).slice(0, 48) : ""}…</span>\n  signature, next fingerprint\n<span class="seen">Keys seen early: 1</span>\nThe forgery still loses if Ana's payment is ordered first.`;
+      tap.innerHTML = `What the eavesdropper gets:\n  payment: Ana pays Ben 10\n  key:     <span class="seen">${k ? hex(k.pk).slice(0, 48) : ""}…</span>\n  signature, next fingerprint\n<span class="seen">Keys seen early: 1</span>\nEven so, the forgery loses unless it gets in line ahead of Ana.`;
     }
     sealToggle.nextElementSibling.textContent = sealToggle.checked ? "Sealing on" : "Sealing off";
   }
@@ -284,10 +284,10 @@
     const v = $("#raceVerdict");
     if (t < BATCH_MS) {
       v.className = "verdict bad";
-      v.innerHTML = `The forgery is ready before the batch closes and goes in first. Forged payment: <span class="code ok">Accepted</span> Ana's payment: <span class="code bad">E_COMMITMENT_MISMATCH</span>`;
+      v.innerHTML = `The key is broken before the batch closes, and the forgery goes in first. Forged payment: <span class="code ok">Accepted</span> Ana's payment: <span class="code bad">E_COMMITMENT_MISMATCH</span>`;
     } else {
       v.className = "verdict ok";
-      v.innerHTML = `The batch closes before the key is recovered. Ana's payment: <span class="code ok">Accepted</span> Forged payment: <span class="code bad">E_COMMITMENT_MISMATCH</span>`;
+      v.innerHTML = `The batch closes while the operator is still working on the key. Ana's payment: <span class="code ok">Accepted</span> Forged payment: <span class="code bad">E_COMMITMENT_MISMATCH</span>`;
     }
   }
   tau.addEventListener("input", renderRace);
@@ -300,16 +300,16 @@
     const n = members.filter((m) => m.checked).length;
     const scheduled = n >= 2;
     const g = $("#govVerdict");
-    if (n === 0) { g.className = "verdict"; g.textContent = "No date is set. Tick members to sign one."; }
-    else if (!scheduled) { g.className = "verdict bad"; g.innerHTML = `One signature is below the threshold of two. <span class="code bad">E_GOVERNANCE</span>`; }
-    else { g.className = "verdict ok"; g.innerHTML = `${n === 2 ? "Two" : "Three"} distinct members signed the same date. <span class="code ok">Accepted</span> Now drag record time across it.`; }
+    if (n === 0) { g.className = "verdict"; g.textContent = "Nobody has signed. Tick a member."; }
+    else if (!scheduled) { g.className = "verdict bad"; g.innerHTML = `One signature isn't enough. It takes two. <span class="code bad">E_GOVERNANCE</span>`; }
+    else { g.className = "verdict ok"; g.innerHTML = `${n === 2 ? "Two" : "Three"} members signed the same date, so the day is set. <span class="code ok">Accepted</span> Now drag time across it.`; }
     qTime.disabled = !scheduled;
     timeline.classList.toggle("locked", !scheduled);
     const after = scheduled && Number(qTime.value) >= 50;
     cell("#qClassical", !after, after ? "E_QUANTUM_DAY" : "Accepted");
     cell("#qStatic", true, "Accepted");
     cell("#qNewLane", !after, after ? "E_QUANTUM_DAY" : "Accepted");
-    $("#qState").textContent = after ? "digest 9f3a…e2, unchanged" : "digest 9f3a…e2";
+    $("#qState").textContent = after ? "fingerprint 9f3a…e2, unchanged" : "fingerprint 9f3a…e2";
   }
   members.forEach((m) => m.addEventListener("change", renderQday));
   qTime.addEventListener("input", renderQday);
@@ -320,6 +320,6 @@
     resetLab().then(renderTap);
     evidenceInit();
   } else {
-    $("#labRoot").insertAdjacentHTML("beforebegin", '<p class="verdict bad">The live demo needs a secure page (https or localhost) so your browser can make keys.</p>');
+    $("#labRoot").insertAdjacentHTML("beforebegin", '<p class="verdict bad">The live demo needs https (or localhost) before your browser will make keys.</p>');
   }
 })();
