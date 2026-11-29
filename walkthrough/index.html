@@ -189,8 +189,8 @@
       <g transform="translate(110,92)">
         <circle r="22" class="root-ring"/><circle r="8" class="root-dot"/>
         <text class="lbl-s mid" y="48">big key</text>
-        <text class="lbl-xs mid only-1" y="68">has signed once</text>
-        <text class="lbl-xs mid from-2" y="68">has signed twice, and is done</text>
+        <text class="lbl-xs mid only-1" y="68">signed once</text>
+        <text class="lbl-xs mid from-2" y="68">signed twice, done</text>
       </g>
 
       <!-- key chain -->
@@ -200,35 +200,35 @@
         <rect class="kbox" x="84" y="0" width="34" height="34" rx="6"/>
         <rect class="kbox" x="126" y="0" width="34" height="34" rx="6"/>
         <path class="strike" d="M4 30 L30 4"/>
-        <text class="lbl-xs mid" x="80" y="58">small keys, one use each</text>
+        <text class="lbl-xs mid" x="80" y="58">one use each</text>
       </g>
 
       <!-- registration lands on the ledger -->
       <g class="fly-reg">
-        <rect class="row silt-r" x="440" y="62" width="180" height="40" rx="8"/>
-        <text class="lbl-s mid" x="530" y="88">Ana = big key 7c1e…</text>
+        <rect class="row silt-r" x="434" y="62" width="192" height="40" rx="8"/>
+        <text class="lbl-s mid" x="530" y="88">Ana = 7c1e…</text>
       </g>
       <!-- lane lands on the ledger -->
       <g class="fly-lane">
-        <rect class="row silt-r" x="440" y="114" width="180" height="40" rx="8"/>
-        <text class="lbl-s mid until-3" x="530" y="140">Ana's lane expects c₁</text>
-        <text class="lbl-s mid from-4" x="530" y="140">Ana's lane expects c₂</text>
+        <rect class="row silt-r" x="434" y="114" width="192" height="40" rx="8"/>
+        <text class="lbl-s mid until-3" x="530" y="140">lane expects c₁</text>
+        <text class="lbl-s mid from-4" x="530" y="140">lane expects c₂</text>
       </g>
 
       <!-- the payment -->
       <g class="fly-pay">
-        <rect class="row water-r" x="240" y="196" width="160" height="104" rx="10"/>
+        <rect class="row water-r" x="230" y="196" width="180" height="104" rx="10"/>
         <text class="lbl-s mid" x="320" y="222">key 1</text>
         <text class="lbl-s mid" x="320" y="250">signature</text>
-        <text class="lbl-s mid" x="320" y="278">fingerprint of key 2</text>
+        <text class="lbl-s mid" x="320" y="278">next fingerprint</text>
       </g>
       <g class="r4">
         <text class="lbl-xs mid" x="320" y="326">postmark</text>
         <text class="mono mid" x="320" y="346">10:42:07.113204</text>
-        <rect class="row water-r" x="440" y="196" width="180" height="40" rx="8"/>
+        <rect class="row water-r" x="434" y="196" width="192" height="40" rx="8"/>
         <text class="lbl-s mid" x="530" y="222">Ana pays Ben 10</text>
-        <text class="lbl-xs" x="446" y="262">✓ key 1 matches c₁</text>
-        <text class="lbl-xs" x="446" y="284">✓ signature checks out</text>
+        <text class="lbl-xs" x="438" y="264">✓ key 1 matches c₁</text>
+        <text class="lbl-xs" x="438" y="288">✓ signature is good</text>
       </g>
 
       <!-- batch -->
@@ -249,7 +249,7 @@
         <g class="replica"><rect x="462" y="386" width="136" height="30" rx="6"/><text class="mono" x="472" y="406">9f3a…e2</text><text class="tick" x="576" y="407">✓</text></g>
         <g class="replica"><rect x="462" y="424" width="136" height="30" rx="6"/><text class="mono" x="472" y="444">9f3a…e2</text><text class="tick" x="576" y="445">✓</text></g>
         <g class="replica"><rect x="462" y="462" width="136" height="30" rx="6"/><text class="mono" x="472" y="482">9f3a…e2</text><text class="tick" x="576" y="483">✓</text></g>
-        <text class="lbl-xs mid" x="530" y="516">three copies, same answer</text>
+        <text class="lbl-xs mid" x="530" y="516">all three agree</text>
       </g>
     </svg>
   </div>

@@ -5,27 +5,20 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
   // ── scroll scenes: mark each scene with at-N for every step reached ──
+  // Worked out from positions on every scroll, so a jump (an anchor, a fling) lands in the right state.
   const desktop = window.matchMedia("(min-width: 900px)");
-  let stepObserver;
-  function watchSteps() {
-    if (stepObserver) stepObserver.disconnect();
+  const scenes = $$(".scene").map((el) => ({ el, steps: $$(".step", el), n: 0 }));
+  function updateScenes() {
     // The trigger line sits mid-screen on desktop and below the pinned stage on small screens.
-    const margin = desktop.matches ? "-50% 0px -50% 0px" : "-72% 0px -28% 0px";
-    stepObserver = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        const scene = e.target.closest(".scene");
-        const n = Number(e.target.dataset.step);
-        const total = $$(".step", scene).length;
-        for (let i = 1; i <= total; i++) scene.classList.toggle(`at-${i}`, i <= n);
-        $$(".step", scene).forEach((s) => s.classList.toggle("is-active", s === e.target));
-      }
-    }, { rootMargin: margin, threshold: 0 });
-    $$(".step").forEach((s) => stepObserver.observe(s));
+    const line = window.innerHeight * (desktop.matches ? 0.5 : 0.72);
+    for (const sc of scenes) {
+      let n = 1;
+      sc.steps.forEach((st, i) => { if (st.getBoundingClientRect().top <= line) n = i + 1; });
+      if (n === sc.n) continue;
+      sc.n = n;
+      sc.steps.forEach((st, i) => { sc.el.classList.toggle(`at-${i + 1}`, i < n); st.classList.toggle("is-active", i === n - 1); });
+    }
   }
-  $$(".scene").forEach((s) => { s.classList.add("at-1"); $(".step", s).classList.add("is-active"); });
-  watchSteps();
-  desktop.addEventListener("change", watchSteps);
 
   // ── chapter rail ──
   const chapters = $$("[data-chapter]");
@@ -41,6 +34,7 @@
     railLinks.forEach((a, id) => a.setAttribute("aria-current", String(id === current)));
     const nr = night.getBoundingClientRect();
     document.body.classList.toggle("in-night", nr.top <= mid && nr.bottom >= mid);
+    updateScenes();
   }
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll);
