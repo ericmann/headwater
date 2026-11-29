@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headwater: a ledger that outlives the quantum computer</title>
+<meta name="description" content="A scroll-through explanation of Headwater, a proof-of-concept ledger with post-quantum identities and single-use classical keys. Follow one payment, then watch an attacker try to break it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<a class="skip" href="#problem">Skip to the walkthrough</a>
+
+<nav class="rail" aria-label="Chapters">
+  <div class="rail-line"><div class="rail-fill" id="railFill"></div></div>
+  <ol>
+    <li><a href="#problem">The problem</a></li>
+    <li><a href="#cost">The cost of the obvious fix</a></li>
+    <li><a href="#cast">Who is involved</a></li>
+    <li><a href="#payment">One payment</a></li>
+    <li><a href="#lab">Try a lane</a></li>
+    <li><a href="#attacker">The attacker has the key</a></li>
+    <li><a href="#gap">The gap left open</a></li>
+    <li><a href="#quantum-day">Quantum day</a></li>
+    <li><a href="#open">What is still open</a></li>
+  </ol>
+</nav>
+
+<header class="hero">
+  <p class="wordmark">Headwater</p>
+  <h1>A signature you make today can be forged by a machine that does not exist yet.</h1>
+  <p class="deck">Headwater is a proof-of-concept ledger built so that old records stay trustworthy after that machine arrives, without making every transaction several times larger. Scroll to follow one payment through it, then watch an attacker try to break it.</p>
+
+  <figure class="chain-hero" aria-label="A row of small keys. Each is used once and then crossed out.">
+    <div class="pebbles" aria-hidden="true">
+      <span class="pebble p1"></span><span class="pebble p2"></span><span class="pebble p3"></span><span class="pebble p4"></span><span class="pebble p5"></span><span class="pebble p6"></span><span class="pebble p7"></span>
+    </div>
+    <figcaption>Each small key signs once and is then worthless to anyone who steals it. The rest of this page is why that is enough.</figcaption>
+  </figure>
+
+  <ul class="legend">
+    <li><span class="swatch sw-silt"></span><span><strong>Quantum-safe.</strong> Large and slow, used rarely.</span></li>
+    <li><span class="swatch sw-water"></span><span><strong>Classical.</strong> Small and fast, breakable one day.</span></li>
+    <li><span class="swatch sw-flare"></span><span><strong>The attacker.</strong></span></li>
+  </ul>
+</header>
+
+<main>
+
+<!-- ───────────── The problem ───────────── -->
+<section class="scene" id="problem" data-chapter>
+  <div class="scene-steps">
+    <div class="step" data-step="1">
+      <h2>The problem</h2>
+      <p>A ledger is a shared record of who agreed to what. Every entry carries a signature, and a public key that anyone can use to check it.</p>
+    </div>
+    <div class="step" data-step="2">
+      <p>Anyone can keep a copy. Copying costs nothing and needs no special machine, so assume somebody already is.</p>
+    </div>
+    <div class="step" data-step="3">
+      <p>Today's small, fast signatures rest on one assumption: nobody can work backwards from a public key to its private key. A large enough quantum computer could.</p>
+      <p class="aside">Nobody knows when one will exist. This page does not guess.</p>
+    </div>
+    <div class="step" data-step="4">
+      <p>From that day the attacker can sign as anyone whose key is in the copy. A forged signature looks exactly like a real one, so the whole record becomes doubtful, including the entries that were honest.</p>
+    </div>
+  </div>
+  <div class="scene-stage">
+    <svg viewBox="0 0 640 500" role="img" aria-label="A ledger of signed entries is copied by an attacker, who later recovers the private keys and adds a forged entry.">
+      <text class="lbl" x="40" y="38">The ledger</text>
+      <g class="entry" transform="translate(40,58)"><rect width="250" height="56" rx="8"/><text x="16" y="34">Ana pays Ben 10</text><use href="#keyC" x="206" y="14"/></g>
+      <g class="entry" transform="translate(40,126)"><rect width="250" height="56" rx="8"/><text x="16" y="34">Ben pays Cy 4</text><use href="#keyC" x="206" y="14"/></g>
+      <g class="entry" transform="translate(40,194)"><rect width="250" height="56" rx="8"/><text x="16" y="34">Cy pays Ana 1</text><use href="#keyC" x="206" y="14"/></g>
+      <g class="entry forged r4" transform="translate(40,292)"><rect width="250" height="56" rx="8"/><text x="16" y="34">Ana pays Mal 900</text><use href="#keyX" x="206" y="14"/></g>
+      <text class="lbl-s flare-t r4" x="40" y="376">Signed with Ana's real key.</text>
+      <text class="lbl-s flare-t r4" x="40" y="400">Nothing marks it as forged.</text>
+
+      <g class="r2">
+        <text class="lbl flare-t" x="360" y="38">The attacker's copy</text>
+        <g class="copy c1"><rect x="360" y="58" width="230" height="56" rx="8"/><use href="#keyC" x="546" y="72"/></g>
+        <g class="copy c2"><rect x="360" y="126" width="230" height="56" rx="8"/><use href="#keyC" x="546" y="140"/></g>
+        <g class="copy c3"><rect x="360" y="194" width="230" height="56" rx="8"/><use href="#keyC" x="546" y="208"/></g>
+      </g>
+
+      <g class="r3">
+        <rect class="qbox" x="360" y="292" width="230" height="150" rx="14"/>
+        <text class="lbl-s" x="378" y="322">Quantum computer</text>
+        <use href="#keyC" x="384" y="352"/>
+        <path class="arrow" d="M434 370 H506"/>
+        <use href="#keyX" x="522" y="352"/>
+        <text class="lbl-xs" x="378" y="408">public key in,</text>
+        <text class="lbl-xs flare-t" x="378" y="428">private key out</text>
+      </g>
+
+      <defs>
+        <g id="keyC"><circle cx="12" cy="14" r="9" class="k-ring"/><path d="M21 14 H36 M30 14 V21 M35 14 V19" class="k-stem"/></g>
+        <g id="keyX"><circle cx="12" cy="14" r="9" class="kx-ring"/><path d="M21 14 H36 M30 14 V21 M35 14 V19" class="kx-stem"/></g>
+      </defs>
+    </svg>
+  </div>
+</section>
+
+<!-- ───────────── The cost ───────────── -->
+<section class="prose" id="cost" data-chapter>
+  <h2>Quantum-safe signatures already exist. They are enormous.</h2>
+  <p>The obvious fix is to sign everything with a scheme a quantum computer cannot break. Three have been standardised. Here is one signature from each, drawn to scale against the classical ones in use today.</p>
+
+  <div class="bars" role="table" aria-label="Signature sizes in bytes">
+    <div class="bar-row" role="row"><span role="cell" class="bar-name">P-256 <em>classical</em></span><span role="cell" class="bar-track"><i class="bar water" style="--w:0.815%"></i></span><span role="cell" class="bar-n">64</span></div>
+    <div class="bar-row" role="row"><span role="cell" class="bar-name">Ed25519 <em>classical</em></span><span role="cell" class="bar-track"><i class="bar water" style="--w:0.815%"></i></span><span role="cell" class="bar-n">64</span></div>
+    <div class="bar-row" role="row"><span role="cell" class="bar-name">Falcon-512</span><span role="cell" class="bar-track"><i class="bar silt" style="--w:8.48%"></i></span><span role="cell" class="bar-n">666</span></div>
+    <div class="bar-row" role="row"><span role="cell" class="bar-name">ML-DSA-44</span><span role="cell" class="bar-track"><i class="bar silt" style="--w:30.8%"></i></span><span role="cell" class="bar-n">2,420</span></div>
+    <div class="bar-row" role="row"><span role="cell" class="bar-name">ML-DSA-65</span><span role="cell" class="bar-track"><i class="bar silt" style="--w:42.1%"></i></span><span role="cell" class="bar-n">3,309</span></div>
+    <div class="bar-row" role="row"><span role="cell" class="bar-name">SLH-DSA-128s</span><span role="cell" class="bar-track"><i class="bar silt" style="--w:100%"></i></span><span role="cell" class="bar-n">7,856</span></div>
+  </div>
+  <p class="note">Bytes per signature. The two classical bars are the thin slivers at the top.</p>
+
+  <p>A payment is more than its signature, so the fair comparison is the whole message a ledger has to store. One dot below is one byte.</p>
+
+  <div class="dots-pair">
+    <figure>
+      <div class="dots water" style="--rows:6" aria-hidden="true"></div>
+      <figcaption><strong>351 bytes.</strong> One payment in Headwater, signed with a single-use classical key.</figcaption>
+    </figure>
+    <figure>
+      <div class="dots silt" style="--rows:45" aria-hidden="true"></div>
+      <figcaption><strong>2,674 bytes.</strong> The same payment signed directly with ML-DSA-44. That is 7.62 times as much, on every transaction, in every copy of the log.</figcaption>
+    </figure>
+  </div>
+
+  <p>Headwater's answer has three parts. A large quantum-safe key says who you are and signs almost never. Small classical keys do the daily signing, each one hidden until the moment it is used and never used twice. And the time an entry was recorded, attested by a quantum-safe signature, decides whether it counts.</p>
+  <p class="aside">The saving claimed is bytes. Headwater does not claim to save processor time.</p>
+</section>
+
+<!-- ───────────── The cast ───────────── -->
+<section class="prose wide" id="cast" data-chapter>
+  <h2>Who is involved</h2>
+  <p>Pick a role to see what it holds, what it signs, and what it could do if it turned dishonest.</p>
+
+  <div class="cast">
+    <div class="cast-list" role="tablist" aria-label="Roles">
+      <button role="tab" aria-selected="true" data-actor="party" class="silt-b">A party</button>
+      <button role="tab" aria-selected="false" data-actor="participant" class="water-b">Her participant</button>
+      <button role="tab" aria-selected="false" data-actor="ordering" class="silt-b">The ordering service</button>
+      <button role="tab" aria-selected="false" data-actor="others" class="water-b">Everyone else's participants</button>
+      <button role="tab" aria-selected="false" data-actor="governance" class="silt-b">Governance members</button>
+      <button role="tab" aria-selected="false" data-actor="verifier" class="ink-b">An evidence verifier</button>
+      <button role="tab" aria-selected="false" data-actor="attacker" class="flare-b">The attacker</button>
+    </div>
+    <div class="cast-panel" role="tabpanel" id="castPanel" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- ───────────── One payment ───────────── -->
+<section class="scene" id="payment" data-chapter>
+  <div class="scene-steps">
+    <div class="step" data-step="1">
+      <h2>One payment, start to finish</h2>
+      <p>Ana joins. Her root key signs one statement: this key is Ana. The ledger derives her identity from the key itself, so nobody can claim it without the key.</p>
+    </div>
+    <div class="step" data-step="2">
+      <p>She opens a <dfn>lane</dfn>. Her software makes a first small key and keeps it secret. It publishes only the key's fingerprint, a hash called a <dfn>commitment</dfn>. The root key signs that, for the second and last time, and goes back in the drawer.</p>
+    </div>
+    <div class="step" data-step="3">
+      <p>To pay Ben, her software sends three small things: the key it promised, a signature made with it, and the fingerprint of the <em>next</em> key. Together they are 129 bytes.</p>
+    </div>
+    <div class="step" data-step="4">
+      <p>The ordering service stamps the payment with a <dfn>record time</dfn>. The ledger then asks two questions. Does this key hash to the fingerprint on file? Does the signature verify? If both hold, the lane moves on to the next fingerprint.</p>
+      <p>The key Ana just used is now public. It is also useless, because the lane no longer expects it.</p>
+    </div>
+    <div class="step" data-step="5">
+      <p>Payments are grouped into a batch. The ordering service signs the batch once with its own quantum-safe key. Up to 2,000 small signatures share that one large one.</p>
+    </div>
+    <div class="step" data-step="6">
+      <p>Every participant replays the batch with the same rules and compares a digest of the result. A participant that disagrees stops and says why, so the ordering service cannot invent an outcome unnoticed.</p>
+    </div>
+  </div>
+  <div class="scene-stage">
+    <svg viewBox="0 0 640 560" role="img" aria-label="Ana's software, the ordering service and the shared ledger exchange a registration, a lane, a payment and a signed batch.">
+      <text class="col-h" x="110" y="32">Ana's software</text>
+      <text class="col-h" x="320" y="32">Ordering service</text>
+      <text class="col-h" x="530" y="32">Everyone's ledger</text>
+      <path class="life" d="M110 50 V546 M320 50 V546 M530 50 V546"/>
+
+      <!-- root key -->
+      <g transform="translate(110,92)">
+        <circle r="22" class="root-ring"/><circle r="8" class="root-dot"/>
+        <text class="lbl-s mid" y="48">root key</text>
+        <text class="lbl-xs mid only-1" y="68">has signed once</text>
+        <text class="lbl-xs mid from-2" y="68">has signed twice, and is done</text>
+      </g>
+
+      <!-- key chain -->
+      <g class="r2" transform="translate(30,196)">
+        <rect class="kbox k1" x="0" y="0" width="34" height="34" rx="6"/>
+        <rect class="kbox k2" x="42" y="0" width="34" height="34" rx="6"/>
+        <rect class="kbox" x="84" y="0" width="34" height="34" rx="6"/>
+        <rect class="kbox" x="126" y="0" width="34" height="34" rx="6"/>
+        <path class="strike" d="M4 30 L30 4"/>
+        <text class="lbl-xs mid" x="80" y="58">small keys, one use each</text>
+      </g>
+
+      <!-- registration lands on the ledger -->
+      <g class="fly-reg">
+        <rect class="row silt-r" x="440" y="62" width="180" height="40" rx="8"/>
+        <text class="lbl-s mid" x="530" y="88">Ana = root key 7c1e…</text>
+      </g>
+      <!-- lane lands on the ledger -->
+      <g class="fly-lane">
+        <rect class="row silt-r" x="440" y="114" width="180" height="40" rx="8"/>
+        <text class="lbl-s mid until-3" x="530" y="140">Ana's lane expects c₁</text>
+        <text class="lbl-s mid from-4" x="530" y="140">Ana's lane expects c₂</text>
+      </g>
+
+      <!-- the payment -->
+      <g class="fly-pay">
+        <rect class="row water-r" x="240" y="196" width="160" height="104" rx="10"/>
+        <text class="lbl-s mid" x="320" y="222">key 1</text>
+        <text class="lbl-s mid" x="320" y="250">signature</text>
+        <text class="lbl-s mid" x="320" y="278">fingerprint of key 2</text>
+      </g>
+      <g class="r4">
+        <text class="lbl-xs mid" x="320" y="326">record time</text>
+        <text class="mono mid" x="320" y="346">10:42:07.113204</text>
+        <rect class="row water-r" x="440" y="196" width="180" height="40" rx="8"/>
+        <text class="lbl-s mid" x="530" y="222">Ana pays Ben 10</text>
+        <text class="lbl-xs" x="446" y="262">✓ key 1 hashes to c₁</text>
+        <text class="lbl-xs" x="446" y="284">✓ signature verifies</text>
+      </g>
+
+      <!-- batch -->
+      <g class="r5">
+        <rect class="batch" x="240" y="386" width="160" height="112" rx="12"/>
+        <g class="cells">
+          <rect x="254" y="400" width="14" height="14" rx="3"/><rect x="274" y="400" width="14" height="14" rx="3"/><rect x="294" y="400" width="14" height="14" rx="3"/><rect x="314" y="400" width="14" height="14" rx="3"/><rect x="334" y="400" width="14" height="14" rx="3"/>
+          <rect x="254" y="420" width="14" height="14" rx="3"/><rect x="274" y="420" width="14" height="14" rx="3"/><rect x="294" y="420" width="14" height="14" rx="3"/><rect x="314" y="420" width="14" height="14" rx="3"/><rect x="334" y="420" width="14" height="14" rx="3"/>
+          <rect x="254" y="440" width="14" height="14" rx="3"/><rect x="274" y="440" width="14" height="14" rx="3"/><rect x="294" y="440" width="14" height="14" rx="3"/><rect x="314" y="440" width="14" height="14" rx="3"/><rect x="334" y="440" width="14" height="14" rx="3"/>
+        </g>
+        <circle class="seal" cx="372" cy="427" r="17"/>
+        <text class="lbl-xs mid" x="320" y="484">one batch</text>
+      </g>
+
+      <!-- replicas -->
+      <g class="r6">
+        <path class="arrow" d="M404 442 H452"/>
+        <g class="replica"><rect x="462" y="386" width="136" height="30" rx="6"/><text class="mono" x="472" y="406">9f3a…e2</text><text class="tick" x="576" y="407">✓</text></g>
+        <g class="replica"><rect x="462" y="424" width="136" height="30" rx="6"/><text class="mono" x="472" y="444">9f3a…e2</text><text class="tick" x="576" y="445">✓</text></g>
+        <g class="replica"><rect x="462" y="462" width="136" height="30" rx="6"/><text class="mono" x="472" y="482">9f3a…e2</text><text class="tick" x="576" y="483">✓</text></g>
+        <text class="lbl-xs mid" x="530" y="516">three copies, same digest</text>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<!-- ───────────── Lab ───────────── -->
+<section class="prose wide" id="lab" data-chapter>
+  <h2>Try a lane yourself</h2>
+  <p>This is a working lane. Your browser makes real P-256 keys and real hashes, and the small ledger below applies the same two checks in the same order.</p>
+
+  <div class="lab" id="labRoot">
+    <div class="lab-col">
+      <h3>Ana's key drawer</h3>
+      <ol class="drawer" id="drawer" aria-label="Ana's single-use keys"></ol>
+      <button class="act water-act" id="payBtn" type="button">Pay with the next key</button>
+      <button class="quiet" id="resetBtn" type="button">Open a fresh lane</button>
+    </div>
+    <div class="lab-col">
+      <h3>The lane, as the ledger sees it</h3>
+      <dl class="lane-state">
+        <dt>Expects a key whose hash is</dt><dd class="mono" id="openCommit">…</dd>
+        <dt>Keys used</dt><dd id="uses">0</dd>
+      </dl>
+      <h3>Ledger</h3>
+      <ol class="log" id="log" aria-live="polite"><li class="empty">Nothing recorded yet. Make a payment.</li></ol>
+    </div>
+  </div>
+  <p class="note">Simplified: this demo hashes with SHA-256 and leaves out the message format. The protocol uses tagged SHA-3 hashes and a fixed byte encoding.</p>
+
+  <h3 class="sub">Proving one entry later</h3>
+  <p>Years on, how does anyone show that an entry really was recorded? Not by its classical signature, which may be forgeable by then. An evidence bundle ties the entry to the batch's quantum-safe signature through a short chain of hashes. Change anything and the chain breaks. Edit the entry below.</p>
+
+  <div class="evidence">
+    <label for="evEntry">The entry being proved</label>
+    <input id="evEntry" type="text" value="Ana pays Ben 10" spellcheck="false" autocomplete="off">
+    <dl>
+      <dt>Hash of this entry</dt><dd class="mono" id="evLeaf">…</dd>
+      <dt>Combined with its neighbours' hashes gives</dt><dd class="mono" id="evRoot">…</dd>
+      <dt>Root the ordering service signed</dt><dd class="mono" id="evSigned">…</dd>
+    </dl>
+    <p class="verdict" id="evVerdict" aria-live="polite"></p>
+  </div>
+</section>
+
+<!-- ───────────── Attacker ───────────── -->
+<div class="night">
+<section class="prose wide" id="attacker" data-chapter>
+  <h2>Now give the attacker the key</h2>
+  <p>Assume the worst case the design is built for. Shortly after any small key becomes visible, the attacker holds its private half. In the project's own tests that delay is a setting, 200 milliseconds by default.</p>
+  <p>The attacker below has the private key Ana most recently spent in the lane above. These are the four things the project's test adversary tries with it.</p>
+
+  <div class="attack" id="attackRoot">
+    <div class="attack-btns">
+      <button class="act flare-act" type="button" data-attack="reuse">Sign a new payment with the spent key</button>
+      <button class="act flare-act" type="button" data-attack="backdate">Claim it was signed earlier</button>
+      <button class="act flare-act" type="button" data-attack="delegation">Open a new lane in Ana's name</button>
+      <button class="act flare-act" type="button" data-attack="evidence">Present a forged entry as old evidence</button>
+    </div>
+    <div class="attack-out" id="attackOut" aria-live="polite">
+      <p class="empty">Choose an attack. Each one runs against the lane you used above.</p>
+    </div>
+  </div>
+
+  <h3 class="sub">What about keys in transit?</h3>
+  <p>A key is visible for a moment between Ana's software and the ordering service. Headwater seals each submission with a hybrid of classical and quantum-safe encryption, so someone tapping the network sees nothing useful.</p>
+  <div class="seal-demo">
+    <label class="switch"><input type="checkbox" id="sealToggle" checked> <span>Sealing on</span></label>
+    <pre class="mono tap" id="tapView" aria-live="polite"></pre>
+  </div>
+</section>
+
+<section class="prose wide" id="gap" data-chapter>
+  <h2>The gap this build does not close</h2>
+  <p>One party sees every key before it is spent: the ordering service, which has to open each submission in order to place it. A dishonest operator who can recover a key faster than a batch closes can slip a forged payment in ahead of the honest one. Whichever is ordered first uses up the key.</p>
+  <p>The project demonstrates this attack on purpose and reports it as a known limitation. Move the slider to see who wins.</p>
+
+  <div class="race">
+    <label for="tau">Time the operator needs to recover a key: <output id="tauOut">200 ms</output></label>
+    <input id="tau" type="range" min="5" max="300" step="5" value="200">
+    <div class="race-track" aria-hidden="true">
+      <i class="race-batch" id="raceBatch"></i>
+      <i class="race-tau" id="raceTau"></i>
+      <span class="race-lt" id="raceLt">forgery ready</span>
+      <span class="race-l0">Ana submits</span>
+      <span class="race-lb" id="raceLb">batch closes, 50 ms</span>
+    </div>
+    <p class="verdict" id="raceVerdict" aria-live="polite"></p>
+  </div>
+  <p>Closing the gap takes two things that are not built here: a group of ordering nodes so that no single operator decides the order, and submissions that stay encrypted until their position is fixed.</p>
+</section>
+</div>
+
+<!-- ───────────── Quantum day ───────────── -->
+<section class="prose wide" id="quantum-day" data-chapter>
+  <h2>Quantum day</h2>
+  <p>Single-use keys buy time. They do not last forever, because one day a key could be broken in the instant between being revealed and being recorded. So the ledger has a scheduled switch-over. From that record time on, classical signatures stop counting and every lane uses a quantum-safe key instead.</p>
+  <p>No single person can call it. Three governance members hold a key each, and two must sign the same date.</p>
+
+  <div class="qday">
+    <fieldset class="members">
+      <legend>Who has signed the date</legend>
+      <label><input type="checkbox" data-member> Member one</label>
+      <label><input type="checkbox" data-member> Member two</label>
+      <label><input type="checkbox" data-member> Member three</label>
+    </fieldset>
+    <p class="verdict" id="govVerdict" aria-live="polite"></p>
+
+    <div class="timeline" id="qTimeline">
+      <label for="qTime">Record time</label>
+      <input id="qTime" type="range" min="0" max="100" value="20" disabled>
+      <div class="q-axis" aria-hidden="true"><span>before</span><i></i><span>after</span></div>
+      <table>
+        <tbody>
+          <tr><th scope="row">A payment on a classical lane</th><td id="qClassical">Accepted</td></tr>
+          <tr><th scope="row">A payment on a quantum-safe lane</th><td id="qStatic">Accepted</td></tr>
+          <tr><th scope="row">A new classical lane</th><td id="qNewLane">Accepted</td></tr>
+          <tr><th scope="row">Contracts and balances</th><td id="qState" class="mono">digest 9f3a…e2</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p>Nothing else moves. Contracts name parties, never keys, so every balance and agreement carries across untouched; the project checks that the digest of the whole state is identical on both sides of the switch. What changes is the price: each payment now carries a 2,420-byte ML-DSA-44 signature. The design puts that cost off until it is needed.</p>
+
+  <h3 class="sub">Shared control, with no special cryptography</h3>
+  <p>The same idea covers accounts that need two of three people to approve. The rule lives in the contract. Each person approves with their own ordinary lane, and the contract counts the approvals. Nothing has to be combined into one joint signature.</p>
+</section>
+
+<!-- ───────────── Still open ───────────── -->
+<section class="prose" id="open" data-chapter>
+  <h2>What is still open</h2>
+  <p>Headwater is a proof of concept. It exists to check one design, and it says where that design stops.</p>
+  <ul class="open-list">
+    <li><strong>One ordering operator.</strong> It is trusted to stay up, and it is not defended against for the key race shown above.</li>
+    <li><strong>No way to replace a root key.</strong> Lose it and the identity is lost.</li>
+    <li><strong>No privacy.</strong> Every participant sees every contract. Sealing protects submissions in transit only.</li>
+    <li><strong>One ledger.</strong> Contracts cannot move between ledgers.</li>
+    <li><strong>No formal proof.</strong> The scenarios show each rule rejecting what it should. The argument that the rules are sufficient is still to be written.</li>
+    <li><strong>A window when several payments are in flight.</strong> If an earlier one is lost, a later key is briefly exposed. The software abandons the lane and opens a new one, but the window exists.</li>
+  </ul>
+  <p>The measurements come from one machine and reference implementations. They are compared as ratios, and none of them is a production number.</p>
+
+  <p class="links">
+    <a href="https://github.com/ericmann/headwater/blob/main/docs/guide/README.md">Read the guide</a>
+    <a href="https://github.com/ericmann/headwater/blob/main/docs/protocol.md">Read the protocol</a>
+    <a href="https://github.com/ericmann/headwater/blob/main/docs/CLAIMS.md">See every claim and its test</a>
+    <a href="https://github.com/ericmann/headwater">Run it yourself</a>
+  </p>
+</section>
+
+</main>
+
+<footer>
+  <p>Headwater is a working name. It is the reference implementation for the white paper “Post-Quantum Financial Ledgers at Contemporary Speed” by Eric Mann. Apache-2.0.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
