@@ -5,6 +5,8 @@
 Breaking: yes
 
 - Protocol flight: domains, links and reassignment (PROTO §14 to §16); 0.1 records and rules unchanged byte for byte
+- The ledger becomes a federated network: independently governed domains that synchronize only through the links their operators choose.
+- The white paper the project implements is cited by its final title.
 - New types for the network: the `Unassign`, `Assign` and `Reclaim` commands, the `DomainLink` envelope, `ReassignmentId`, three domain-separation tags and the rejection codes `E_UNKNOWN_DOMAIN`, `E_NOT_REASSIGNABLE` and `E_BAD_EVIDENCE`, all appended; the decoder bounds how deeply evidence may nest.
 - `Proposal.Renew` returns a lapsed proposal to the unsigned state, and scenario S20 shows accumulating authorization.
 - End-to-end benchmark parity: one load generator for every mode, its parameters on every result row, a fresh ledger per mode, and re-baselined `e2e.*` keys (`docs/bench/e2e-parity.md`). `hw-bench thresholds --only <prefix>`.

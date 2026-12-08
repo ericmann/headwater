@@ -17,10 +17,12 @@ use hw_ledger::build::{
     new_submission, party_of,
 };
 use hw_ledger::evidence::evidence;
+use hw_ledger::hashes::{batch_hash, leaf_hash};
+use hw_ledger::merkle::merkle_root;
 use hw_ledger::state::genesis_state;
 use hw_ledger::{InboundDecision, LinkState, State, build_batch};
 use hw_types::alg::AlgId;
-use hw_types::batch::{BatchHeader, Evidence};
+use hw_types::batch::{BatchHeader, Entry, Evidence};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
@@ -345,6 +347,49 @@ impl Net {
         let (outcome, _) = self.apply(d, Envelope::QuantumDay(record));
         assert_eq!(outcome, Outcome::Accepted);
         self.domains[d].now = effective;
+    }
+
+    /// Unassign `contract` from `from` towards `to` and return the evidence.
+    pub fn unassign(
+        &mut self,
+        from: usize,
+        lane: &mut Lane,
+        contract: &Contract,
+        to: usize,
+    ) -> Evidence {
+        let command = hw_ledger::build::unassign_command(contract, self.id(to));
+        let (outcome, evidence) = self.submit(from, &mut [lane], command);
+        assert_eq!(outcome, Outcome::Accepted, "unassign {from} -> {to}");
+        evidence
+    }
+
+    /// Attest `envelope` on domain `d` with `outcome` without applying it: what a
+    /// dishonest ordering operator can sign (PROTO 14.3).
+    pub fn forge(&self, d: usize, envelope: Envelope, outcome: Outcome) -> Evidence {
+        let domain = &self.domains[d];
+        let entry = Entry {
+            record_time: domain.now,
+            envelope,
+            outcome: outcome.to_u8(),
+        };
+        let header = BatchHeader {
+            domain: domain.id(),
+            height: 1,
+            prev_hash: [0; 32],
+            first_time: domain.now,
+            last_time: domain.now,
+            entry_root: merkle_root(&[leaf_hash(&entry)]).unwrap(),
+            state_digest: [0; 32],
+            count: 1,
+        };
+        let attestation = domain.attestor.attest(&batch_hash(&header));
+        Evidence {
+            entry,
+            index: 0,
+            path: Vec::new(),
+            header,
+            attestation,
+        }
     }
 
     pub fn snapshot(&self, d: usize) -> Snapshot {

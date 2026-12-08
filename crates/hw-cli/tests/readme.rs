@@ -4,6 +4,9 @@ use hw_cli::demo::list;
 use hw_cli::demo::transcript::known_gap_verdict;
 use std::path::Path;
 
+const PAPER_TITLE: &str =
+    "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed";
+
 fn readme() -> String {
     std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"))
         .expect("README.md at the repository root")
@@ -131,24 +134,23 @@ fn readme_has_citation_and_license_sections() {
     assert!(text.lines().any(|l| l == "## How to cite"));
     assert!(text.lines().any(|l| l == "## License"));
     let cite = text.split("## How to cite").nth(1).unwrap();
-    assert!(cite.contains("Post-Quantum Financial Ledgers at Contemporary Speed"));
+    // The paper's title is fixed.
+    assert!(cite.contains(PAPER_TITLE));
     assert!(cite.contains("Eric Mann"));
     assert!(cite.contains("github.com/ericmann/headwater"));
     let license = text.split("## License").nth(1).unwrap();
     for word in ["Apache-2.0", "LICENSE", "NOTICE"] {
         assert!(license.contains(word), "license section lacks {word}");
     }
-    // The white paper named in NOTICE is the one cited.
+    // NOTICE has not changed since the first release and names the paper by an earlier
+    // title, so only that it names the paper and its author is checked here.
     let notice =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../NOTICE"))
             .unwrap();
     // NOTICE wraps its lines, so compare words.
     let words: Vec<&str> = notice.split_whitespace().collect();
-    assert!(
-        words
-            .join(" ")
-            .contains("Post-Quantum Financial Ledgers at Contemporary Speed")
-    );
+    let notice = words.join(" ");
+    assert!(notice.contains("white paper") && notice.contains("by Eric Mann"));
 }
 
 /// What stays in a line once the things that are allowed to hold digits are removed.

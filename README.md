@@ -80,11 +80,12 @@ saving the design claims is bytes per transaction, not CPU time.
 
 ## How to cite
 
-The design is described in the white paper "Post-Quantum Financial Ledgers at Contemporary
-Speed" by Eric Mann. To cite this implementation, name the paper, the author and the
-repository, with the commit you ran:
+The design is described in the white paper
+"Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed" by Eric
+Mann. To cite this implementation, name the paper, the author and the repository, with the
+commit you ran:
 
-> Eric Mann. Headwater: a proof-of-concept post-quantum ledger. https://github.com/ericmann/headwater, commit `<hash>`. Reference implementation of "Post-Quantum Financial Ledgers at Contemporary Speed".
+> Eric Mann. Headwater: a proof-of-concept post-quantum ledger. https://github.com/ericmann/headwater, commit `<hash>`. Reference implementation of "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed".
 
 ## License
 

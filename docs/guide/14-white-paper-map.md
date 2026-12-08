@@ -1,6 +1,6 @@
 # White paper map
 
-This page maps the planned white paper to the sources in this repository. The paper is titled "Post-Quantum Financial Ledgers at Contemporary Speed" and is not yet written; nothing here is taken from it, and this page does not depend on it. For each planned part it lists the guide pages, the `PROTO` sections, the scenarios and the claim ids of `docs/CLAIMS.md` that supply its material, and it ends with the open items that the paper must argue and the code cannot show. It is the only guide page that discusses the paper.
+This page maps the planned white paper to the sources in this repository. The paper is titled "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed" (the title is fixed) and is not yet written; nothing here is taken from it, and this page does not depend on it. For each planned part it lists the guide pages, the `PROTO` sections, the scenarios and the claim ids of `docs/CLAIMS.md` that supply its material, and it ends with the open items that the paper must argue and the code cannot show. It is the only guide page that discusses the paper.
 
 ## The design in five sentences
 

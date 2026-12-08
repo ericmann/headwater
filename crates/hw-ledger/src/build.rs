@@ -11,6 +11,7 @@ use hw_crypto::lane_key::{commit, derive_lane_key};
 use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_crypto::traits::{KeyPair, RootScheme};
 use hw_types::alg::AlgId;
+use hw_types::batch::Evidence;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
@@ -303,5 +304,13 @@ pub fn unassign_command(contract: &Contract, target: DomainId) -> Command {
         contract_id: contract.id,
         target,
         contract_digest: contract_digest(contract),
+    }
+}
+
+/// `Assign` of `contract` with the evidence of its `Unassign` (PROTO 15.2).
+pub fn assign_command(contract: Contract, evidence: Evidence) -> Command {
+    Command::Assign {
+        contract,
+        evidence: Box::new(evidence),
     }
 }
