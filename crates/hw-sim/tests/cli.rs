@@ -180,3 +180,35 @@ fn soak_summarises_what_the_faults_did() {
     assert!(n[0] > 0 && n[1] > 0, "{commands}");
     assert!(n[0] >= n[1] && n[1] == n[2] + n[3], "{commands}");
 }
+
+#[test]
+fn soak_runs_half_its_seeds_multi_domain() {
+    let config = small();
+    let (code, text) = cli(
+        &["soak", "--seeds", "5", "--from", "7"],
+        &config,
+        Arc::new(Canonical),
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l == "domains: 3 seeds on one domain, 2 on 3"),
+        "{text}"
+    );
+    // The parameters go by position in the soak, whatever the first seed is, and a
+    // failing multi-domain seed says so in its replay command.
+    for (index, domains) in [(0, 1), (1, 3), (2, 1), (3, 3)] {
+        assert_eq!(
+            hw_sim::cli::soak_params(index, &config).domains,
+            domains,
+            "{index}"
+        );
+    }
+    let (_, text) = cli(
+        &["soak", "--seeds", "2", "--from", "10"],
+        &config,
+        Arc::new(SkewedDigest),
+    );
+    assert!(text.contains("--seed 10 --steps 12 --parties 3 --fault-rate-ppm 0 --domains 1"));
+    assert!(text.contains("--seed 11 --steps 12 --parties 3 --fault-rate-ppm 0 --domains 3"));
+}

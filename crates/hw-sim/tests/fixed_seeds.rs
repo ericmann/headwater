@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{SEEDS, TEST_STEPS};
+use common::{MULTI_DOMAIN_SEEDS, SEEDS, TEST_STEPS};
 use hw_ledger::Canonical;
 use hw_sim::{Params, RunResult, run};
 use hw_types::config::Config;
@@ -10,14 +10,14 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Every fixed seed, run on a pool of threads, with the default fault rate.
-fn run_all() -> Vec<RunResult> {
+/// Every seed of a list, run on a pool of threads, with the default fault rate.
+fn run_all(seeds: &[u64], domains: usize) -> Vec<RunResult> {
     let config = Config::default();
     let params = Params {
         steps: TEST_STEPS,
         parties: config.sim.parties as usize,
         fault_rate_ppm: config.sim.fault_rate_ppm,
-        domains: 1,
+        domains,
     };
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism()
@@ -30,7 +30,7 @@ fn run_all() -> Vec<RunResult> {
                     let mut mine = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::SeqCst);
-                        let Some(seed) = SEEDS.get(i) else { break };
+                        let Some(seed) = seeds.get(i) else { break };
                         let dir = tempfile::tempdir().unwrap();
                         mine.push(run(
                             *seed,
@@ -53,19 +53,20 @@ fn run_all() -> Vec<RunResult> {
     results
 }
 
+fn assert_clean(r: &RunResult) {
+    assert!(
+        r.violations.is_empty(),
+        "seed={} violated {:?}; replay: {}",
+        r.seed,
+        r.violations,
+        hw_sim::cli::replay_command(r.seed, &r.params)
+    );
+}
+
 #[test]
 fn fixed_seed_list_holds_every_invariant() {
-    for r in run_all() {
-        assert!(
-            r.violations.is_empty(),
-            "seed={} violated {:?}; replay: hw-sim run --seed {} --steps {} --parties {} --fault-rate-ppm {}",
-            r.seed,
-            r.violations,
-            r.seed,
-            r.params.steps,
-            r.params.parties,
-            r.params.fault_rate_ppm
-        );
+    for r in run_all(&SEEDS, 1) {
+        assert_clean(&r);
         assert_eq!(r.intents.len() as u64, TEST_STEPS, "seed {}", r.seed);
     }
 }
@@ -74,4 +75,22 @@ fn fixed_seed_list_holds_every_invariant() {
 fn the_seed_list_has_at_least_thirty_two_distinct_seeds() {
     let distinct: BTreeSet<u64> = SEEDS.iter().copied().collect();
     assert!(distinct.len() >= 32, "{} distinct seeds", distinct.len());
+}
+
+#[test]
+fn multi_domain_seed_list_holds_every_invariant() {
+    let domains = Config::default().sim.domains as usize;
+    assert!(domains > 1);
+    for r in run_all(&MULTI_DOMAIN_SEEDS, domains) {
+        assert_clean(&r);
+        assert_eq!(r.intents.len() as u64, TEST_STEPS, "seed {}", r.seed);
+        assert_eq!(r.logs.len(), domains);
+    }
+}
+
+#[test]
+fn the_multi_domain_seed_list_has_at_least_thirty_two_distinct_seeds() {
+    let distinct: BTreeSet<u64> = MULTI_DOMAIN_SEEDS.iter().copied().collect();
+    assert!(distinct.len() >= 32, "{} distinct seeds", distinct.len());
+    assert!(SEEDS.iter().all(|s| !distinct.contains(s)));
 }

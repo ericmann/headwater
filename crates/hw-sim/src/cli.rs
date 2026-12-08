@@ -294,11 +294,11 @@ fn run_one(
     }
 }
 
-/// The parameters `soak` runs `seed` with: even seeds on one domain, odd ones on
-/// `sim.domains`, so that half of a soak is multi-domain.
-pub fn soak_params(seed: u64, config: &Config) -> Params {
+/// The parameters `soak` runs its `index`-th seed with: even indexes on one domain, odd
+/// ones on `sim.domains`, so that half of a soak is multi-domain.
+pub fn soak_params(index: u64, config: &Config) -> Params {
     let mut params = Params::from_config(config);
-    if seed.is_multiple_of(2) {
+    if index.is_multiple_of(2) {
         params.domains = 1;
     }
     params
@@ -322,7 +322,7 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
                         break;
                     }
                     let seed = from.wrapping_add(i);
-                    let params = soak_params(seed, config);
+                    let params = soak_params(i, config);
                     let r = one_run(seed, &params, config, applier.clone());
                     if let Ok(mut t) = totals.lock() {
                         t.add(&FaultStats::of(&r));
@@ -355,6 +355,15 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
             say(out, &line);
         }
     }
+    let multi = n / 2;
+    say(
+        out,
+        &format!(
+            "domains: {} seeds on one domain, {multi} on {}",
+            n - multi,
+            config.sim.domains
+        ),
+    );
     say(out, &format!("soak: {n} seeds, {} failed", failed.len()));
     i32::from(!failed.is_empty() || n == 0)
 }
