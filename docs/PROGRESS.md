@@ -54,7 +54,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-21 recovery.sh: reassignment across restarts
 - [x] P2-22 Phase 2 end: preflight green, push
 - [x] P3-01 Reassignment sizes
-- [ ] P3-02 Reassignment round-trip benchmark
+- [x] P3-02 Reassignment round-trip benchmark
 - [ ] P3-03 Domain scaling benchmark
 - [ ] P3-04 Accumulating authorization benchmark
 - [ ] P3-05 Tuning: bench.reassign_count
@@ -334,4 +334,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 reassign_sizes.<lane>.* measured in the static step and gated exactly in [sizes]. p256/ml-dsa-44: domain_link 15758, unassign 367/2690, evidence(1) 3853/6176, (256) 4109/6432, assign 4319/8965, reclaim 8076/15045; attestation share of assign 766149/369102 ppm.
 The benchmark key grammar lives twice: hw-cli benchkeys.rs and tour/check.rs.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-02 — b5a8fdf
+
+`hw-bench reassign` (rig trait: hw_bench::reassign::{ReassignRig, HttpRig, measure}); keys reassign.coop-main.{round_trips_per_second,p50_ms,p99_ms}; bench.sh runs it last, behind compose profile `network`. In-flight window sweeps::REASSIGN_IN_FLIGHT=8. Quick run (20 moves): 18.0/s, p50 220 ms, p99 444 ms.
+Volumes of a profiled service are removed only by a `down` that names the profile (recovery.sh still leaves its two *_transcripts volumes).
 Manual check: none; covered by ./scripts/preflight.sh
