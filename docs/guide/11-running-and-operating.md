@@ -179,6 +179,8 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 | `hw status` | Prints a participant's height and state digest, or with `--sequencer` the ordering service's height |
 | `hw link` | Records a peer domain on `--domain`, approved by that domain's members: `--peer` is a genesis file, a sequencer URL or a label of `--network` (or `HW_NETWORK`); `--inbound` defaults to `link.inbound`; `--unlink` records the link as not active |
 | `hw governance quantum-day` | Submits one `QuantumDay` per domain of `--domains`, all effective at `--effective`, each approved only by its domain's members, whose keys are under `<governance dir>/<label>/` |
+| `hw reassign` | Moves `--contract` from `--from` to `--to` as `--party`, watching for at most `reassign.wait_ms`; exits 0 when the assign is accepted, 3 when the contract has left and not arrived (the reassignment id and the code, or `pending`, are printed), 1 otherwise |
+| `hw reclaim` | Brings back the contract of a refused `--reassignment` to its source and prints the outcome |
 | `hw domains` | Lists the domains a participant follows: label, domain id, height and state digest |
 | `hw links` | Lists the links a domain records |
 | `hw reassignments` | Lists what has left a domain, what it decided about what arrived, and the participant's reassignment journal |

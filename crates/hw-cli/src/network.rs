@@ -4,7 +4,7 @@
 //! domain records, how a registration travels, and the governance records that link
 //! domains and set their quantum days.
 
-use crate::client::{ApiError, ParticipantApi};
+use crate::client::{ApiError, ParticipantApi, ReassignmentEntry};
 use crate::commands::{CliError, Waiting};
 use crate::governance;
 use hw_crypto::traits::KeyPair;
@@ -13,9 +13,9 @@ use hw_participant::{DomainSpec, HttpLink, SequencerLink, parse_domains};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::genesis::Genesis;
 use hw_types::hexfmt;
-use hw_types::ids::{DomainId, PartyId};
+use hw_types::ids::{ContractId, DomainId, PartyId, ReassignmentId};
 use hw_types::records::{Envelope, Inbound};
-use hw_types::reject::Outcome;
+use hw_types::reject::{Outcome, Reject};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -65,7 +65,7 @@ pub fn links(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), Cl
 }
 
 /// One journal entry on one line.
-pub fn entry_line(e: &crate::client::ReassignmentEntry) -> String {
+pub fn entry_line(e: &ReassignmentEntry) -> String {
     format!(
         "local_id={} reassignment={} contract={} from={} to={} state={} code={} states={}",
         e.local_id,
@@ -341,5 +341,103 @@ pub fn quantum_day(
     match refused {
         None => Ok(()),
         Some(outcome) => Err(CliError::Rejected(outcome)),
+    }
+}
+
+// ---- reassignment (PROTO 15, SPEC 6.2) -------------------------------------------------
+
+/// What `hw reassign` is asked to move.
+pub struct Move<'a> {
+    pub contract: ContractId,
+    pub from: &'a str,
+    pub to: &'a str,
+    pub party: PartyId,
+}
+
+fn id_text(entry: &ReassignmentEntry) -> String {
+    entry
+        .reassignment_id
+        .map_or_else(|| "-".into(), |r| r.to_hex())
+}
+
+/// `hw reassign`: ask the participant to move a contract, then watch its journal for at
+/// most `waiting`. Succeeds only when the assign is accepted; the contract left behind
+/// in transit is `CliError::InTransit`; anything else is an ordinary failure.
+pub fn reassign(
+    api: &mut dyn ParticipantApi,
+    request: &Move<'_>,
+    waiting: &mut Waiting<'_>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let mut entry = api.reassign(request.contract, request.from, request.to, request.party)?;
+    api.select_domain(Some(request.from))?;
+    let settled = |e: &ReassignmentEntry| match e.state.as_str() {
+        "Started" => false,
+        "Unassigned" => e.code.is_some(),
+        _ => true,
+    };
+    for _ in 0..waiting.polls {
+        if settled(&entry) {
+            break;
+        }
+        (waiting.pause)();
+        if let Some(seen) = api
+            .reassignments()?
+            .journal
+            .into_iter()
+            .find(|e| e.local_id == entry.local_id)
+        {
+            entry = seen;
+        }
+    }
+    let id = id_text(&entry);
+    let code = entry.code.map_or("pending", |c| c.as_str());
+    match entry.state.as_str() {
+        "Assigned" => line(
+            out,
+            format!("assigned reassignment={id}: {}", Outcome::Accepted),
+        ),
+        "Unassigned" | "Refused" => {
+            line(out, format!("in transit reassignment={id}: {code}"))?;
+            Err(CliError::InTransit(format!(
+                "the contract has left {} and has not arrived at {}",
+                request.from, request.to
+            )))
+        }
+        state => {
+            line(out, format!("not moved: state={state} {code}"))?;
+            Err(match entry.code {
+                Some(code) => CliError::Rejected(Outcome::Rejected(code)),
+                None => CliError::TimedOut,
+            })
+        }
+    }
+}
+
+/// `hw reclaim`: bring back a refused contract and print what the source decided.
+pub fn reclaim(
+    api: &mut dyn ParticipantApi,
+    id: ReassignmentId,
+    party: PartyId,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let entry = api.reclaim(id, party)?;
+    let name = id.to_hex();
+    if entry.state == "Reclaimed" {
+        return line(
+            out,
+            format!("reclaim reassignment={name}: {}", Outcome::Accepted),
+        );
+    }
+    // A refused entry carries the refusal's own code until the source answers.
+    match entry.code.filter(|c| *c != Reject::QuantumDay) {
+        Some(code) => {
+            line(out, format!("reclaim reassignment={name}: {code}"))?;
+            Err(CliError::Rejected(Outcome::Rejected(code)))
+        }
+        None => {
+            line(out, format!("reclaim reassignment={name}: pending"))?;
+            Err(CliError::TimedOut)
+        }
     }
 }

@@ -16,7 +16,7 @@ use hw_sequencer::boot::load_config;
 use hw_types::batch::{Batch, Evidence, decode_batches};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
-use hw_types::ids::{ContractId, PartyId, SubmissionId};
+use hw_types::ids::{ContractId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{Command, Inbound};
 use hw_types::reject::Outcome;
 use std::fmt;
@@ -161,6 +161,31 @@ pub enum Cmd {
         nonce: Option<String>,
         #[command(flatten)]
         network: NetworkArgs,
+    },
+    /// Move a contract to another domain. Exit 0 when it has arrived, 3 when it has
+    /// left and not arrived, 1 otherwise
+    Reassign {
+        #[arg(long)]
+        participant: String,
+        #[arg(long)]
+        contract: String,
+        /// The source domain, by label or hex id.
+        #[arg(long)]
+        from: String,
+        /// The target domain.
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        party: String,
+    },
+    /// Bring back a contract its target refused
+    Reclaim {
+        #[arg(long)]
+        participant: String,
+        #[arg(long)]
+        reassignment: String,
+        #[arg(long)]
+        party: String,
     },
     /// Relay a party's registration to a domain
     Register {
@@ -467,6 +492,21 @@ pub enum CliError {
     Rejected(Outcome),
     TimedOut,
     Evidence(EvidenceError),
+    /// The contract has left its source and has not arrived: SPEC 6.2's exit status 3.
+    /// What happened was already printed.
+    InTransit(String),
+}
+
+/// The exit status of a reassignment whose contract is in transit.
+const IN_TRANSIT_STATUS: i32 = 3;
+
+impl CliError {
+    pub fn exit_status(&self) -> i32 {
+        match self {
+            CliError::InTransit(_) => IN_TRANSIT_STATUS,
+            _ => 1,
+        }
+    }
 }
 
 impl fmt::Display for CliError {
@@ -477,6 +517,7 @@ impl fmt::Display for CliError {
             CliError::Rejected(o) => write!(f, "the ledger rejected the command: {o}"),
             CliError::TimedOut => f.write_str("timed out waiting for the outcome"),
             CliError::Evidence(e) => write!(f, "evidence does not verify: {e}"),
+            CliError::InTransit(m) => f.write_str(m),
         }
     }
 }
@@ -923,6 +964,16 @@ fn signers_or_default(named: &[u32], config: &hw_types::config::Config) -> Vec<u
     }
 }
 
+/// Poll budget and pause for a reassignment: `reassign.wait_ms`, one batch at a time.
+fn reassign_waiting() -> Result<(u64, Duration), CliError> {
+    let config = load_config().map_err(CliError::Usage)?;
+    let interval = config.batch.interval_ms.max(1);
+    Ok((
+        config.reassign.wait_ms.div_ceil(interval),
+        Duration::from_millis(interval),
+    ))
+}
+
 fn governance_dir(given: &Option<PathBuf>) -> PathBuf {
     match given {
         Some(d) => d.clone(),
@@ -1264,6 +1315,40 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 out,
             )
         }
+        Cmd::Reassign {
+            participant,
+            contract,
+            from,
+            to,
+            party: p,
+        } => {
+            let (polls, pause) = reassign_waiting()?;
+            let mut sleep = || std::thread::sleep(pause);
+            network::reassign(
+                &mut http_participant(participant, &None)?,
+                &network::Move {
+                    contract: ContractId(hex_id::<32>(contract, "contract")?),
+                    from,
+                    to,
+                    party: party(p, "party")?,
+                },
+                &mut Waiting {
+                    pause: &mut sleep,
+                    polls,
+                },
+                out,
+            )
+        }
+        Cmd::Reclaim {
+            participant,
+            reassignment,
+            party: p,
+        } => network::reclaim(
+            &mut http_participant(participant, &None)?,
+            ReassignmentId(hex_id::<32>(reassignment, "reassignment")?),
+            party(p, "party")?,
+            out,
+        ),
         Cmd::Register {
             participant,
             domain,

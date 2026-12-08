@@ -10,12 +10,17 @@ use hw_cli::commands::{
     issue_request, lane_create, party_create, status, submission_show, submit_no_wait,
 };
 use hw_crypto::mldsa::MlDsa65Attestor;
-use hw_crypto::registry::seal;
+use hw_crypto::registry::{root_scheme, seal};
 use hw_crypto::traits::Attestor;
+use hw_ledger::build::{approve_domain_link, new_domain_link, unassign_command};
+use hw_ledger::hashes::domain_id;
 use hw_participant::{InMemoryLink, LaneKind, LaneRequest, Participant};
 use hw_sequencer::{Sequencer, TestClock, make_genesis};
+use hw_types::alg::AlgId;
+use hw_types::canon::to_bytes;
 use hw_types::config::Config;
 use hw_types::ids::{ContractId, DelegationId, PartyId, SubmissionId};
+use hw_types::records::{Envelope, Inbound};
 use hw_types::reject::{Outcome, Reject};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -737,4 +742,107 @@ fn no_wait_prints_the_submission_id_and_returns() {
             ..
         }
     ));
+}
+
+#[test]
+fn evidence_verify_accepts_an_unassign_bundle_with_only_the_ordering_key() {
+    let mut config = Config::default();
+    config.algs.root = "ml-dsa-65".into();
+    let scheme = root_scheme(AlgId::MlDsa65).unwrap();
+    let governance: Vec<_> = (0..3u8)
+        .map(|i| scheme.keygen(&vec![60 + i; scheme.seed_len()]).unwrap())
+        .collect();
+    let seal_keys = seal().keygen(&[7; 96]);
+    let genesis_of = |seed: u8| {
+        make_genesis(
+            &config,
+            &MlDsa65Attestor::from_seed(&[seed; 32]).public_key(),
+            &seal().keygen(&[7; 96]),
+            governance.iter().map(|k| k.pk.clone()).collect(),
+            START,
+        )
+    };
+    let (here, peer) = (genesis_of(5), genesis_of(6));
+    let seq = Arc::new(Mutex::new(Sequencer::new(
+        here.clone(),
+        config.clone(),
+        Box::new(MlDsa65Attestor::from_seed(&[5; 32])),
+        seal_keys,
+        Arc::new(TestClock::new(START)),
+    )));
+    let mut node = Participant::new(
+        Box::new(InMemoryLink::new(seq.clone())),
+        config,
+        None,
+        Arc::new(TestClock::new(START)),
+        entropy(1),
+    )
+    .unwrap();
+    let party = node.create_party("M").unwrap();
+    let lane = LaneRequest {
+        count: 1,
+        ..LaneRequest::default()
+    };
+    let mut link = new_domain_link(domain_id(&here), peer.clone(), Inbound::Any, true, [1; 16]);
+    for i in 0..2u32 {
+        approve_domain_link(&mut link, i, &governance[i as usize]);
+    }
+    let settle = |node: &mut Participant| {
+        seq.lock().unwrap().tick();
+        node.sync(0).unwrap();
+    };
+    settle(&mut node);
+    node.create_lanes(party, lane).unwrap();
+    node.submit_envelope(&Envelope::DomainLink(link)).unwrap();
+    settle(&mut node);
+    node.submit_command(
+        party,
+        issue_request(party, party, 5).command,
+        Vec::new(),
+        None,
+        None,
+    )
+    .unwrap();
+    settle(&mut node);
+    let contract = node.contracts(None, None)[0].clone();
+    let command = unassign_command(&contract, domain_id(&peer));
+    let sid = node
+        .submit_command(party, command, Vec::new(), None, None)
+        .unwrap();
+    settle(&mut node);
+
+    // All the verifier is given: the bundle and the source's ordering key.
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = dir.path().join("unassign.bin");
+    std::fs::write(&bundle, to_bytes(&node.evidence(&sid).unwrap())).unwrap();
+    let key = dir.path().join("coop.pk");
+    std::fs::write(&key, &here.ordering_pk).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_hw"))
+        .env_clear()
+        .args(["evidence", "verify"])
+        .arg(&bundle)
+        .arg("--ordering-pk")
+        .arg(&key)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(&format!("outcome={}", Outcome::Accepted)),
+        "{stdout}"
+    );
+    // The target's key does not vouch for it.
+    std::fs::write(&key, &peer.ordering_pk).unwrap();
+    let other = Command::new(env!("CARGO_BIN_EXE_hw"))
+        .args(["evidence", "verify"])
+        .arg(&bundle)
+        .arg("--ordering-pk")
+        .arg(&key)
+        .output()
+        .unwrap();
+    assert!(!other.status.success());
 }
