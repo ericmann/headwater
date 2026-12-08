@@ -89,6 +89,10 @@ memory_bytes = 33568694272
 "reassign_sizes.p256.evidence_256_bytes" = 4109
 "reassign_sizes.p256.reclaim_bytes" = 8076
 "reassign_sizes.p256.unassign_bytes" = 367
+"accumulating.2-of-3.create_bytes" = 1059
+"accumulating.2-of-3.envelope_bytes" = 1449
+"accumulating.5-of-7.create_bytes" = 2023
+"accumulating.5-of-7.envelope_bytes" = 2499
 
 [timings]
 "delegations.ml-dsa-65.verify_median_ns" = 270457

@@ -85,3 +85,6 @@ pub fn reassign_count(configured: u64, quick: bool) -> u64 {
         configured
     }
 }
+
+/// Complete accumulating-authorization rounds timed per shape; the median is reported.
+pub const ACCUMULATING_ROUNDS: usize = 21;

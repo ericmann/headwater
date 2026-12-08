@@ -112,6 +112,21 @@ pub struct DomainRow {
     pub per_domain_tps: Vec<f64>,
 }
 
+/// One complete k-of-n round of accumulating authorization (SPEC 6.4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccumulatingRow {
+    /// `<k>-of-<n>`.
+    pub round: String,
+    /// `Propose`, k `Approve`s and `Execute`.
+    pub submissions: u64,
+    /// The `Treasury` create, authorized by every signatory; not part of a round.
+    pub create_bytes: u64,
+    /// The canonical envelopes of one round, added up.
+    pub envelope_bytes: u64,
+    /// Signing and applying one round, the median of the rounds run.
+    pub wall_ms: f64,
+}
+
 /// Key and signature sizes of one scheme, measured from a real key and signature.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchemeRow {
@@ -271,6 +286,8 @@ pub struct Results {
     /// One row per domain count.
     #[serde(default)]
     pub domains: Option<Vec<DomainRow>>,
+    #[serde(default)]
+    pub accumulating: Option<Vec<AccumulatingRow>>,
 }
 
 impl Results {

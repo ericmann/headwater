@@ -262,6 +262,40 @@ pub fn render(results: &Results) -> String {
         },
     );
 
+    section(
+        &mut out,
+        results,
+        "Accumulating authorization",
+        Some(
+            "One complete k-of-n round against an existing `Treasury`: `Propose`, k `Approve`s and `Execute`, one authorization each on a `p256` lane, signed and applied in process. The create is not part of a round.",
+        ),
+        results.accumulating.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "round",
+                    "submissions",
+                    "envelope bytes of a round",
+                    "wall time of a round (ms)",
+                    "envelope bytes of the create",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.round.clone(),
+                        r.submissions.to_string(),
+                        r.envelope_bytes.to_string(),
+                        r.wall_ms.to_string(),
+                        r.create_bytes.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
     out.push('\n');
     line(&mut out, "### Key and signature sizes per scheme");
     out.push('\n');
@@ -534,7 +568,7 @@ pub fn render(results: &Results) -> String {
 
 /// The measurement sections of the side-by-side report: heading, note and the key prefixes
 /// (as `hw_cli::benchkeys` names them) whose values belong in it.
-const SIDE_SECTIONS: [(&str, &str, &[&str]); 12] = [
+const SIDE_SECTIONS: [(&str, &str, &[&str]); 13] = [
     (
         "Measurement 1: bytes per transaction",
         "Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.",
@@ -544,6 +578,11 @@ const SIDE_SECTIONS: [(&str, &str, &[&str]); 12] = [
         "Reassignment record sizes",
         "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm, and the share of the assign that is the source's attestation in parts per million.",
         &["reassign_sizes."],
+    ),
+    (
+        "Accumulating authorization",
+        "Envelope bytes and wall time of one complete k-of-n round, and the bytes of the create that precedes the rounds.",
+        &["accumulating."],
     ),
     (
         "Domain scaling",

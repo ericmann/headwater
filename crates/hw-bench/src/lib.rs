@@ -4,6 +4,7 @@
 //! Benchmarks (SPEC 6.7): the results model, the machine description, and the
 //! measurements. Every scheme is reached through `hw_crypto`.
 
+pub mod accumulating;
 pub mod arithmetic;
 pub mod check;
 pub mod digest_sweep;
@@ -69,8 +70,8 @@ pub fn write_results(dir: &Path, results: &Results) -> Result<(), String> {
     std::fs::write(&path, results.to_json()?).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
-/// Measurements 1, 2, 6, the static part of 7 and the reassignment sizes, merged into
-/// `existing`. The machine
+/// Measurements 1, 2, 6, the static part of 7, the reassignment sizes and the
+/// accumulating-authorization rounds, merged into `existing`. The machine
 /// description and configuration snapshot are refreshed.
 pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Results, String> {
     let counts = sweeps::counts(quick);
@@ -80,6 +81,7 @@ pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Res
     results.quick = quick;
     results.sizes = Some(sizes::measure_sizes()?);
     results.reassign_sizes = Some(reassign_sizes::measure()?);
+    results.accumulating = Some(accumulating::measure(config)?);
     results.schemes = Some(sizes::measure_schemes()?);
     results.primitives = Some(primitives::measure_primitives(counts)?);
     results.derivation = Some(primitives::measure_derivation(counts)?);

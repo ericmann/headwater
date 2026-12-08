@@ -30,6 +30,7 @@ const HEADER: &str = "# Benchmark thresholds, written by `hw-bench thresholds` a
 pub fn is_size_key(key: &str) -> bool {
     key.starts_with("sizes.")
         || key.starts_with("reassign_sizes.")
+        || (key.starts_with("accumulating.") && key.ends_with("_bytes"))
         || key.starts_with("schemes.")
         || (key.starts_with("delegations.") && key.ends_with(".delegation_bytes"))
 }
@@ -46,6 +47,7 @@ pub fn is_throughput_key(key: &str) -> bool {
 /// A time of one operation, in nanoseconds.
 pub fn is_timing_key(key: &str) -> bool {
     key.starts_with("primitives.")
+        || (key.starts_with("accumulating.") && key.ends_with(".wall_ms"))
         || (key.starts_with("delegations.")
             && key
                 .rsplit('.')

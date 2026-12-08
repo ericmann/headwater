@@ -13,6 +13,7 @@
 //! reassign_sizes.<lane>.assign_attestation_share_ppm
 //! reassign.<route>.round_trips_per_second | p50_ms | p99_ms
 //! domains.<count>.tps
+//! accumulating.<k>-of-<n>.create_bytes | envelope_bytes | wall_ms
 //! schemes.<identifier>.pk_bytes | sig_bytes
 //! primitives.<scheme>.<sign|verify>.median_ns | p99_ns
 //! inprocess.<mode>.apply_per_second
@@ -37,7 +38,7 @@ struct Section {
     values: &'static [&'static str],
 }
 
-const SECTIONS: [Section; 13] = [
+const SECTIONS: [Section; 14] = [
     Section {
         name: "sizes",
         ids: &["mode"],
@@ -66,6 +67,11 @@ const SECTIONS: [Section; 13] = [
         name: "domains",
         ids: &["domains"],
         values: &["tps"],
+    },
+    Section {
+        name: "accumulating",
+        ids: &["round"],
+        values: &["create_bytes", "envelope_bytes", "wall_ms"],
     },
     Section {
         name: "schemes",
