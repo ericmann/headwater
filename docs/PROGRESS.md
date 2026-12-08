@@ -49,7 +49,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-16 Scenario S18: a credit-union member settles with a bank customer
 - [x] P2-17 Scenario S19: domains reach quantum day at different times
 - [x] P2-18 Scenario S21: a contract left in transit
-- [ ] P2-19 Scenario S17: the participant finishes what it started (compose only)
+- [x] P2-19 Scenario S17: the participant finishes what it started (compose only)
 - [ ] P2-20 smoke.sh checks the network topology
 - [ ] P2-21 recovery.sh: reassignment across restarts
 - [ ] P2-22 Phase 2 end: preflight green, push
@@ -307,4 +307,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-18 — 7996ef9
 
 S21 passes in process and over compose (20/20). transcript::{known_limitation_title, known_limitation_verdict}. Only S17 remains in NOT_YET_BUILT.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-19 — 0cc73eb
+
+S17 passes over compose (21/21); golden docs/transcripts/S17.txt and tests/fixtures/S17.observations.json from the same run. All 97 Expect ids have an assertion and a control. s17::{Observations, judge}.
 Manual check: none; covered by ./scripts/preflight.sh
