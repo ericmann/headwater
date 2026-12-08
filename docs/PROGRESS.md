@@ -66,7 +66,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-11 Phase 3 end: preflight with the benchmark, push
 - [x] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
 - [x] P4-02 Guide page: domains and links {stream: guide}
-- [~] P4-03 Guide page: reassignment {stream: guide}
+- [x] P4-03 Guide page: reassignment {stream: guide}
 - [ ] P4-04 Guide page: quantum day across domains {stream: guide}
 - [ ] P4-05 Guide page: accumulating authorization {stream: guide}
 - [ ] P4-06 Guide page: running the network {stream: guide}
@@ -74,7 +74,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
 - [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
-- [ ] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
+- [~] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
 - [ ] P4-12 Spike: Daml-LF report {stream: daml-spike}
 - [ ] P4-13 Figures: Mermaid sources and their parse check
 - [ ] P4-14 scripts/figures.sh
@@ -414,3 +414,10 @@ damlc 3.4.11 ran with no JVM and --network none in debian:bookworm-slim (digest 
 Interpretation: release tarball pinned by version+SHA-256 inside a digest-pinned base image; enum Action became ProposedAction/IouTerms; Renew takes newExpiresAt.
 SDK tarball (772 MB) is cached outside git (DAML_SDK_CACHE, default out/daml-sdk-cache).
 Manual check: owner reads docs/spikes/daml-lf.md
+
+### P4-03 — 739685f
+
+Wrote 18-reassignment.md in full (hashes, maps, three commands step by step with tests, undecided rejections, safety, in transit, journal stateDiagram, resume, exit status). guide.rs and check-docs pass.
+Interpretation: build-only behaviour is labelled as such (E_UNKNOWN_TEMPLATE between steps 2 and 3; classical Static lane refused at step 6).
+For the reviewer: the orchestrator never resends an assign rejected with a code other than E_UNKNOWN_PARTY (e.g. E_UNKNOWN_DOMAIN after a relink, S21), and asking for the same move again fails NotActive; the user must submit an Assign command by hand. The page says so; no code changed.
+Manual check: none; covered by ./scripts/preflight.sh
