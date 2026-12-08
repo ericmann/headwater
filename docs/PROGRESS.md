@@ -36,7 +36,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-03 Reassignment orchestrator and journal
 - [x] P2-04 Orchestrator routes, resume on start and the pause switch
 - [x] P2-05 hw CLI: --domain, domains, links, reassignments, register --relay
-- [ ] P2-06 hw CLI: link and governance quantum-day --domains
+- [x] P2-06 hw CLI: link and governance quantum-day --domains
 - [ ] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
 - [ ] P2-08 Network scenarios: topology, NetEnv and the runner
 - [ ] P2-09 The in-process network environment
@@ -242,4 +242,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-05 — 53f4fa9
 
 ParticipantApi: select_domain, domains, links, reassignments, reassign, reclaim, registration, relay_registration (defaults refuse); views DomainView, LinkView, ReassignmentEntry, ReassignmentsView; hw_cli::network has the command functions (entry_line).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-06 — 071128c
+
+governance::{quantum_day_record, domain_link_record}; network::{Network::new(spec, governance_dir, timeout), members, peer_genesis, link(&Network, &LinkRequest, waiting, out), quantum_day(...)}; envnames::NETWORK. Governance keys at <dir>/<label>/. Test harness crates/hw-cli/tests/cli_network/mod.rs (network(), hw()).
 Manual check: none; covered by ./scripts/preflight.sh
