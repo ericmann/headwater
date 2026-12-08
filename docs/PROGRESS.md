@@ -34,7 +34,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-01 Participant: one node per followed domain
 - [x] P2-02 Participant API: domain selection, domains, links, registration relay
 - [x] P2-03 Reassignment orchestrator and journal
-- [ ] P2-04 Orchestrator routes, resume on start and the pause switch
+- [x] P2-04 Orchestrator routes, resume on start and the pause switch
 - [ ] P2-05 hw CLI: --domain, domains, links, reassignments, register --relay
 - [ ] P2-06 hw CLI: link and governance quantum-day --domains
 - [ ] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
@@ -232,4 +232,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Domains::{start_reassignment(contract, from, to, party), step_reassignments, resume_reassignments, retry_reassignment(local_id), reclaim_reassignment(rid, party), journal()}; hw_participant::{Journal, JournalEntry, ReassignState, Sent, ReassignError}; journal at <data>/reassign.journal, Journal::states(local_id) gives the history.
 An Assign rejected E_QUANTUM_DAY is not re-signed by the lane code.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-04 — 1e2b05d
+
+POST /v1/reassign {contract_id, from, to, party} -> {local_id, reassignment_id, contract_id, from, to, party, state, code, states}; repeating it retries an E_UNKNOWN_PARTY move. POST /v1/reclaim {reassignment_id, party}. GET /v1/reassignments?domain= -> {outbound, inbound, journal}. HW_DEBUG_REASSIGN_PAUSE=1 exits 75; Domains::set_reassign_pause in tests.
 Manual check: none; covered by ./scripts/preflight.sh
