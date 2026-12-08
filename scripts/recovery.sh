@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Recovery over compose: restart participant b, then the sequencer, in the middle of a
-# workload of Iou self-issues, and check that nothing was lost or doubled.
+# workload of Iou self-issues, and check that nothing was lost or doubled. Then, on the
+# network topology, finish a reassignment across a restart: of the participant that started
+# it (the pause of scenario S17), and of the target's sequencer.
 #   ./scripts/recovery.sh
 #   HW_BIN=<path to hw>           use this binary instead of building one
 #   RECOVERY_BLOCK                commands per participant in each block (default 3)
@@ -39,6 +41,14 @@ compose() {
   docker compose -p "$project" -f "$compose_file" --env-file "$env_file" "$@"
 }
 
+# The network topology: the project of the case in hand, with its extra env files.
+network_project=""
+network_env=()
+network() {
+  docker compose -p "$network_project" -f deploy/compose.network.yaml \
+    --env-file "$env_file" ${network_env[@]+"${network_env[@]}"} "$@"
+}
+
 started=0
 cleanup() {
   local status=$?
@@ -46,6 +56,11 @@ cleanup() {
     compose down -v >&2 || true
     started=0
   fi
+  if [ -n "$network_project" ]; then
+    network down -v >&2 || true
+    network_project=""
+  fi
+  rm -rf "${scratch:-}"
   exit "$status"
 }
 trap cleanup EXIT
@@ -318,4 +333,125 @@ fi
 [ "$count" -eq "$sent" ] || fail "$count active Ious for $sent commands sent"
 
 echo "recovery: height $seq_h, $sent commands, $count Ious, three equal digests $digest_a"
+compose down -v >&2 || fail "the stack did not come down"
+started=0
+
+# ---- reassignment across restarts (SPEC 6.3) -------------------------------------------
+
+scratch="$(mktemp -d)"
+net_url() { # net_url <participant letter>
+  local line
+  line="$(network port "participant-$1" 7100 2>/dev/null)" || return 1
+  [ -n "$line" ] || return 1
+  printf 'http://127.0.0.1:%s' "${line##*:}"
+}
+
+# network_up <case>: a fresh stack, linked coop and main, with CU's Iou for M on coop.
+network_up() {
+  network_project="${base}-recovery-$1"
+  network up -d --wait >&2 || fail "$1: the network did not become healthy"
+  network run --rm -T --no-deps demo hw link --domain coop --peer main >&2 \
+    || fail "$1: coop did not link main"
+  network run --rm -T --no-deps demo hw link --domain main --peer coop >&2 \
+    || fail "$1: main did not link coop"
+  pa="$(net_url a)" || fail "$1: no published port for participant-a"
+  local label id
+  for label in CU M; do
+    id="$("$hw" party create --participant "$pa" --domain coop --label "$label")" \
+      || fail "$1: party $label was not created"
+    id="${id#party_id=}"
+    is_hex "$id" 64 || fail "$1: party $label has an unreadable id"
+    "$hw" party registration --participant "$pa" --party "$id" --out "$scratch/$label" >&2 \
+      || fail "$1: no registration for $label"
+    "$hw" register --participant "$pa" --domain main --relay "$scratch/$label" >&2 \
+      || fail "$1: $label was not relayed to main"
+    if [ "$label" = CU ]; then cu="$id"; else m="$id"; fi
+  done
+  "$hw" lane create --participant "$pa" --domain coop --party "$cu" >/dev/null || fail "$1: no lane for CU"
+  "$hw" lane create --participant "$pa" --domain coop --party "$m" >/dev/null || fail "$1: no lane for M"
+  "$hw" lane create --participant "$pa" --domain main --party "$m" >/dev/null || fail "$1: no lane for M"
+  local i out sid=""
+  for ((i = 0; i < polls; i++)); do
+    if out="$("$hw" iou issue --participant "$pa" --domain coop --issuer "$cu" --owner "$m" --amount 100 --no-wait 2>/dev/null)"; then
+      sid="${out#submission=}"
+      break
+    fi
+    sleep "$pause"
+  done
+  is_hex "$sid" 32 || fail "$1: the Iou was not issued"
+  contract=""
+  for ((i = 0; i < polls; i++)); do
+    out="$("$hw" contracts --participant "$pa" --domain coop --template Iou --party "$m")" \
+      || fail "$1: hw contracts failed"
+    out="${out%%$'\n'*}"
+    if [ -n "$out" ]; then
+      contract="${out#id=}"
+      contract="${contract%% *}"
+      break
+    fi
+    sleep "$pause"
+  done
+  is_hex "$contract" 64 || fail "$1: M never saw the Iou"
+}
+
+# listed <url> <domain>: how many times the domain's store lists the contract.
+listed() {
+  local out
+  out="$("$hw" contracts --participant "$1" --domain "$2" --template Iou)" || fail "hw contracts failed"
+  printf '%s\n' "$out" | grep -c "^id=$contract " || true
+}
+
+# finished <case>: wait until the journal says Assigned, then the contract is on main only
+# and main decided the reassignment exactly once.
+finished() {
+  local i seen="" rid pb
+  for ((i = 0; i < polls; i++)); do
+    # A restarted container may be given another port.
+    if pa="$(net_url a)" && seen="$("$hw" reassignments --participant "$pa" --domain main 2>/dev/null)"; then
+      case "$seen" in
+        *"contract=$contract "*"state=Assigned "*) break ;;
+      esac
+    fi
+    seen=""
+    sleep "$pause"
+  done
+  [ -n "$seen" ] || fail "$1: the reassignment was not Assigned in $polls polls"
+  rid="$(field reassignment "$(printf '%s\n' "$seen" | grep "^journal ")")"
+  is_hex "$rid" 64 || fail "$1: the journal names no reassignment"
+  local decided
+  decided="$(printf '%s\n' "$seen" | grep -c "^inbound reassignment=$rid decision=Assigned$" || true)"
+  [ "$decided" -eq 1 ] || fail "$1: main accepted the assign $decided times, not once"
+  pb="$(net_url b)" || fail "$1: no published port for participant-b"
+  local on_coop on_bank on_main
+  on_coop="$(listed "$pa" coop)"
+  on_bank="$(listed "$pb" bank)"
+  on_main="$(listed "$pa" main)"
+  [ "$on_coop" -eq 0 ] && [ "$on_bank" -eq 0 ] && [ "$on_main" -eq 1 ] \
+    || fail "$1: the contract is listed $on_coop times on coop, $on_bank on bank, $on_main on main"
+  echo "recovery: $1: assigned once, active on main only"
+}
+
+echo "recovery: step 5, the participant stops after its unassign and comes back" >&2
+network_env=(--env-file deploy/scenarios/S17.env)
+network_up pause
+status=0
+"$hw" reassign --participant "$pa" --contract "$contract" --from coop --to main --party "$m" >&2 || status=$?
+# In transit (3), or the connection dropped as the process exited (1).
+[ "$status" -eq 3 ] || [ "$status" -eq 1 ] || fail "pause: hw reassign exited $status"
+finished pause
+network down -v >&2 || fail "pause: the network did not come down"
+network_project=""
+
+echo "recovery: step 6, the target's sequencer is down between the unassign and the assign" >&2
+network_env=()
+network_up target-down
+network stop sequencer-main >&2 || fail "target-down: sequencer-main did not stop"
+status=0
+"$hw" reassign --participant "$pa" --contract "$contract" --from coop --to main --party "$m" >&2 || status=$?
+[ "$status" -eq 3 ] || fail "target-down: hw reassign exited $status, not 3"
+network start sequencer-main >&2 || fail "target-down: sequencer-main did not start"
+finished target-down
+network down -v >&2 || fail "target-down: the network did not come down"
+network_project=""
+
 echo "recovery: ok"
