@@ -7,7 +7,7 @@ Started: 2026-12-08T01:43:50.291Z
 
 - [x] P0-01 Green baseline against the amended documents and this host
 - [x] P0-02 Workspace version 0.3.0 and the 0.3.0 changelog entry
-- [ ] P0-03 bless-transcripts.sh takes ids, copies from a run, and refuses legacy ids
+- [x] P0-03 bless-transcripts.sh takes ids, copies from a run, and refuses legacy ids
 - [ ] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
 - [ ] P0-05 Types for domains and reassignment
 - [ ] P0-06 Proposal.Renew
@@ -92,4 +92,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-02 — ccd9d61
 
 Version 0.3.0 (only the ten workspace packages changed in Cargo.lock); CHANGELOG has ## [0.3.0] Breaking: yes. Later phase-end tasks extend it.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-03 — 6a2d16f
+
+bless-transcripts.sh [--allow-legacy] [--from <dir>] [--root <dir>] [<id>...]; without ids it reads `hw demo --list` and skips legacy and compose-only (third tab field) ids.
 Manual check: none; covered by ./scripts/preflight.sh
