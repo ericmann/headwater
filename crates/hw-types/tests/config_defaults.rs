@@ -3,7 +3,7 @@
 use hw_types::config::{Config, ConfigError};
 
 /// SPEC section 5: every key and its default.
-const SPEC_TABLE: [(&str, &str); 30] = [
+const SPEC_TABLE: [(&str, &str); 37] = [
     ("algs.root", "slh-dsa-sha2-128s"),
     ("algs.lane", "p256"),
     ("algs.static_lane", "ml-dsa-44"),
@@ -34,6 +34,13 @@ const SPEC_TABLE: [(&str, &str); 30] = [
     ("sim.parties", "4"),
     ("sim.fault_rate_ppm", "20000"),
     ("sim.soak_seeds", "10"),
+    ("domain.label", "headwater"),
+    ("participant.domains", ""),
+    ("link.inbound", "any"),
+    ("reassign.wait_ms", "5000"),
+    ("bench.domain_sweep", "1,2,3"),
+    ("bench.reassign_count", "200"),
+    ("sim.domains", "3"),
 ];
 
 #[test]
@@ -214,4 +221,56 @@ fn ppm_keys_reject_non_numeric_values() {
         assert_eq!(c.get(key), Config::default().get(key), "{key} changed");
     }
     assert!(Config::from_toml_str("[sim]\nfault_rate_ppm = \"x\"\n").is_err());
+}
+
+#[test]
+fn the_0_3_keys_have_their_env_names_and_take_overrides() {
+    for (key, env, value) in [
+        ("domain.label", "HW_DOMAIN_LABEL", "coop"),
+        (
+            "participant.domains",
+            "HW_PARTICIPANT_DOMAINS",
+            "coop=http://sequencer-coop:7000",
+        ),
+        ("link.inbound", "HW_LINK_INBOUND", "pq-only"),
+        ("reassign.wait_ms", "HW_REASSIGN_WAIT_MS", "9"),
+        ("bench.domain_sweep", "HW_BENCH_DOMAIN_SWEEP", "1,2"),
+        ("bench.reassign_count", "HW_BENCH_REASSIGN_COUNT", "7"),
+        ("sim.domains", "HW_SIM_DOMAINS", "2"),
+    ] {
+        assert_eq!(Config::env_name(key), env);
+        let mut c = Config::default();
+        c.apply_overrides(vec![(env.to_string(), value.to_string())].into_iter())
+            .unwrap();
+        assert_eq!(c.get(key).as_deref(), Some(value), "{key}");
+    }
+}
+
+#[test]
+fn link_inbound_refuses_other_values() {
+    let mut c = Config::default();
+    for bad in ["all", "PqOnly", "pq_only", " any"] {
+        assert!(
+            matches!(
+                c.set("link.inbound", bad),
+                Err(ConfigError::BadValue { .. })
+            ),
+            "{bad}"
+        );
+    }
+    assert_eq!(c.link.inbound, "any");
+    assert!(Config::from_toml_str("[link]\ninbound = \"nothing\"\n").is_err());
+    let t = Config::from_toml_str("[link]\ninbound = \"pq-only\"\n").unwrap();
+    assert_eq!(t.link.inbound, "pq-only");
+}
+
+#[test]
+fn bench_domain_sweep_parses_a_list() {
+    let mut c = Config::default();
+    c.set("bench.domain_sweep", "2, 3").unwrap();
+    assert_eq!(c.bench.domain_sweep, vec![2, 3]);
+    assert_eq!(c.get("bench.domain_sweep").as_deref(), Some("2,3"));
+    assert!(c.set("bench.domain_sweep", "1,x").is_err());
+    let t = Config::from_toml_str("[bench]\ndomain_sweep = [1]\n").unwrap();
+    assert_eq!(t.bench.domain_sweep, vec![1]);
 }

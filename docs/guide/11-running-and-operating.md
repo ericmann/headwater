@@ -56,7 +56,7 @@ The sequencer first runs `hw governance init --if-missing --out /governance` to 
 
 ## Configuration
 
-Every tunable is a key of `hw_types::config::Config`, compiled in with its default. A key is set in a TOML file named by `HW_CONFIG`, and then overridden by an environment variable `HW_<KEY>`: the key upper-cased with dots as underscores (`batch.interval_ms` is `HW_BATCH_INTERVAL_MS`). An empty variable is ignored. A name that maps to no key is ignored, since `HW_CONFIG`, `HW_DATA_DIR`, `HW_DEBUG_QUEUE` and the service variables share the prefix; an unknown key in the TOML file is an error. The compose file forwards every key from the caller's environment and writes no value of its own. A boolean is `true`, `false`, `1` or `0`. `bench.lane_sweep` is a comma-separated list of integers.
+Every tunable is a key of `hw_types::config::Config`, compiled in with its default. A key is set in a TOML file named by `HW_CONFIG`, and then overridden by an environment variable `HW_<KEY>`: the key upper-cased with dots as underscores (`batch.interval_ms` is `HW_BATCH_INTERVAL_MS`). An empty variable is ignored. A name that maps to no key is ignored, since `HW_CONFIG`, `HW_DATA_DIR`, `HW_DEBUG_QUEUE` and the service variables share the prefix; an unknown key in the TOML file is an error. The compose file forwards every key from the caller's environment and writes no value of its own. A boolean is `true`, `false`, `1` or `0`. `bench.lane_sweep` and `bench.domain_sweep` are comma-separated lists of integers.
 
 | key | default | meaning |
 |---|---|---|
@@ -90,6 +90,13 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 | `sim.parties` | `4` | Parties in the simulation |
 | `sim.fault_rate_ppm` | `20000` | The chance per step of an injected fault, in parts per million |
 | `sim.soak_seeds` | `10` | The seeds `scripts/soak.sh` runs when it is given no count |
+| `domain.label` | `headwater` | The `domain_label` the ordering service writes into its genesis |
+| `participant.domains` | `` | The domains a participant follows, as comma-separated `label=url` pairs; empty means the one ordering service at `HW_SEQUENCER_URL` |
+| `link.inbound` | `any` | The inbound policy a domain link is written with when none is given: `any` or `pq-only` |
+| `reassign.wait_ms` | `5000` | How long a participant waits for an unassign to appear in a batch before it reports the reassignment as pending, in milliseconds |
+| `bench.domain_sweep` | `1,2,3` | The domain counts of the scaling measurement |
+| `bench.reassign_count` | `200` | The round trips of one reassignment measurement |
+| `sim.domains` | `3` | The domains of a simulated network |
 
 Two debug switches share the `HW_` prefix and are not keys: `HW_DEBUG_QUEUE` makes the sequencer's pre-ordering queue readable and writable (`1` in `deploy/scenarios/S12.env` and nowhere else), and `HW_DEBUG_DROP` makes a participant drop a submission it signed, which scenario S7 uses.
 

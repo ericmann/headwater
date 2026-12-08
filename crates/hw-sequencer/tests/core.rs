@@ -371,3 +371,11 @@ fn default_sequencer_is_canonical() {
         batch.entries[0].outcome
     );
 }
+
+#[test]
+fn genesis_domain_label_comes_from_config() {
+    assert_eq!(rig().seq.genesis().domain_label, "headwater");
+    let mut config = Config::default();
+    config.domain.label = "coop".into();
+    assert_eq!(rig_with(config).seq.genesis().domain_label, "coop");
+}
