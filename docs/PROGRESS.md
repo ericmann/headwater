@@ -55,7 +55,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-22 Phase 2 end: preflight green, push
 - [x] P3-01 Reassignment sizes
 - [x] P3-02 Reassignment round-trip benchmark
-- [ ] P3-03 Domain scaling benchmark
+- [x] P3-03 Domain scaling benchmark
 - [ ] P3-04 Accumulating authorization benchmark
 - [ ] P3-05 Tuning: bench.reassign_count
 - [ ] P3-06 Tuning: reassign.wait_ms
@@ -340,4 +340,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 `hw-bench reassign` (rig trait: hw_bench::reassign::{ReassignRig, HttpRig, measure}); keys reassign.coop-main.{round_trips_per_second,p50_ms,p99_ms}; bench.sh runs it last, behind compose profile `network`. In-flight window sweeps::REASSIGN_IN_FLIGHT=8. Quick run (20 moves): 18.0/s, p50 220 ms, p99 444 ms.
 Volumes of a profiled service are removed only by a `down` that names the profile (recovery.sh still leaves its two *_transcripts volumes).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-03 — 28dc42c
+
+`hw-bench domain-scaling --domains n` (and --list); keys domains.<n>.tps; compose profile `domains` adds domains 2 and 3. Quick (8 cores): 1 domain 1415 tps, 2 domains 2617 tps.
+Rows are results.domains[]; report section "Domain scaling" with the shared-core sentence (domain_scaling::SHARED_CORES).
 Manual check: none; covered by ./scripts/preflight.sh
