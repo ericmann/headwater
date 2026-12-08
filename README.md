@@ -8,8 +8,8 @@ post-quantum signature from the ordering service. "Headwater" is a working name.
 
 It is for engineers and reviewers who want to run the design, see each claimed property pass
 or fail on their own machine, and reproduce the size and throughput numbers. It is not a
-product: there is one ordering operator, no authentication on the HTTP APIs, and no
-persistence beyond an append-only batch log.
+product: each domain has one ordering operator, there is no authentication on the HTTP APIs,
+and nothing persists beyond append-only logs.
 
 The reference documentation, with the actors, the cryptography, every protocol flow and the
 code map, starts at [the guide](docs/guide/README.md).
@@ -23,7 +23,7 @@ inside the image.
 # one ordering service and three participants, running
 docker compose -f deploy/compose.yaml up
 
-# scenarios S1 to S12, each in a fresh environment, with a readable transcript
+# scenarios S1 to S21, each in a fresh environment, with a readable transcript
 ./scripts/demo.sh all
 
 # the benchmarks (about ten minutes); writes docs/bench/RESULTS.md
@@ -33,6 +33,69 @@ docker compose -f deploy/compose.yaml up
 `./scripts/demo.sh <id>...` runs only the scenarios you name and writes each transcript to
 `out/transcripts/<id>.txt`. It exits non-zero unless every scenario it ran passed. The
 benchmark report, `docs/bench/RESULTS.md`, states the machine and commit it was measured on.
+
+## The network of domains
+
+A **domain** is one ordering service, one record time, one governance and one contract store.
+Domains here are federated: independently governed, and synchronized only through the links
+their operators choose. The network topology (`deploy/compose.network.yaml`) has three of
+them and three participants:
+
+| Participant | Follows |
+|---|---|
+| a | `coop` (a tributary domain) and `main` (the shared domain) |
+| b | `bank` (a tributary domain) and `main` |
+| c | `main` |
+
+No link is part of any genesis. Each domain's governance records the peers it accepts, and the
+demo runner sets the links a scenario needs: `coop` and `main` accept each other, and so do
+`bank` and `main`. The two tributary domains have no link. A party has one post-quantum root
+on every domain and separate lanes on each; a contract moves between linked domains by
+reassignment, an unassign on the source and then an assign on the target that carries the
+source's attested evidence. <!-- claim: C-39, C-40, C-41 -->
+
+The scenario that shows the point of it is S18, where a credit-union member on `coop` settles
+with a bank customer on `bank` over `main`:
+
+```sh
+./scripts/demo.sh S18
+```
+
+To walk through a move by hand, with every command run inside the image:
+
+```sh
+docker compose -f deploy/compose.yaml build
+docker compose -f deploy/compose.network.yaml up -d --wait
+hw() { docker compose -f deploy/compose.network.yaml run --rm -T demo hw "$@"; }
+A=http://participant-a:7100
+
+# each side's governance accepts the other
+hw link --domain coop --peer main
+hw link --domain main --peer coop
+hw links --participant $A --domain coop
+
+# one identity: register on coop, relay the same registration to main, a lane on each
+hw party create --participant $A --domain coop --label M       # prints party_id=<M>
+hw party registration --participant $A --party <M> --out /work/out/M.registration
+hw register --participant $A --domain main --relay /work/out/M.registration
+hw lane create --participant $A --domain coop --party <M>
+hw lane create --participant $A --domain main --party <M>
+
+# a contract on coop, moved to main
+hw iou issue --participant $A --domain coop --issuer <M> --owner <M> --amount 100
+hw contracts --participant $A --domain coop --template Iou     # prints id=<contract>
+hw reassign --participant $A --contract <contract> --from coop --to main --party <M>
+hw contracts --participant $A --domain main --template Iou
+hw reassignments --participant $A --domain main
+
+docker compose -f deploy/compose.network.yaml down -v
+```
+
+On a p256 lane the unassign is a 367-byte envelope and the assign 4319 bytes, most of which is the source domain's post-quantum attestation. <!-- claim: C-59, C-63, C-65 -->
+
+Through compose on one machine, the median time from submitting an unassign to seeing its assign accepted was 293 ms. <!-- claim: C-81 -->
+
+One domain sequenced 1050 transactions per second there and three domains 2720 in total; domains on one host share its cores, so this is not a prediction for separate hosts, and none of these is a production number. <!-- claim: C-83, C-85 -->
 
 ## The scenarios
 

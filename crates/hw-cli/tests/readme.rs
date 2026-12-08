@@ -295,3 +295,60 @@ fn readme_links_to_the_guide_in_its_first_screen() {
         "no link to docs/guide/README.md in the first twenty lines"
     );
 }
+
+#[test]
+fn readme_describes_the_network_topology_and_s18() {
+    let text = readme();
+    let section = text
+        .split("\n## The network of domains")
+        .nth(1)
+        .expect("README describes the network")
+        .split("\n## ")
+        .next()
+        .unwrap();
+    // Three domains, three participants, links set by the demo runner.
+    for phrase in [
+        "`coop`",
+        "`bank`",
+        "`main`",
+        "| a |",
+        "| b |",
+        "| c |",
+        "federated",
+        "demo runner sets the links",
+        "deploy/compose.network.yaml",
+        "./scripts/demo.sh S18",
+    ] {
+        assert!(
+            section.contains(phrase),
+            "the network section lacks {phrase}"
+        );
+    }
+    // The walk-through names commands `hw` has.
+    for command in [
+        "hw link --domain",
+        "hw links --participant",
+        "hw party registration",
+        "hw register --participant",
+        "hw reassign --participant",
+        "hw reassignments --participant",
+        "down -v",
+    ] {
+        assert!(
+            section.contains(command),
+            "the walk-through lacks {command}"
+        );
+    }
+    // The compose file really has the topology the table states.
+    let compose = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/compose.network.yaml"),
+    )
+    .unwrap();
+    for follows in [
+        "HW_PARTICIPANT_DOMAINS: coop=http://sequencer-coop:7000,main=",
+        "HW_PARTICIPANT_DOMAINS: bank=http://sequencer-bank:7000,main=",
+        "HW_PARTICIPANT_DOMAINS: main=",
+    ] {
+        assert!(compose.contains(follows), "{follows}");
+    }
+}

@@ -327,7 +327,9 @@ a move whose assign was rejected `E_UNKNOWN_PARTY` sends the assign again.
 | `states` | array | the states it has been through, in order |
 
 `200` with the entry; `404` when the contract is not active on the source or the party is not
-held here; `400` on a bad id or an unknown domain; `429` when no lane is free.
+held here; `400` on a bad id, an unknown domain or a lane kind that cannot sign the command;
+`500` when the journal cannot be written. A busy lane or an unreachable sequencer is not an
+error here: the entry is journaled and its submission is sent later.
 
 ### POST /v1/reclaim
 
@@ -339,8 +341,9 @@ unasked. It needs no `domain`.
 | `reassignment_id` | string | yes | from a journal entry in state `Refused` |
 | `party` | string | yes | the party that authorizes the reclaim |
 
-`200` with the journal entry, once the reclaim is in a batch or after `reassign.wait_ms`; `404`
-for a reassignment this participant did not start; `409` when it is not `Refused`.
+`200` with the journal entry, once the reclaim is in a batch or after `reassign.wait_ms`; `400`
+on a bad id; `404` for a reassignment this participant did not start, or a party it does not
+hold; `409` when it is not `Refused`; `500` when the journal cannot be written.
 
 ### GET /v1/reassignments
 
