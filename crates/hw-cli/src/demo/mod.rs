@@ -8,6 +8,7 @@ pub mod env;
 pub mod http_env;
 pub mod inproc;
 pub mod net_env;
+pub mod net_http_env;
 pub mod net_inproc;
 pub mod normalize;
 pub mod s01;
@@ -317,11 +318,20 @@ fn run_chosen(chosen: &[Scenario], mode: Mode, dir: Option<&Path>) -> Result<Sum
         Mode::Network => {
             // The process environment (compose) carries the settings.
             let config = crate::demo::network_config()?;
-            run_scenarios_in(chosen, dir, &mut |_| {
-                Ok(Box::new(http_env::HttpEnv::from_process_env(
-                    config.clone(),
-                )))
-            })
+            run_scenarios_with(
+                chosen,
+                dir,
+                &mut |_| {
+                    Ok(Box::new(http_env::HttpEnv::from_process_env(
+                        config.clone(),
+                    )))
+                },
+                &mut |_| {
+                    Ok(Box::new(net_http_env::NetHttpEnv::from_process_env(
+                        config.clone(),
+                    )?))
+                },
+            )
         }
     }
 }

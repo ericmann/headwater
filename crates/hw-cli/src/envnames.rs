@@ -20,6 +20,8 @@ pub const DEFAULT_PARTICIPANT_C_URL: &str = "http://participant-c:7100";
 pub const DEFAULT_SEQUENCER_URL: &str = "http://sequencer:7000";
 pub const DEFAULT_GOVERNANCE_DIR: &str = "/governance";
 pub const DEFAULT_ADVERSARY_URL: &str = "http://adversary:7200";
+/// The network of `deploy/compose.network.yaml`.
+pub const DEFAULT_NETWORK: &str = "coop=http://sequencer-coop:7000,bank=http://sequencer-bank:7000,main=http://sequencer-main:7000";
 
 /// The value of `name`, or `default` when it is unset or empty.
 pub fn var_or(name: &str, default: &str) -> String {
