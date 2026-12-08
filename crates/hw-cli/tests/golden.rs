@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// How many events each scenario marks environment-dependent. A line that differs
 /// between an in-process and a compose run is wrapped in `env_dependent` and counted
 /// here, so the count cannot grow unnoticed.
-const ENV_DEPENDENT_LINES: [(&str, usize); 13] = [
+const ENV_DEPENDENT_LINES: [(&str, usize); 14] = [
     ("S1", 0),
     ("S2", 0),
     ("S3", 0),
@@ -27,6 +27,7 @@ const ENV_DEPENDENT_LINES: [(&str, usize); 13] = [
     ("S11", 0),
     // The adversary's own clock readings, two per race.
     ("S12", 4),
+    ("S13", 0),
     ("S20", 0),
 ];
 

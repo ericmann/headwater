@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Negative controls of the network scenarios: for every assertion id, run the scenario
+//! behind a `NetTamper` that alters the one value that assertion reads, and check the
+//! scenario fails naming exactly that id.
+
+mod common;
+
+use common::net::{NetRules, run_net_tampered};
+use hw_cli::demo::net_env::Domain;
+use hw_types::batch::Entry;
+use hw_types::records::Envelope;
+use hw_types::reject::{Outcome, Reject};
+use std::collections::BTreeSet;
+
+/// The scenario must fail, its verdict line must name `id`, and `id` must be the only
+/// assertion that did not hold.
+fn assert_control(scenario: &str, id: &str, rules: NetRules) {
+    let run = run_net_tampered(scenario, rules);
+    assert!(!run.passed, "{scenario} still passes with {id} tampered");
+    let verdict = run.lines.last().unwrap();
+    assert!(
+        verdict.starts_with(&format!("[{scenario}] FAIL {id}")),
+        "verdict: {verdict}"
+    );
+    let failed: BTreeSet<&str> = run.failed.iter().map(String::as_str).collect();
+    assert_eq!(failed, BTreeSet::from([id]), "{:#?}", run.lines);
+}
+
+/// Rules that report `becomes` for the entries of `domain` that `pick` chooses.
+fn rewritten(domain: Domain, pick: fn(&Entry) -> bool, becomes: Outcome) -> NetRules {
+    let mut rules = NetRules::default();
+    rules.batches.push(Box::new(move |d, batches| {
+        if d != domain {
+            return;
+        }
+        for batch in batches.iter_mut() {
+            for entry in batch.entries.iter_mut() {
+                if pick(entry) {
+                    entry.outcome = becomes.to_u8();
+                }
+            }
+        }
+    }));
+    rules
+}
+
+fn rejected(entry: &Entry, code: Reject) -> bool {
+    entry.outcome() == Some(Outcome::Rejected(code))
+}
+
+#[test]
+fn untampered_network_wrapper_changes_nothing() {
+    let run = run_net_tampered("S13", NetRules::default());
+    assert!(run.passed, "{:#?}", run.lines);
+    assert!(run.failed.is_empty());
+    assert!(run.lines.last().unwrap().starts_with("[S13] PASS"));
+}
+
+#[test]
+fn negative_s13_e1() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| matches!(e.envelope, Envelope::PartyRegistration(_)),
+        Outcome::Rejected(Reject::Duplicate),
+    );
+    assert_control("S13", "S13-E1", rules);
+}
+
+#[test]
+fn negative_s13_e2() {
+    let mut rules = NetRules::default();
+    rules
+        .lanes
+        .push(Box::new(|_, _, listing| listing.root_signatures += 1));
+    assert_control("S13", "S13-E2", rules);
+}
+
+#[test]
+fn negative_s13_e3() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| matches!(e.envelope, Envelope::Delegation(_)) && rejected(e, Reject::WrongDomain),
+        Outcome::Accepted,
+    );
+    assert_control("S13", "S13-E3", rules);
+}
+
+#[test]
+fn negative_s13_e4() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| matches!(e.envelope, Envelope::Submission(_)) && rejected(e, Reject::WrongDomain),
+        Outcome::Accepted,
+    );
+    assert_control("S13", "S13-E4", rules);
+}
+
+#[test]
+fn negative_s13_e5() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| rejected(e, Reject::CommitmentMismatch),
+        Outcome::Accepted,
+    );
+    assert_control("S13", "S13-E5", rules);
+}

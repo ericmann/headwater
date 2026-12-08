@@ -5,15 +5,18 @@
 //! `main`, b `bank` and `main`, c `main`.
 
 use super::adversary_api::AdversaryApi;
-use super::env::Who;
-use crate::client::ParticipantApi;
+use super::env::{Located, Who};
+use super::transcript::Transcript;
+use crate::client::{CommandRequest, ParticipantApi};
 use crate::governance::domain_link_record;
 use hw_crypto::traits::KeyPair;
 use hw_ledger::hashes::domain_id;
+use hw_participant::{LaneKind, LaneRequest};
 use hw_types::batch::Batch;
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
+use hw_types::ids::{DelegationId, PartyId, SubmissionId};
 use hw_types::records::{DomainLink, Envelope, Inbound};
 use hw_types::reject::{Outcome, Reject};
 
@@ -131,4 +134,143 @@ pub fn establish_links(env: &mut dyn NetEnv) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+// ---- what the network scenarios share ----------------------------------------------------
+
+/// Participant `who`, with later calls scoped to `domain`.
+pub fn on(
+    env: &mut dyn NetEnv,
+    who: Who,
+    domain: Domain,
+) -> Result<&mut dyn ParticipantApi, String> {
+    let api = env.participant(who);
+    api.select_domain(Some(domain.label()))
+        .map_err(|e| e.to_string())?;
+    Ok(api)
+}
+
+/// Every entry of one domain's feed, in order.
+pub fn entries(env: &mut dyn NetEnv, domain: Domain) -> Vec<Located> {
+    env.batches(domain, 1)
+        .into_iter()
+        .flat_map(|b| {
+            let height = b.header.height;
+            b.entries
+                .into_iter()
+                .enumerate()
+                .map(move |(index, entry)| Located {
+                    entry,
+                    height,
+                    index,
+                })
+        })
+        .collect()
+}
+
+/// The last entry of one domain whose envelope satisfies `pred`.
+pub fn last_entry(
+    env: &mut dyn NetEnv,
+    domain: Domain,
+    pred: impl Fn(&Envelope) -> bool,
+) -> Option<Located> {
+    entries(env, domain)
+        .into_iter()
+        .rev()
+        .find(|l| pred(&l.entry.envelope))
+}
+
+/// Where one domain ordered a submission.
+pub fn submission_entry(
+    env: &mut dyn NetEnv,
+    domain: Domain,
+    id: &SubmissionId,
+) -> Option<Located> {
+    last_entry(
+        env,
+        domain,
+        |e| matches!(e, Envelope::Submission(s) if s.submission_id == *id),
+    )
+}
+
+/// A party made on `who`'s `home` domain and relayed to each of `also`.
+pub fn register(
+    env: &mut dyn NetEnv,
+    who: Who,
+    label: &str,
+    home: Domain,
+    also: &[Domain],
+) -> Result<PartyId, String> {
+    let api = on(env, who, home)?;
+    let party = api.create_party(label).map_err(|e| e.to_string())?;
+    let registration = api.registration(party).map_err(|e| e.to_string())?;
+    env.settle();
+    for domain in also {
+        on(env, who, *domain)?
+            .relay_registration(&registration)
+            .map_err(|e| e.to_string())?;
+        env.settle();
+    }
+    Ok(party)
+}
+
+/// One lane for `party` on `domain`.
+pub fn lane(
+    env: &mut dyn NetEnv,
+    who: Who,
+    party: PartyId,
+    domain: Domain,
+    kind: LaneKind,
+) -> Result<DelegationId, String> {
+    let request = LaneRequest {
+        count: 1,
+        kind: Some(kind),
+        ..LaneRequest::default()
+    };
+    let ids = on(env, who, domain)?
+        .create_lanes(party, &request)
+        .map_err(|e| e.to_string())?;
+    env.settle();
+    ids.first()
+        .copied()
+        .ok_or_else(|| "no lane was made".into())
+}
+
+/// Submit through `who` on `domain`, let the network order it, read the entry back from
+/// that domain's feed, and print what its ledger produced.
+pub fn submit_and_read(
+    env: &mut dyn NetEnv,
+    who: Who,
+    domain: Domain,
+    request: &CommandRequest,
+    t: &mut Transcript,
+    what: &str,
+) -> Result<Located, String> {
+    let sid = on(env, who, domain)?
+        .submit_command(request)
+        .map_err(|e| e.to_string())?;
+    env.settle();
+    let loc = submission_entry(env, domain, &sid).ok_or("the submission is not in the feed")?;
+    t.event(loc.entry.record_time, what);
+    t.outcome(loc.entry.record_time, &loc.outcome(), loc.height);
+    Ok(loc)
+}
+
+/// Send envelope bytes to `domain` as they are, order them, and print what its ledger
+/// produced.
+pub fn send_bytes(
+    env: &mut dyn NetEnv,
+    domain: Domain,
+    bytes: &[u8],
+    t: &mut Transcript,
+    what: &str,
+) -> Result<Outcome, String> {
+    env.submit_raw(domain, bytes)?;
+    env.settle();
+    let (record_time, outcome, height) = env
+        .outcome_of(domain, bytes)
+        .ok_or("the record is not in the feed")?;
+    t.event(record_time, what);
+    t.outcome(record_time, &outcome, height);
+    Ok(outcome)
 }

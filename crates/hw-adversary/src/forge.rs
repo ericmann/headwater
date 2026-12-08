@@ -79,6 +79,18 @@ pub fn reuse_key(
     sign_submission(r, v, r.index, submission_id, max_sequencing_time, command)
 }
 
+/// A key revealed on one domain, used on the party's lane on another: `v` names that
+/// other lane. A party has one root everywhere, and a chain per domain.
+pub fn cross_domain_reuse(
+    r: &Recovered,
+    v: &Victim,
+    submission_id: SubmissionId,
+    max_sequencing_time: u64,
+    command: Command,
+) -> Envelope {
+    sign_submission(r, v, r.index, submission_id, max_sequencing_time, command)
+}
+
 /// A submission that claims an index and a `max_sequencing_time` of the adversary's
 /// choosing, as if it had been sent before the key was revealed.
 pub fn backdated(

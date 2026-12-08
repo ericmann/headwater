@@ -146,3 +146,8 @@ fn scenario_s20_in_process() {
         "accumulating authorization, and a proposal that lapses",
     );
 }
+
+#[test]
+fn scenario_s13_in_process() {
+    assert_passes("S13", hw_cli::demo::s13::TITLE);
+}
