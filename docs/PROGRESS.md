@@ -18,7 +18,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-11 Phase 0 end: preflight with the benchmark, push
 - [x] P1-01 Config keys of SPEC 5 and the sequencer's domain label
 - [x] P1-02 reassigners on every template, and Swap
-- [ ] P1-03 Domain links (PROTO §14.2)
+- [x] P1-03 Domain links (PROTO §14.2)
 - [ ] P1-04 Unassign (PROTO §15.1) and the reassignment state
 - [ ] P1-05 Assign (PROTO §15.2)
 - [ ] P1-06 Reclaim (PROTO §15.3), apply properties and the record-size check
@@ -148,4 +148,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-02 — 92707e4
 
 Template::reassigners (required); hw_contracts::swap::{SwapArgs, ByArg, SWAP}; Ctx::fetch; Registry::builtin has Swap.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-03 — 246b43d
+
+hw_ledger::links::apply_domain_link; State.links: BTreeMap<DomainId, LinkState{ordering_pk,inbound,active,used_nonces}>; build::{new_domain_link, approve_domain_link}; quantum_day::meets_threshold (pub(crate)).
 Manual check: none; covered by ./scripts/preflight.sh
