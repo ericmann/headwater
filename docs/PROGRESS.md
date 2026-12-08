@@ -53,7 +53,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-20 smoke.sh checks the network topology
 - [x] P2-21 recovery.sh: reassignment across restarts
 - [x] P2-22 Phase 2 end: preflight green, push
-- [ ] P3-01 Reassignment sizes
+- [x] P3-01 Reassignment sizes
 - [ ] P3-02 Reassignment round-trip benchmark
 - [ ] P3-03 Domain scaling benchmark
 - [ ] P3-04 Accumulating authorization benchmark
@@ -328,4 +328,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Phase 2 closed: verify green; ./scripts/preflight.sh PASS (22m00s); S1-S12 goldens equal the merge base.
 Push: done (origin build/2026-12-08).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-01 — 585171d
+
+reassign_sizes.<lane>.* measured in the static step and gated exactly in [sizes]. p256/ml-dsa-44: domain_link 15758, unassign 367/2690, evidence(1) 3853/6176, (256) 4109/6432, assign 4319/8965, reclaim 8076/15045; attestation share of assign 766149/369102 ppm.
+The benchmark key grammar lives twice: hw-cli benchkeys.rs and tour/check.rs.
 Manual check: none; covered by ./scripts/preflight.sh
