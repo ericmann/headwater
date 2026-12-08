@@ -458,3 +458,25 @@ fn thresholds_only_leaves_other_lines_byte_for_byte() {
     assert!(status.success());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), after);
 }
+
+#[test]
+fn the_0_3_rates_are_gated_and_their_latencies_only_recorded() {
+    use hw_bench::thresholds::{is_size_key, is_throughput_key, is_timing_key};
+    for rate in [
+        "reassign.coop-main.round_trips_per_second",
+        "domains.1.tps",
+        "domains.3.tps",
+    ] {
+        assert!(is_throughput_key(rate) && !is_timing_key(rate) && !is_size_key(rate));
+    }
+    for time in [
+        "reassign.coop-main.p50_ms",
+        "reassign.coop-main.p99_ms",
+        "accumulating.2-of-3.wall_ms",
+    ] {
+        assert!(is_timing_key(time) && !is_throughput_key(time) && !is_size_key(time));
+    }
+    // A reassignment size is neither.
+    assert!(is_size_key("reassign_sizes.p256.assign_bytes"));
+    assert!(!is_timing_key("reassign_sizes.p256.assign_bytes"));
+}

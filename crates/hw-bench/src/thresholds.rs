@@ -35,19 +35,22 @@ pub fn is_size_key(key: &str) -> bool {
         || (key.starts_with("delegations.") && key.ends_with(".delegation_bytes"))
 }
 
-/// A rate: transactions, applies or derivations per second.
+/// A rate: transactions, applies, derivations or reassignments per second.
 pub fn is_throughput_key(key: &str) -> bool {
     let tail = |name: &str| key.ends_with(&format!(".{name}"));
     (key.starts_with("inprocess.") && tail("apply_per_second"))
         || (key.starts_with("e2e.") && tail("tps"))
         || (key.starts_with("lane_sweep.") && tail("tps_per_party"))
         || (key.starts_with("derivation.") && tail("keys_per_second"))
+        || (key.starts_with("reassign.") && tail("round_trips_per_second"))
+        || (key.starts_with("domains.") && tail("tps"))
 }
 
-/// A time of one operation, in nanoseconds.
+/// A time of one operation: recorded, never gated.
 pub fn is_timing_key(key: &str) -> bool {
     key.starts_with("primitives.")
         || (key.starts_with("accumulating.") && key.ends_with(".wall_ms"))
+        || (key.starts_with("reassign.") && key.ends_with("_ms"))
         || (key.starts_with("delegations.")
             && key
                 .rsplit('.')
