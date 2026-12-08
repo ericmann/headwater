@@ -12,10 +12,10 @@ use hw_bench::reassign::HttpRig;
 use hw_bench::report::{render, render_side_by_side};
 use hw_bench::thresholds::{Thresholds, rewrite_only};
 use hw_bench::{
-    E2eSelection, config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess,
-    run_reassign, run_static, write_results,
+    E2eSelection, config_from_env, load_results, results_path, run_domain_scaling,
+    run_e2e_measurements, run_inprocess, run_reassign, run_static, write_results,
 };
-use hw_bench::{digest_sweep, sweeps};
+use hw_bench::{digest_sweep, domain_scaling, sweeps};
 use hw_cli::client::HttpParticipant;
 use hw_cli::envnames;
 use std::path::PathBuf;
@@ -70,6 +70,21 @@ enum Cmd {
         /// Directory holding `results.json`; written or updated.
         #[arg(long)]
         out: PathBuf,
+    },
+    /// Domain scaling over `--domains` running topologies, or the counts to run.
+    DomainScaling {
+        /// Only labels the file; the durations come from the environment.
+        #[arg(long)]
+        quick: bool,
+        /// Directory holding `results.json`; written or updated.
+        #[arg(long, required_unless_present = "list")]
+        out: Option<PathBuf>,
+        /// How many domains are up.
+        #[arg(long, required_unless_present = "list")]
+        domains: Option<u64>,
+        /// Print `bench.domain_sweep` and do nothing else.
+        #[arg(long)]
+        list: bool,
     },
     /// Render `RESULTS.md` from one results file, or from several runs and their median.
     Report {
@@ -171,6 +186,19 @@ fn http_rig(config: &hw_types::config::Config) -> Rig {
     }
 }
 
+/// The participants and feed of one domain of the scaling measurement.
+fn domain_rig(config: &hw_types::config::Config, index: u64) -> Rig {
+    let timeout = hw_cli::commands::http_timeout(config);
+    let (sequencer, participants) = domain_scaling::service_urls(index);
+    Rig {
+        participants: participants
+            .iter()
+            .map(|u| Box::new(HttpParticipant::new(u, timeout)) as hw_bench::e2e::Participant)
+            .collect(),
+        feed: Box::new(HttpFeed::new(&sequencer)),
+    }
+}
+
 fn run(cli: &Cli) -> Result<(), String> {
     match &cli.command {
         Cmd::Static { quick, out } => {
@@ -218,6 +246,32 @@ fn run(cli: &Cli) -> Result<(), String> {
                 &config,
             )?;
             let results = run_reassign(load_results(out)?, &config, *quick, &mut rig)?;
+            write_results(out, &results)?;
+            println!("wrote {}", results_path(out).display());
+            Ok(())
+        }
+        Cmd::DomainScaling {
+            quick,
+            out,
+            domains,
+            list,
+        } => {
+            let config = config_from_env()?;
+            if *list {
+                let counts: Vec<String> = config
+                    .bench
+                    .domain_sweep
+                    .iter()
+                    .map(u32::to_string)
+                    .collect();
+                println!("{}", counts.join(" "));
+                return Ok(());
+            }
+            let (Some(out), Some(domains)) = (out, domains) else {
+                return Err("name --out and --domains".to_string());
+            };
+            let mut rigs: Vec<Rig> = (1..=*domains).map(|d| domain_rig(&config, d)).collect();
+            let results = run_domain_scaling(load_results(out)?, &config, *quick, &mut rigs)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());
             Ok(())

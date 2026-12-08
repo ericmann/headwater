@@ -65,12 +65,12 @@ fn report_states_machine_and_commit() {
     assert!(report.contains("400000/100000 microseconds"));
     assert!(report.contains("abc1234"));
     // Every measured section carries the machine and the commit: the nine measurements
-    // and the two reassignment sections.
+    // domain scaling and the two reassignment sections.
     assert_eq!(
         report
             .matches("*Machine: Fixture CPU 9000; 8 cores; commit abc1234.*")
             .count(),
-        11
+        12
     );
 }
 
@@ -112,17 +112,17 @@ fn missing_measurement_is_marked_not_measured() {
     r.merkle = Some(Vec::new());
     r.sizes = None;
     let report = render(&r);
-    // All nine sections are still there, and the three absent ones say so, as do the two
-    // reassignment sections the fixture predates.
+    // All nine sections are still there, and the three absent ones say so, as do the
+    // three later sections the fixture predates.
     assert_eq!(report.matches("\n## Measurement ").count(), 9);
-    assert_eq!(report.matches("not measured in this run").count(), 5);
+    assert_eq!(report.matches("not measured in this run").count(), 6);
     // Nothing is invented for them.
     let end = report.find("## Measurement 5:").unwrap();
     let four = &report[report.find("## Measurement 4:").unwrap()..end];
     assert!(!four.contains("| headwater"));
     // An entirely empty file renders every section as not measured.
     let empty = render(&Results::default());
-    assert_eq!(empty.matches("not measured in this run").count(), 11);
+    assert_eq!(empty.matches("not measured in this run").count(), 12);
 }
 
 /// The numeric tokens of a line: digit runs with an optional fraction.

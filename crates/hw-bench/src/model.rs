@@ -96,6 +96,22 @@ pub struct ReassignRow {
     pub p99_ms: f64,
 }
 
+/// Domain scaling (SPEC 6.7): `domains` independent domains on one host under the
+/// end-to-end workload at once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DomainRow {
+    pub domains: u64,
+    pub mode: String,
+    /// The parameters of each domain's driver.
+    pub driver: Driver,
+    pub duration_secs: u64,
+    /// Accepted in the measured window, over all domains.
+    pub accepted: u64,
+    /// The domains' accepted transactions per second added up.
+    pub tps: f64,
+    pub per_domain_tps: Vec<f64>,
+}
+
 /// Key and signature sizes of one scheme, measured from a real key and signature.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchemeRow {
@@ -252,6 +268,9 @@ pub struct Results {
     pub reassign_sizes: Option<Vec<ReassignSizeRow>>,
     #[serde(default)]
     pub reassign: Option<Vec<ReassignRow>>,
+    /// One row per domain count.
+    #[serde(default)]
+    pub domains: Option<Vec<DomainRow>>,
 }
 
 impl Results {

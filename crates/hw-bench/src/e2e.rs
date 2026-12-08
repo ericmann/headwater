@@ -26,6 +26,7 @@ use hw_types::config::Config;
 use hw_types::ids::{PartyId, SubmissionId};
 use hw_types::records::{Command, Envelope};
 use std::collections::BTreeMap;
+use std::sync::Barrier;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -260,9 +261,15 @@ fn drive(
     lane: LaneChoice,
     lanes: u32,
     timing: Timing,
+    start: Option<&Barrier>,
 ) -> Result<Load, String> {
     let driver = driver(config, rig.participants.len(), lanes);
-    let parties = prepare(rig, config.bench.parties.max(1), lanes, lane)?;
+    let prepared = prepare(rig, config.bench.parties.max(1), lanes, lane);
+    // Others wait here too, so a failed preparation still has to arrive.
+    if let Some(start) = start {
+        start.wait();
+    }
+    let parties = prepared?;
     let start_height = rig.feed.height()?;
     let stop_following = AtomicBool::new(false);
     let started = Instant::now();
@@ -405,8 +412,37 @@ pub fn run_mode(
     mode: &str,
     timing: Timing,
 ) -> Result<E2eRow, String> {
+    measure_mode(rig, config, mode, timing, None)
+}
+
+/// `run_mode` that begins its load only when every holder of `start` is ready, for
+/// domains driven at the same time. The driver and its parameters are the same.
+pub fn run_mode_together(
+    rig: &mut Rig,
+    config: &Config,
+    mode: &str,
+    timing: Timing,
+    start: &Barrier,
+) -> Result<E2eRow, String> {
+    measure_mode(rig, config, mode, timing, Some(start))
+}
+
+fn measure_mode(
+    rig: &mut Rig,
+    config: &Config,
+    mode: &str,
+    timing: Timing,
+    start: Option<&Barrier>,
+) -> Result<E2eRow, String> {
     let lane = mode_lane(mode)?;
-    let load = drive(rig, config, lane, config.lane.lanes_per_party, timing)?;
+    let load = drive(
+        rig,
+        config,
+        lane,
+        config.lane.lanes_per_party,
+        timing,
+        start,
+    )?;
     let secs = timing.measure.as_secs_f64().max(f64::MIN_POSITIVE);
     Ok(E2eRow {
         driver: Some(load.driver),
@@ -439,7 +475,7 @@ pub fn run_lane_sweep(
     let secs = timing.measure.as_secs_f64().max(f64::MIN_POSITIVE);
     let mut rows = Vec::new();
     for lanes in &config.bench.lane_sweep {
-        let load = drive(rig, config, lane, *lanes, timing)?;
+        let load = drive(rig, config, lane, *lanes, timing, None)?;
         rows.push(LaneSweepRow {
             mode: MODE_HEADWATER_P256.to_string(),
             lanes: u64::from(*lanes),

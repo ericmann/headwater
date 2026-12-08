@@ -7,6 +7,7 @@
 pub mod arithmetic;
 pub mod check;
 pub mod digest_sweep;
+pub mod domain_scaling;
 pub mod e2e;
 pub mod evidence;
 pub mod inprocess;
@@ -163,5 +164,26 @@ pub fn run_reassign(
     results.config = snapshot(config);
     results.quick = quick;
     results.reassign = Some(vec![reassign::measure(rig, config, count)?]);
+    Ok(results)
+}
+
+/// Domain scaling for as many domains as `rigs` has, merged into `existing`: the row of
+/// that count is replaced and the others are kept.
+pub fn run_domain_scaling(
+    existing: Results,
+    config: &Config,
+    quick: bool,
+    rigs: &mut [e2e::Rig],
+) -> Result<Results, String> {
+    let row = domain_scaling::run(rigs, config, e2e::Timing::from_config(config))?;
+    let mut results = existing;
+    results.machine = machine::describe();
+    results.config = snapshot(config);
+    results.quick = quick;
+    let mut rows = results.domains.take().unwrap_or_default();
+    rows.retain(|r| r.domains != row.domains);
+    rows.push(row);
+    rows.sort_by_key(|r| r.domains);
+    results.domains = Some(rows);
     Ok(results)
 }

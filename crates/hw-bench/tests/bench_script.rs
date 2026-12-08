@@ -280,3 +280,40 @@ fn network_profile_is_started_only_for_the_reassign_step() {
         "{last}"
     );
 }
+
+#[test]
+fn domain_scaling_runs_each_count_of_the_sweep_on_its_own_topology() {
+    let c = checkout();
+    let out = c.run(&["--quick"], &[("FAKE_DOMAIN_SWEEP", "1 3")]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = c.log();
+    let runs: Vec<usize> = (0..log.len())
+        .filter(|i| log[*i].contains("--domains "))
+        .collect();
+    assert_eq!(runs.len(), 2, "{log:?}");
+    for (i, (count, last)) in runs
+        .iter()
+        .zip([("1", "participant-c"), ("3", "participant-3-c")])
+    {
+        assert!(
+            log[*i].ends_with(&format!("--domains {count}")),
+            "{}",
+            log[*i]
+        );
+        assert!(log[i - 2].ends_with("--profile domains down -v"), "{log:?}");
+        assert!(log[i - 1].contains("--profile domains up -d --wait participant-a"));
+        assert!(log[i - 1].ends_with(last), "{}", log[i - 1]);
+    }
+    // A count with no topology, or no count at all, fails the run.
+    for sweep in ["4", ""] {
+        let c = checkout();
+        let out = c.run(&["--quick"], &[("FAKE_DOMAIN_SWEEP", sweep)]);
+        assert!(!out.status.success(), "{sweep:?}");
+        assert!(c.step_calls("report").is_empty());
+        assert!(c.log().last().unwrap().ends_with("down -v"));
+    }
+}

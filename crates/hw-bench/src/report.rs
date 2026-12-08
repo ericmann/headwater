@@ -4,6 +4,7 @@
 //! number in it is read from the results; none is typed here. A measurement missing
 //! from the file is stated as not measured, never omitted and never invented.
 
+use crate::domain_scaling::SHARED_CORES;
 use crate::median::Median;
 use crate::model::Driver;
 use crate::model::Results;
@@ -187,6 +188,42 @@ pub fn render(results: &Results) -> String {
         },
     );
 
+    let cores = results.machine.cores;
+    section(
+        &mut out,
+        results,
+        "Domain scaling",
+        Some(&format!(
+            "Accepted transactions per second added over independent domains, each with its own sequencer and participants under the end-to-end workload of measurement 4, all on one host of {cores} cores. {SHARED_CORES}"
+        )),
+        results.domains.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "domains",
+                    "mode",
+                    "cores of the host",
+                    "accepted",
+                    "transactions per second",
+                    "driver of each domain",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.domains.to_string(),
+                        r.mode.clone(),
+                        cores.to_string(),
+                        r.accepted.to_string(),
+                        r.tps.to_string(),
+                        r.driver.summary(),
+                    ],
+                );
+            }
+        },
+    );
     section(
         &mut out,
         results,
@@ -497,7 +534,7 @@ pub fn render(results: &Results) -> String {
 
 /// The measurement sections of the side-by-side report: heading, note and the key prefixes
 /// (as `hw_cli::benchkeys` names them) whose values belong in it.
-const SIDE_SECTIONS: [(&str, &str, &[&str]); 11] = [
+const SIDE_SECTIONS: [(&str, &str, &[&str]); 12] = [
     (
         "Measurement 1: bytes per transaction",
         "Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.",
@@ -507,6 +544,11 @@ const SIDE_SECTIONS: [(&str, &str, &[&str]); 11] = [
         "Reassignment record sizes",
         "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm, and the share of the assign that is the source's attestation in parts per million.",
         &["reassign_sizes."],
+    ),
+    (
+        "Domain scaling",
+        "Accepted transactions per second added over independent domains on one host. Domains on one host share its cores, so the number is a floor on what separate hosts would give, not a prediction.",
+        &["domains."],
     ),
     (
         "Reassignment round trips",
