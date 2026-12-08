@@ -126,6 +126,10 @@ A participant:
 - [`GET /v1/submissions/{id}`](../api.md#get-v1submissionsid)
 - [`GET /v1/contracts`](../api.md#get-v1contracts)
 - [`GET /v1/evidence/{id}`](../api.md#get-v1evidenceid)
+- [`GET /v1/domains`](../api.md#get-v1domains)
+- [`GET /v1/links`](../api.md#get-v1links)
+- [`GET /v1/parties/{id}/registration`](../api.md#get-v1partiesidregistration)
+- [`POST /v1/registrations`](../api.md#post-v1registrations)
 - [`GET /v1/health`](../api.md#get-v1health-1)
 - [`GET /debug/held`](../api.md#get-debugheld)
 

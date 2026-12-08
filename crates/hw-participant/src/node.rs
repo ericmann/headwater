@@ -395,13 +395,22 @@ impl Participant {
     /// Submit another process's registration envelope, byte for byte: a party is its
     /// root key on every domain, and anyone may relay its registration (PROTO 14.1).
     pub fn relay_registration(&mut self, bytes: &[u8]) -> Result<PartyId, NodeError> {
+        self.relay_registration_receipt(bytes)
+            .map(|(party, _)| party)
+    }
+
+    /// `relay_registration` with the sequencer's receipt for the submission.
+    pub fn relay_registration_receipt(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<(PartyId, [u8; 16]), NodeError> {
         let party = match from_bytes::<Envelope>(bytes, self.config.limits.max_record_bytes) {
             Ok(Envelope::PartyRegistration(r)) => party_id(r.root_alg, &r.root_pk),
             Ok(_) => return Err(NodeError::Local("not a party registration".into())),
             Err(e) => return Err(NodeError::Local(format!("undecodable registration: {e}"))),
         };
-        self.submit_plain(bytes)?;
-        Ok(party)
+        let receipt = self.submit_plain(bytes)?;
+        Ok((party, receipt))
     }
 
     pub(crate) fn count_root_signature(&mut self, party: &PartyId) {

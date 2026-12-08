@@ -16,7 +16,7 @@ use hw_types::alg::AlgId;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
-use hw_types::records::{Authorization, Command, LaneStatus, Scope};
+use hw_types::records::{Authorization, Command, Inbound, LaneStatus, Scope};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -42,14 +42,25 @@ fn lock(state: &ApiState) -> MutexGuard<'_, Domains> {
     state.domains.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Run `f` on the node of the domain a request names; `None` names the only one.
+/// The query of a route: `?domain=` and whatever else the route reads.
+type Params = Query<HashMap<String, String>>;
+
+/// Run `f` on the node of the domain `?domain=` names; without it, on the only one. A
+/// request that names none of several, or one not followed, is told the labels.
 fn on_node<T>(
     state: &ApiState,
-    domain: Option<&str>,
+    query: &HashMap<String, String>,
     f: impl FnOnce(&mut Participant) -> T,
 ) -> Result<T, Fail> {
     let mut domains = lock(state);
-    let id = domains.resolve(domain).map_err(bad)?;
+    let named = query.get("domain").map(String::as_str);
+    let id = domains.resolve(named).map_err(|e| {
+        let labels: Vec<String> = domains.summaries().into_iter().map(|d| d.label).collect();
+        Box::new(json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": e, "domains": labels }),
+        ))
+    })?;
     let node = domains
         .node_mut(&id)
         .ok_or_else(|| bad("the domain is not followed"))?;
@@ -67,6 +78,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/v1/contracts", get(contracts))
         .route("/v1/evidence/{id}", get(evidence))
         .route("/v1/health", get(health))
+        .route("/v1/domains", get(list_domains))
+        .route("/v1/links", get(links))
+        .route("/v1/parties/{id}/registration", get(registration))
+        .route("/v1/registrations", post(relay))
         .route("/debug/held", get(debug_held))
         .with_state(state)
 }
@@ -168,7 +183,7 @@ fn status_name(s: LaneStatus) -> &'static str {
     }
 }
 
-async fn create_party(State(app): State<ApiState>, body: Bytes) -> Response {
+async fn create_party(State(app): State<ApiState>, Query(q): Params, body: Bytes) -> Response {
     let m = match parse_object(&body) {
         Ok(m) => m,
         Err(r) => return *r,
@@ -178,7 +193,7 @@ async fn create_party(State(app): State<ApiState>, body: Bytes) -> Response {
         Err(r) => return *r,
     };
     let result =
-        tokio::task::spawn_blocking(move || on_node(&app, None, |n| n.create_party(&label))).await;
+        tokio::task::spawn_blocking(move || on_node(&app, &q, |n| n.create_party(&label))).await;
     match result {
         Ok(Ok(Ok(id))) => json_response(StatusCode::OK, json!({ "party_id": id.to_hex() })),
         Ok(Ok(Err(e))) => node_error(&e),
@@ -238,6 +253,7 @@ fn lane_request(m: &Map<String, Value>) -> Result<LaneRequest, Fail> {
 async fn create_lanes(
     State(app): State<ApiState>,
     Path(id): Path<String>,
+    Query(q): Params,
     body: Bytes,
 ) -> Response {
     let party = match party_id(&id) {
@@ -253,7 +269,7 @@ async fn create_lanes(
         Err(r) => return *r,
     };
     let result =
-        tokio::task::spawn_blocking(move || on_node(&app, None, |n| n.create_lanes(party, req)))
+        tokio::task::spawn_blocking(move || on_node(&app, &q, |n| n.create_lanes(party, req)))
             .await;
     match result {
         Ok(Ok(Ok(ids))) => json_response(
@@ -266,12 +282,16 @@ async fn create_lanes(
     }
 }
 
-async fn list_lanes(State(app): State<ApiState>, Path(id): Path<String>) -> Response {
+async fn list_lanes(
+    State(app): State<ApiState>,
+    Path(id): Path<String>,
+    Query(q): Params,
+) -> Response {
     let party = match party_id(&id) {
         Ok(p) => p,
         Err(r) => return *r,
     };
-    let info = match on_node(&app, None, |n| n.lanes(&party)) {
+    let info = match on_node(&app, &q, |n| n.lanes(&party)) {
         Ok(i) => i,
         Err(r) => return *r,
     };
@@ -300,7 +320,12 @@ async fn list_lanes(State(app): State<ApiState>, Path(id): Path<String>) -> Resp
     )
 }
 
-async fn revoke(State(app): State<ApiState>, Path(id): Path<String>, body: Bytes) -> Response {
+async fn revoke(
+    State(app): State<ApiState>,
+    Path(id): Path<String>,
+    Query(q): Params,
+    body: Bytes,
+) -> Response {
     let party = match party_id(&id) {
         Ok(p) => p,
         Err(r) => return *r,
@@ -314,7 +339,7 @@ async fn revoke(State(app): State<ApiState>, Path(id): Path<String>, body: Bytes
         Err(r) => return *r,
     };
     let result =
-        tokio::task::spawn_blocking(move || on_node(&app, None, |n| n.revoke(party, delegation)))
+        tokio::task::spawn_blocking(move || on_node(&app, &q, |n| n.revoke(party, delegation)))
             .await;
     match result {
         Ok(Ok(Ok(()))) => json_response(StatusCode::OK, json!({})),
@@ -324,7 +349,7 @@ async fn revoke(State(app): State<ApiState>, Path(id): Path<String>, body: Bytes
     }
 }
 
-async fn commands(State(app): State<ApiState>, body: Bytes) -> Response {
+async fn commands(State(app): State<ApiState>, Query(q): Params, body: Bytes) -> Response {
     let m = match parse_object(&body) {
         Ok(m) => m,
         Err(r) => return *r,
@@ -366,7 +391,7 @@ async fn commands(State(app): State<ApiState>, body: Bytes) -> Response {
         Err(r) => return *r,
     };
     let result = tokio::task::spawn_blocking(move || {
-        on_node(&app, None, |n| {
+        on_node(&app, &q, |n| {
             n.submit_command(party, command, co, fixed, lane)
         })
     })
@@ -379,7 +404,7 @@ async fn commands(State(app): State<ApiState>, body: Bytes) -> Response {
     }
 }
 
-async fn authorize(State(app): State<ApiState>, body: Bytes) -> Response {
+async fn authorize(State(app): State<ApiState>, Query(q): Params, body: Bytes) -> Response {
     let m = match parse_object(&body) {
         Ok(m) => m,
         Err(r) => return *r,
@@ -401,7 +426,7 @@ async fn authorize(State(app): State<ApiState>, body: Bytes) -> Response {
         Err(r) => return *r,
     };
     let result = tokio::task::spawn_blocking(move || {
-        on_node(&app, None, |n| n.authorize(party, sid, max_seq, &command))
+        on_node(&app, &q, |n| n.authorize(party, sid, max_seq, &command))
     })
     .await;
     match result {
@@ -415,12 +440,16 @@ async fn authorize(State(app): State<ApiState>, body: Bytes) -> Response {
     }
 }
 
-async fn submission(State(app): State<ApiState>, Path(id): Path<String>) -> Response {
+async fn submission(
+    State(app): State<ApiState>,
+    Path(id): Path<String>,
+    Query(q): Params,
+) -> Response {
     let sid = match submission_id(&id) {
         Ok(s) => s,
         Err(r) => return *r,
     };
-    let found = on_node(&app, None, |n| (n.submission(&sid), n.resubmitted_as(&sid)));
+    let found = on_node(&app, &q, |n| (n.submission(&sid), n.resubmitted_as(&sid)));
     let (status, resubmitted) = match found {
         Ok(f) => f,
         Err(r) => return *r,
@@ -444,10 +473,7 @@ async fn submission(State(app): State<ApiState>, Path(id): Path<String>) -> Resp
     json_response(StatusCode::OK, v)
 }
 
-async fn contracts(
-    State(app): State<ApiState>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
+async fn contracts(State(app): State<ApiState>, Query(q): Params) -> Response {
     let template = q.get("template").filter(|t| !t.is_empty()).cloned();
     let party = match q.get("party").filter(|p| !p.is_empty()) {
         None => None,
@@ -456,7 +482,7 @@ async fn contracts(
             Err(r) => return *r,
         },
     };
-    let found = match on_node(&app, None, |n| n.contracts(template.as_deref(), party)) {
+    let found = match on_node(&app, &q, |n| n.contracts(template.as_deref(), party)) {
         Ok(f) => f,
         Err(r) => return *r,
     };
@@ -476,12 +502,16 @@ async fn contracts(
     json_response(StatusCode::OK, Value::Array(list))
 }
 
-async fn evidence(State(app): State<ApiState>, Path(id): Path<String>) -> Response {
+async fn evidence(
+    State(app): State<ApiState>,
+    Path(id): Path<String>,
+    Query(q): Params,
+) -> Response {
     let sid = match submission_id(&id) {
         Ok(s) => s,
         Err(r) => return *r,
     };
-    let found = match on_node(&app, None, |n| n.evidence(&sid)) {
+    let found = match on_node(&app, &q, |n| n.evidence(&sid)) {
         Ok(f) => f,
         Err(r) => return *r,
     };
@@ -498,8 +528,8 @@ async fn evidence(State(app): State<ApiState>, Path(id): Path<String>) -> Respon
     }
 }
 
-async fn health(State(app): State<ApiState>) -> Response {
-    let (height, digest) = match on_node(&app, None, |n| n.health()) {
+async fn health(State(app): State<ApiState>, Query(q): Params) -> Response {
+    let (height, digest) = match on_node(&app, &q, |n| n.health()) {
         Ok(h) => h,
         Err(r) => return *r,
     };
@@ -509,14 +539,97 @@ async fn health(State(app): State<ApiState>) -> Response {
     )
 }
 
-async fn debug_held(State(app): State<ApiState>) -> Response {
+async fn debug_held(State(app): State<ApiState>, Query(q): Params) -> Response {
     if !app.debug_held {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let held = match on_node(&app, None, |n| n.held()) {
+    let held = match on_node(&app, &q, |n| n.held()) {
         Ok(h) => h,
         Err(r) => return *r,
     };
     let held: Vec<String> = held.iter().map(|b| hexfmt::encode(b)).collect();
     json_response(StatusCode::OK, json!(held))
+}
+
+async fn list_domains(State(app): State<ApiState>) -> Response {
+    let list: Vec<Value> = lock(&app)
+        .summaries()
+        .iter()
+        .map(|d| {
+            json!({
+                "label": d.label,
+                "domain_id": d.domain_id.to_hex(),
+                "height": d.height,
+                "state_digest": hexfmt::encode(&d.state_digest),
+            })
+        })
+        .collect();
+    json_response(StatusCode::OK, Value::Array(list))
+}
+
+async fn links(State(app): State<ApiState>, Query(q): Params) -> Response {
+    let found = on_node(&app, &q, |n| {
+        n.state()
+            .links
+            .iter()
+            .map(|(peer, link)| {
+                json!({
+                    "peer_id": peer.to_hex(),
+                    "ordering_pk": hexfmt::encode(&link.ordering_pk),
+                    "inbound": match link.inbound {
+                        Inbound::Any => "any",
+                        Inbound::PqOnly => "pq-only",
+                    },
+                    "active": link.active,
+                })
+            })
+            .collect::<Vec<Value>>()
+    });
+    match found {
+        Ok(list) => json_response(StatusCode::OK, Value::Array(list)),
+        Err(r) => *r,
+    }
+}
+
+/// The keystore is one for every domain, so this route needs none.
+async fn registration(State(app): State<ApiState>, Path(id): Path<String>) -> Response {
+    let party = match party_id(&id) {
+        Ok(p) => p,
+        Err(r) => return *r,
+    };
+    match lock(&app).keystore().registration(&party) {
+        Some(bytes) => json_response(
+            StatusCode::OK,
+            json!({ "registration": hexfmt::encode(&bytes) }),
+        ),
+        None => json_response(
+            StatusCode::NOT_FOUND,
+            json!({ "error": "no registration is held for that party" }),
+        ),
+    }
+}
+
+async fn relay(State(app): State<ApiState>, Query(q): Params, body: Bytes) -> Response {
+    let parsed = parse_object(&body).and_then(|m| {
+        hexfmt::decode(str_field(&m, "registration")?).ok_or_else(|| bad("registration is not hex"))
+    });
+    let bytes = match parsed {
+        Ok(b) => b,
+        Err(r) => return *r,
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        on_node(&app, &q, |n| n.relay_registration_receipt(&bytes))
+    })
+    .await;
+    match result {
+        Ok(Ok(Ok((party, receipt)))) => json_response(
+            StatusCode::OK,
+            json!({ "party_id": party.to_hex(), "submission_id": hexfmt::encode(&receipt) }),
+        ),
+        // Bytes that are not a registration are the caller's mistake.
+        Ok(Ok(Err(e @ NodeError::Local(_)))) => bad_resp(e),
+        Ok(Ok(Err(e))) => node_error(&e),
+        Ok(Err(r)) => *r,
+        Err(e) => bad_resp(e),
+    }
 }

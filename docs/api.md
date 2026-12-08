@@ -94,6 +94,11 @@ switch.
 The one process that holds root keys and lane seeds. It signs, submits, verifies every batch and
 replays it.
 
+A participant follows one or several domains. Every route below that reads or changes a
+domain's state takes `?domain=<label or hex domain id>`. With one domain it may be left out.
+With several, a request that names none, or one not followed, answers `400` with
+`{"error": "<text>", "domains": ["<label>", …]}`.
+
 ### POST /v1/parties
 
 Create a party: generate its root key, register it, and return its id.
@@ -238,6 +243,60 @@ The participant's height and the digest of its contract store.
 | `state_digest` | string | the contract-store digest after that batch, hex |
 
 Status: `200`.
+
+### GET /v1/domains
+
+One object per followed domain, in label order. Needs no `domain`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | string | the name `?domain=` accepts |
+| `domain_id` | string | the domain id, which `?domain=` accepts too |
+| `height` | integer | the last batch the participant has replayed |
+| `state_digest` | string | the digest of that domain's contract store |
+
+`200` with the array.
+
+### GET /v1/links
+
+The links the named domain records, one object per peer.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `peer_id` | string | the peer's domain id |
+| `ordering_pk` | string | the ordering key the link records for the peer, hex |
+| `inbound` | string | `any`, or `pq-only` when only post-quantum moves are accepted |
+| `active` | boolean | whether the link is in force |
+
+`200` with the array; `400` when the domain is not named and several are followed.
+
+### GET /v1/parties/{id}/registration
+
+The registration envelope of a party whose root key this participant holds, exactly as it was
+first submitted. The keystore is shared by every domain, so it needs no `domain`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `registration` | string | the canonical envelope, hex |
+
+`200` with the field; `404` when no registration is held for the party; `400` on a bad id.
+
+### POST /v1/registrations
+
+Submit a registration envelope to the named domain, byte for byte. Anyone may relay a party's
+registration: the root signature in it is what the ledger checks.
+
+| Request field | Type | Required | Meaning |
+|---|---|---|---|
+| `registration` | string | yes | the envelope from `GET /v1/parties/{id}/registration`, hex |
+
+| Field | Type | Meaning |
+|---|---|---|
+| `party_id` | string | the party the envelope registers |
+| `submission_id` | string | the sequencer's receipt for it |
+
+`200` with both; `400` when the bytes are not a registration; `502` when the sequencer cannot be
+reached.
 
 ### GET /debug/held
 
