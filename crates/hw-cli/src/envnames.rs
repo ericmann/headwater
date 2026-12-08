@@ -11,6 +11,8 @@ pub const SEQUENCER_URL: &str = "HW_SEQUENCER_URL";
 pub const ESCROW_PATH: &str = "HW_ESCROW_PATH";
 pub const GOVERNANCE_DIR: &str = "HW_GOVERNANCE_DIR";
 pub const ADVERSARY_URL: &str = "HW_ADVERSARY_URL";
+/// The sequencers of a network, `label=url` pairs separated by commas.
+pub const NETWORK: &str = "HW_NETWORK";
 
 pub const DEFAULT_PARTICIPANT_A_URL: &str = "http://participant-a:7100";
 pub const DEFAULT_PARTICIPANT_B_URL: &str = "http://participant-b:7100";

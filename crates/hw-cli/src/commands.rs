@@ -17,7 +17,7 @@ use hw_types::batch::{Batch, Evidence, decode_batches};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, PartyId, SubmissionId};
-use hw_types::records::Command;
+use hw_types::records::{Command, Inbound};
 use hw_types::reject::Outcome;
 use std::fmt;
 use std::io::Write;
@@ -138,6 +138,30 @@ pub enum Cmd {
         #[arg(long)]
         domain: Option<String>,
     },
+    /// Record a peer domain on a domain, as its governance
+    Link {
+        /// The label of the domain that records the link.
+        #[arg(long)]
+        domain: String,
+        /// The peer: a genesis file, a sequencer URL or a label of the network map.
+        #[arg(long)]
+        peer: String,
+        /// What the domain accepts from the peer; default `link.inbound`.
+        #[arg(long, value_enum)]
+        inbound: Option<InboundArg>,
+        /// Record the link as not active.
+        #[arg(long)]
+        unlink: bool,
+        /// Member indexes whose approvals to attach; default the first
+        /// `governance.threshold`.
+        #[arg(long, num_args = 1..)]
+        sign: Vec<u32>,
+        /// The record's 16-byte nonce as hex; random unless given.
+        #[arg(long)]
+        nonce: Option<String>,
+        #[command(flatten)]
+        network: NetworkArgs,
+    },
     /// Relay a party's registration to a domain
     Register {
         #[arg(long)]
@@ -254,8 +278,41 @@ pub struct ProposalTarget {
     pub member: String,
 }
 
+/// Where a network's sequencers and governance keys are.
+#[derive(Args, Debug)]
+pub struct NetworkArgs {
+    /// `label=url` pairs separated by commas; default `HW_NETWORK`.
+    #[arg(long)]
+    pub network: Option<String>,
+    /// The directory holding one governance directory per domain label; default
+    /// `HW_GOVERNANCE_DIR`.
+    #[arg(long)]
+    pub governance: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum InboundArg {
+    Any,
+    PqOnly,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum GovernanceCmd {
+    /// One `QuantumDay` per domain, each approved by that domain's members.
+    QuantumDay {
+        /// Domain labels, separated by commas.
+        #[arg(long)]
+        domains: String,
+        /// A record time in microseconds, or `+<ms>` from now; the same for every domain.
+        #[arg(long)]
+        effective: String,
+        /// Member indexes whose approvals to attach; default the first
+        /// `governance.threshold`.
+        #[arg(long, num_args = 1..)]
+        sign: Vec<u32>,
+        #[command(flatten)]
+        network: NetworkArgs,
+    },
     /// Write member key pairs and the threshold.
     Init {
         /// Defaults to `governance.members`.
@@ -841,6 +898,31 @@ fn http_waiting() -> Result<(u64, Duration), CliError> {
     Ok((polls, pause))
 }
 
+fn network_of(
+    args: &NetworkArgs,
+    config: &hw_types::config::Config,
+) -> Result<network::Network, CliError> {
+    let spec = args
+        .network
+        .clone()
+        .or_else(|| envnames::var(envnames::NETWORK))
+        .unwrap_or_default();
+    network::Network::new(
+        &spec,
+        governance_dir(&args.governance),
+        http_timeout(config),
+    )
+}
+
+/// The members to approve with: those named, else the first `governance.threshold`.
+fn signers_or_default(named: &[u32], config: &hw_types::config::Config) -> Vec<u32> {
+    if named.is_empty() {
+        (0..config.governance.threshold).collect()
+    } else {
+        named.to_vec()
+    }
+}
+
 fn governance_dir(given: &Option<PathBuf>) -> PathBuf {
     match given {
         Some(d) => d.clone(),
@@ -1106,6 +1188,82 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             participant,
             domain,
         } => network::reassignments(&mut http_participant(participant, domain)?, out),
+        Cmd::Link {
+            domain,
+            peer,
+            inbound,
+            unlink,
+            sign,
+            nonce,
+            network: args,
+        } => {
+            let config = load_config().map_err(CliError::Usage)?;
+            let inbound = match inbound {
+                Some(InboundArg::Any) => Inbound::Any,
+                Some(InboundArg::PqOnly) => Inbound::PqOnly,
+                None if config.link.inbound == "pq-only" => Inbound::PqOnly,
+                None => Inbound::Any,
+            };
+            let nonce = match nonce {
+                Some(hex) => hex_id::<16>(hex, "nonce")?,
+                None => {
+                    let mut fresh = [0u8; 16];
+                    hw_crypto::random::os_random(&mut fresh);
+                    fresh
+                }
+            };
+            let (polls, pause) = http_waiting()?;
+            let mut sleep = || std::thread::sleep(pause);
+            network::link(
+                &network_of(args, &config)?,
+                &network::LinkRequest {
+                    domain,
+                    peer,
+                    inbound,
+                    active: !*unlink,
+                    signers: &signers_or_default(sign, &config),
+                    nonce,
+                },
+                &mut Waiting {
+                    pause: &mut sleep,
+                    polls,
+                },
+                out,
+            )
+            .map(|_| ())
+        }
+        Cmd::Governance {
+            cmd:
+                GovernanceCmd::QuantumDay {
+                    domains,
+                    effective,
+                    sign,
+                    network: args,
+                },
+        } => {
+            let config = load_config().map_err(CliError::Usage)?;
+            // Read against this host's clock once: every domain gets the same time.
+            let effective = governance::parse_at(effective, multiparty::wall_clock_micros())?;
+            let labels: Vec<&str> = domains
+                .split(',')
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let (polls, pause) = http_waiting()?;
+            let mut sleep = || std::thread::sleep(pause);
+            network::quantum_day(
+                &network_of(args, &config)?,
+                &labels,
+                effective,
+                &signers_or_default(sign, &config),
+                &mut |b: &mut [u8]| hw_crypto::random::os_random(b),
+                &mut Waiting {
+                    pause: &mut sleep,
+                    polls,
+                },
+                out,
+            )
+        }
         Cmd::Register {
             participant,
             domain,

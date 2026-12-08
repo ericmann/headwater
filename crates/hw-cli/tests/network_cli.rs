@@ -2,8 +2,6 @@
 
 //! The `hw` commands for several domains, against a participant router on loopback.
 
-use clap::Parser;
-use hw_cli::commands::{Cli, run};
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{root_scheme, seal};
 use hw_crypto::traits::Attestor;
@@ -14,36 +12,14 @@ use hw_types::alg::AlgId;
 use hw_types::config::Config;
 use hw_types::ids::PartyId;
 use hw_types::records::{Envelope, Inbound};
+use hw_types::reject::Outcome;
 use std::sync::{Arc, Mutex};
 
+mod cli_network;
+
+use cli_network::{hw, network, serve};
+
 const START: u64 = 5_000_000_000;
-
-async fn serve(app: axum::Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    format!("http://{addr}")
-}
-
-/// `hw <args>`, off the runtime's threads: the client blocks.
-async fn hw(args: &[&str]) -> (bool, String) {
-    let args: Vec<String> = std::iter::once("hw")
-        .chain(args.iter().copied())
-        .map(String::from)
-        .collect();
-    tokio::task::spawn_blocking(move || {
-        let cli = Cli::try_parse_from(&args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
-        let mut out = Vec::new();
-        let result = run(&cli, &mut out);
-        let mut text = String::from_utf8(out).unwrap();
-        if let Err(e) = &result {
-            text.push_str(&e.to_string());
-        }
-        (result.is_ok(), text)
-    })
-    .await
-    .unwrap()
-}
 
 struct Stack {
     url: String,
@@ -427,4 +403,86 @@ async fn register_relay_submits_the_exported_file_unchanged() {
         .envelope
         .clone();
     assert_eq!(hw_types::canon::to_bytes(&ordered), exported);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_collects_threshold_approvals_from_the_domain_directory() {
+    let n = network().await;
+    let (ok, text) = n.link(&["--domain", "coop", "--peer", "main"]).await;
+    assert!(ok, "{text}");
+    assert!(
+        text.starts_with("link coop -> main: Accepted height="),
+        "{text}"
+    );
+    let (record, outcome) = n.links(0).pop().unwrap();
+    assert_eq!(outcome, Outcome::Accepted);
+    let members: Vec<u32> = record.approvals.iter().map(|a| a.member).collect();
+    let threshold = n.config.governance.threshold;
+    assert_eq!(members, (0..threshold).collect::<Vec<_>>());
+    assert_eq!(record.peer_genesis, n.genesis(2));
+    // One approval short, by naming a single member: refused, and a nonzero exit.
+    let (ok, text) = n
+        .link(&["--domain", "coop", "--peer", "bank", "--sign", "0"])
+        .await;
+    assert!(!ok, "{text}");
+    assert!(
+        text.starts_with("link coop -> bank: E_GOVERNANCE height="),
+        "{text}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_unlink_sends_active_false() {
+    let n = network().await;
+    let nonce = "07".repeat(16);
+    let args = ["--domain", "coop", "--peer", "main", "--nonce", &nonce];
+    let (ok, text) = n.link(&args).await;
+    assert!(ok, "{text}");
+    // The same record again: only what follows counts, and it is a duplicate.
+    let (ok, text) = n.link(&args).await;
+    assert!(!ok && text.contains("E_DUPLICATE"), "{text}");
+    let (ok, text) = n
+        .link(&["--domain", "coop", "--peer", "main", "--unlink"])
+        .await;
+    assert!(ok, "{text}");
+    let records = n.links(0);
+    assert!(records[0].0.active);
+    assert_eq!(records[0].0.nonce, [7; 16]);
+    assert!(!records[2].0.active);
+    assert_ne!(records[2].0.nonce, records[0].0.nonce);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_peer_from_a_genesis_file_a_url_or_a_label() {
+    let n = network().await;
+    let file = n.dir.path().join("main.genesis");
+    std::fs::write(&file, hw_types::canon::to_bytes(&n.genesis(2))).unwrap();
+    let url = n.urls[2].clone();
+    for peer in [file.to_str().unwrap(), &url, "main"] {
+        let (ok, text) = n.link(&["--domain", "coop", "--peer", peer]).await;
+        assert!(ok, "{peer}: {text}");
+        assert!(text.starts_with("link coop -> main: Accepted"), "{text}");
+    }
+    assert!(
+        n.links(0)
+            .iter()
+            .all(|(l, _)| l.peer_genesis == n.genesis(2))
+    );
+    let (ok, text) = n.link(&["--domain", "coop", "--peer", "nowhere"]).await;
+    assert!(!ok && text.contains("nowhere"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_inbound_defaults_to_the_config_key() {
+    let n = network().await;
+    assert_eq!(n.config.link.inbound, "any");
+    let (ok, text) = n.link(&["--domain", "coop", "--peer", "main"]).await;
+    assert!(ok, "{text}");
+    let (ok, text) = n
+        .link(&["--domain", "coop", "--peer", "bank", "--inbound", "pq-only"])
+        .await;
+    assert!(ok, "{text}");
+    let records = n.links(0);
+    assert_eq!(records[0].0.inbound, Inbound::Any);
+    assert_eq!(records[1].0.inbound, Inbound::PqOnly);
 }

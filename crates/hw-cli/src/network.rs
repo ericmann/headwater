@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `hw` commands of a participant that follows several domains: what it follows,
-//! what each domain records, and how a registration travels from one to another.
+//! The `hw` commands of a network of domains: what a participant follows, what each
+//! domain records, how a registration travels, and the governance records that link
+//! domains and set their quantum days.
 
 use crate::client::{ApiError, ParticipantApi};
-use crate::commands::CliError;
+use crate::commands::{CliError, Waiting};
+use crate::governance;
+use hw_crypto::traits::KeyPair;
+use hw_ledger::hashes::domain_id;
+use hw_participant::{DomainSpec, HttpLink, SequencerLink, parse_domains};
+use hw_types::canon::{from_bytes, to_bytes};
+use hw_types::genesis::Genesis;
 use hw_types::hexfmt;
-use hw_types::ids::PartyId;
+use hw_types::ids::{DomainId, PartyId};
+use hw_types::records::{Envelope, Inbound};
+use hw_types::reject::Outcome;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 fn line(out: &mut dyn Write, text: String) -> Result<(), CliError> {
     writeln!(out, "{text}").map_err(|e| CliError::Io(e.to_string()))
@@ -128,4 +138,208 @@ pub fn registration_relay(
         format!("party_id={} submission={receipt}", party.to_hex()),
     )?;
     Ok(party)
+}
+
+// ---- governance across the network (PROTO 14.2, 16) ------------------------------------
+
+/// The sequencers of a network, by label, and where each domain's governance keys are:
+/// `<governance>/<label>/`.
+pub struct Network {
+    domains: Vec<DomainSpec>,
+    governance: PathBuf,
+    timeout: Duration,
+}
+
+/// What one governance record did on its domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recorded {
+    pub outcome: Outcome,
+    pub height: u64,
+}
+
+impl Network {
+    /// `spec` is `label=url` pairs separated by commas.
+    pub fn new(spec: &str, governance: PathBuf, timeout: Duration) -> Result<Network, CliError> {
+        if spec.trim().is_empty() {
+            return Err(CliError::Usage("name the sequencers with --network".into()));
+        }
+        let domains = parse_domains(spec, "").map_err(CliError::Usage)?;
+        Ok(Network {
+            domains,
+            governance,
+            timeout,
+        })
+    }
+
+    fn url(&self, label: &str) -> Option<&str> {
+        self.domains
+            .iter()
+            .find(|d| d.label == label)
+            .map(|d| d.url.as_str())
+    }
+
+    fn link_to(&self, label: &str) -> Result<HttpLink, CliError> {
+        let url = self
+            .url(label)
+            .ok_or_else(|| CliError::Usage(format!("{label} is not in the network map")))?;
+        Ok(HttpLink::new(url, self.timeout))
+    }
+
+    /// The member keys of one domain's governance.
+    pub fn members(&self, label: &str) -> Result<Vec<KeyPair>, CliError> {
+        governance::load_members(&self.governance.join(label))
+    }
+
+    /// The genesis of a peer given as a label of the map, a sequencer URL or a file.
+    pub fn peer_genesis(&self, peer: &str) -> Result<Genesis, CliError> {
+        let bytes = if let Some(url) = self.url(peer) {
+            HttpLink::new(url, self.timeout)
+                .genesis()
+                .map_err(transport)?
+        } else if peer.starts_with("http://") || peer.starts_with("https://") {
+            HttpLink::new(peer, self.timeout)
+                .genesis()
+                .map_err(transport)?
+        } else {
+            std::fs::read(peer).map_err(|e| CliError::Io(format!("read {peer}: {e}")))?
+        };
+        from_bytes(&bytes, u32::MAX)
+            .map_err(|e| CliError::Usage(format!("{peer} is not a genesis record: {e}")))
+    }
+
+    /// Submit a record to `label`'s sequencer and wait for it in the batch feed. The
+    /// same bytes may have been ordered before; only what follows counts.
+    fn order(
+        &self,
+        label: &str,
+        envelope: &Envelope,
+        waiting: &mut Waiting<'_>,
+    ) -> Result<Recorded, CliError> {
+        let mut link = self.link_to(label)?;
+        let seen = link.batches(1, 0).map_err(transport)?;
+        let from = seen.last().map_or(0, |b| b.header.height) + 1;
+        let bytes = to_bytes(envelope);
+        link.submit(&bytes, false).map_err(transport)?;
+        for _ in 0..waiting.polls {
+            for batch in link.batches(from, 0).map_err(transport)? {
+                let height = batch.header.height;
+                if let Some(entry) = batch
+                    .entries
+                    .iter()
+                    .find(|e| to_bytes(&e.envelope) == bytes)
+                {
+                    let outcome = entry
+                        .outcome()
+                        .ok_or_else(|| CliError::Usage("unknown outcome code".into()))?;
+                    return Ok(Recorded { outcome, height });
+                }
+            }
+            (waiting.pause)();
+        }
+        Err(CliError::TimedOut)
+    }
+
+    fn domain_of(&self, label: &str) -> Result<DomainId, CliError> {
+        let bytes = self.link_to(label)?.genesis().map_err(transport)?;
+        let genesis: Genesis = from_bytes(&bytes, u32::MAX)
+            .map_err(|e| CliError::Usage(format!("{label} sent no genesis: {e}")))?;
+        Ok(domain_id(&genesis))
+    }
+}
+
+fn transport(e: String) -> CliError {
+    CliError::Api(ApiError::Transport(e))
+}
+
+/// The terms of one `hw link`.
+pub struct LinkRequest<'a> {
+    /// The domain that records the link.
+    pub domain: &'a str,
+    pub peer: &'a str,
+    pub inbound: Inbound,
+    pub active: bool,
+    /// Member indexes of `domain`'s governance.
+    pub signers: &'a [u32],
+    pub nonce: [u8; 16],
+}
+
+/// `hw link`: one `DomainLink`, approved by the recording domain's own members.
+pub fn link(
+    network: &Network,
+    request: &LinkRequest<'_>,
+    waiting: &mut Waiting<'_>,
+    out: &mut dyn Write,
+) -> Result<Recorded, CliError> {
+    let peer = network.peer_genesis(request.peer)?;
+    let name = if network.url(request.peer).is_some() {
+        request.peer.to_string()
+    } else {
+        peer.domain_label.clone()
+    };
+    let record = governance::domain_link_record(
+        network.domain_of(request.domain)?,
+        peer,
+        request.inbound,
+        request.active,
+        request.nonce,
+        &network.members(request.domain)?,
+        request.signers,
+    )?;
+    let recorded = network.order(request.domain, &record, waiting)?;
+    line(
+        out,
+        format!(
+            "link {} -> {name}: {} height={}",
+            request.domain, recorded.outcome, recorded.height
+        ),
+    )?;
+    if recorded.outcome.is_accepted() {
+        Ok(recorded)
+    } else {
+        Err(CliError::Rejected(recorded.outcome))
+    }
+}
+
+/// `hw governance quantum-day`: one `QuantumDay` per domain, all effective at the same
+/// time, each approved only by its own domain's members. Every domain is tried; the
+/// result is an error if any record was not accepted.
+pub fn quantum_day(
+    network: &Network,
+    domains: &[&str],
+    effective: u64,
+    signers: &[u32],
+    entropy: &mut dyn FnMut(&mut [u8]),
+    waiting: &mut Waiting<'_>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    if domains.is_empty() {
+        return Err(CliError::Usage("name at least one domain".into()));
+    }
+    let mut refused = None;
+    for label in domains {
+        let mut nonce = [0u8; 16];
+        entropy(&mut nonce);
+        let record = governance::quantum_day_record(
+            network.domain_of(label)?,
+            &network.members(label)?,
+            effective,
+            signers,
+            nonce,
+        )?;
+        let recorded = network.order(label, &record, waiting)?;
+        line(
+            out,
+            format!(
+                "{label}: {} effective={effective} height={}",
+                recorded.outcome, recorded.height
+            ),
+        )?;
+        if !recorded.outcome.is_accepted() {
+            refused.get_or_insert(recorded.outcome);
+        }
+    }
+    match refused {
+        None => Ok(()),
+        Some(outcome) => Err(CliError::Rejected(outcome)),
+    }
 }
