@@ -60,7 +60,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-05 Tuning: bench.reassign_count
 - [x] P3-06 Tuning: reassign.wait_ms
 - [x] P3-07 Tuning: limits.max_record_bytes
-- [ ] P3-08 Evidence run and baselines for the 0.3 measurements
+- [x] P3-08 Evidence run and baselines for the 0.3 measurements
 - [ ] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
 - [ ] P3-10 README and API reference for the network
 - [ ] P3-11 Phase 3 end: preflight with the benchmark, push
@@ -369,4 +369,11 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 limits.max_record_bytes stays 65536 (before and after): Reclaim on ml-dsa-44 15045 bytes; largest record in S13-S21 (S17 not measured) 15758, a DomainLink. Not raised, so no claim.
 docs/tuning/record-bytes.md.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-08 — d1c5541
+
+evidence.sh 43m11s exit 0 (commit c2cc050). Medians: reassign.coop-main 16.02/s, p50 293 ms, p99 562 ms; domains.1/2/3 1045/2051/2718 tps; accumulating wall 1.44/2.52 ms; e2e p256 1046, ed25519 1733, direct-ecdsa 1052, mldsa44 1273.
+thresholds.rs gates reassign/domains rates. New [full]/[quick]/[timings] keys come from the Apple host; [machine] still names the AMD box.
+RESULTS.md CPU model is "unknown" (Linux VM).
 Manual check: none; covered by ./scripts/preflight.sh
