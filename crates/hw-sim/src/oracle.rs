@@ -131,6 +131,16 @@ pub fn expect(model: &Model, step: &Step) -> Expect {
         Step::ClassicalAfterCutover { .. } => Expect::Rejected(Reject::QuantumDay),
         // PROTO 6.3: bytes that do not decode are E_MALFORMED at intake and never ordered.
         Step::MalformedBytes { .. } => Expect::RefusedAtIntake,
+        // A relayed registration is the party's own envelope (PROTO 14.1).
+        Step::Relay { .. } => Expect::Accepted,
+        // These need two domains: `workload::Network::expect` builds their claims for
+        // the functions below.
+        Step::Link { .. }
+        | Step::Unlink { .. }
+        | Step::Relink { .. }
+        | Step::Unassign { .. }
+        | Step::Assign { .. }
+        | Step::Reclaim { .. } => Expect::Accepted,
     }
 }
 

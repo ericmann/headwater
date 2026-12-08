@@ -11,16 +11,19 @@ use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{root_scheme, seal};
 use hw_crypto::traits::{Attestor, KeyPair};
 use hw_ledger::Applier;
+use hw_ledger::hashes::{batch_hash, domain_id, leaf_hash};
+use hw_ledger::merkle::merkle_root;
 use hw_participant::{
     Entropy, InMemoryLink, Keystore, NodeError, NodeParts, Participant, SequencerLink,
 };
 use hw_sequencer::log::{BatchLog, read_batches};
-use hw_sequencer::{Sequencer, TestClock, make_genesis};
+use hw_sequencer::{Clock, Sequencer, TestClock, make_genesis};
 use hw_types::alg::AlgId;
-use hw_types::batch::Batch;
+use hw_types::batch::{Batch, BatchHeader, Entry, Evidence};
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
 use hw_types::records::Envelope;
+use hw_types::reject::Outcome;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -549,6 +552,38 @@ impl World {
             .lock()
             .map(|s| s.batches_from(1))
             .unwrap_or_default()
+    }
+
+    /// A one-entry batch of domain `d` attested with its ordering key, holding
+    /// `envelope` as accepted, which its sequencer never ordered: what a dishonest
+    /// operator can sign (PROTO 14.3).
+    pub fn attest_forgery(&self, d: usize, envelope: Envelope) -> Evidence {
+        let domain = &self.domains[d];
+        let record_time = domain.clock.now_micros();
+        let entry = Entry {
+            record_time,
+            envelope,
+            outcome: Outcome::Accepted.to_u8(),
+        };
+        let header = BatchHeader {
+            domain: domain_id(&domain.genesis),
+            height: 1,
+            prev_hash: [0; 32],
+            first_time: record_time,
+            last_time: record_time,
+            entry_root: merkle_root(&[leaf_hash(&entry)]).unwrap_or_default(),
+            state_digest: [0; 32],
+            count: 1,
+        };
+        let attestor = MlDsa65Attestor::from_seed(&domain.ordering_seed);
+        let attestation = attestor.attest(&batch_hash(&header));
+        Evidence {
+            entry,
+            index: 0,
+            path: Vec::new(),
+            header,
+            attestation,
+        }
     }
 
     /// The governance members' keys, whose public halves are in the genesis.

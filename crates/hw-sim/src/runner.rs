@@ -7,17 +7,18 @@ use crate::faults::{Fault, FaultPlan};
 use crate::invariants::{
     IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6, check_i7,
 };
-use crate::model::{LaneKind, Model};
+use crate::model::{LaneKind, Model, ModelContract, reassignment_id, reclaimed_id};
 use crate::oracle::{Expect, expect};
 use crate::rng::SimRng;
-use crate::workload::{Directory, Generator, Step, StepKind};
+use crate::workload::{Directory, Forgery, Generator, Move, Network, Step, StepKind};
 use crate::world::World;
 use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_contracts::proposal::{Action, MemberArg};
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_ledger::Applier;
 use hw_ledger::build::{
-    ChainSigner, approve_quantum_day, commitment_at, new_quantum_day, new_submission,
+    ChainSigner, approve_domain_link, approve_quantum_day, assign_command, commitment_at,
+    new_domain_link, new_quantum_day, new_submission, reclaim_command, unassign_command,
 };
 use hw_ledger::hashes::domain_id;
 use hw_participant::{LaneKind as PartyLaneKind, LaneRequest, NodeError, SubmitError};
@@ -25,9 +26,10 @@ use hw_types::alg::AlgId;
 use hw_types::batch::Batch;
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
+use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
-use hw_types::ids::{ContractId, DelegationId, PartyId, SubmissionId};
-use hw_types::records::{Command, Envelope};
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
+use hw_types::records::{Command, Envelope, Inbound};
 use hw_types::reject::Outcome;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -190,6 +192,12 @@ struct Runner {
     nets: Vec<Net>,
     /// The domain of the step in hand.
     at: usize,
+    /// Each domain's id.
+    ids: Vec<DomainId>,
+    /// Every reassignment seen to begin.
+    moves: std::collections::BTreeMap<ReassignmentId, Move>,
+    /// The expectation of each link record sent, by its nonce.
+    links_sent: std::collections::BTreeMap<[u8; 16], (u64, Expect)>,
     work: SimRng,
     timing: SimRng,
     signing: SimRng,
@@ -281,9 +289,15 @@ pub fn run(
             }
         })
         .collect();
+    let ids = (0..domains)
+        .map(|d| domain_id(world.genesis_of(d)))
+        .collect();
     let mut runner = Runner {
         nets,
         at: 0,
+        ids,
+        moves: std::collections::BTreeMap::new(),
+        links_sent: std::collections::BTreeMap::new(),
         work,
         timing: SimRng::new(seed, TIMING_STREAM),
         signing: SimRng::new(seed, SIGNING_STREAM),
@@ -338,23 +352,26 @@ impl Runner {
             } else {
                 0
             };
-            let net = &mut self.nets[self.at];
-            let Some(step) = net
-                .generator
-                .next_step(&mut self.work, &net.model, &net.dir)
-            else {
+            let Some((step, expected)) = self.next_step() else {
                 break;
             };
             let intent = Intent {
                 step_no,
                 domain: self.at,
                 kind: step.kind(),
-                expect: expect(&net.model, &step),
+                expect: expected,
                 step: step.clone(),
                 submissions: Vec::new(),
                 refused_at_intake: None,
                 not_submitted: None,
             };
+            if let Step::Link { nonce, .. }
+            | Step::Unlink { nonce, .. }
+            | Step::Relink { nonce, .. } = &step
+            {
+                self.links_sent
+                    .insert(*nonce, (step_no, intent.expect.clone()));
+            }
             self.intents.push(intent);
             let index = self.intents.len() - 1;
             self.current_step = Some(step_no);
@@ -414,6 +431,33 @@ impl Runner {
         }
     }
 
+    /// The next step for the current domain, with what the oracle says about it.
+    fn next_step(&mut self) -> Option<(Step, Expect)> {
+        let at = self.at;
+        if self.nets.len() == 1 {
+            let net = &mut self.nets[at];
+            let step = net
+                .generator
+                .next_step(&mut self.work, &net.model, &net.dir)?;
+            let expected = expect(&net.model, &step);
+            return Some((step, expected));
+        }
+        let moves: Vec<Move> = self.moves.values().cloned().collect();
+        let mut generator = self.nets[at].generator.clone();
+        let network = Network {
+            at,
+            ids: &self.ids,
+            models: self.nets.iter().map(|n| &n.model).collect(),
+            dirs: self.nets.iter().map(|n| &n.dir).collect(),
+            moves: &moves,
+        };
+        let step = generator.next_step_in(&mut self.work, &network)?;
+        let expected = network.expect(&step);
+        drop(network);
+        self.nets[at].generator = generator;
+        Some((step, expected))
+    }
+
     /// Carry out one step, queueing a retry when no lane is available.
     fn carry_out(&mut self, index: usize, step: &Step) -> Result<(), Fail> {
         match self.run_step(index, step) {
@@ -456,6 +500,9 @@ impl Runner {
             | Step::ExpiredWindow { party, .. }
             | Step::RevokedLane { party, .. }
             | Step::ClassicalAfterCutover { party, .. } => Some(*party),
+            Step::Unassign { actor, .. }
+            | Step::Assign { actor, .. }
+            | Step::Reclaim { actor, .. } => Some(*actor),
             _ => None,
         }
     }
@@ -676,6 +723,16 @@ impl Runner {
             | Step::RevokedLane { lane, .. }
             | Step::ClassicalAfterCutover { lane, .. }
             | Step::SpentKey { lane, .. } => dir.taint_lane(*lane),
+            Step::Unassign { contract, .. } => dir.taint_contract(*contract),
+            Step::Assign {
+                lane, reassignment, ..
+            }
+            | Step::Reclaim {
+                lane, reassignment, ..
+            } => {
+                dir.taint_lane(*lane);
+                dir.taint_reassignment(*reassignment);
+            }
             _ => {}
         }
     }
@@ -932,6 +989,240 @@ impl Runner {
             ),
             // Sent to the sequencer by `carry_out`.
             Step::MalformedBytes { .. } => Ok(Vec::new()),
+            Step::Link {
+                peer,
+                inbound,
+                nonce,
+                short_of_approvals,
+            } => self.link(*peer, *inbound, true, *nonce, *short_of_approvals),
+            Step::Unlink { peer, nonce } => self.link(*peer, Inbound::Any, false, *nonce, false),
+            Step::Relink {
+                peer,
+                inbound,
+                nonce,
+            } => self.link(*peer, *inbound, true, *nonce, false),
+            Step::Relay { party, from } => self.relay(party, *from),
+            Step::Unassign {
+                actor,
+                contract,
+                target,
+            } => {
+                let record = self.nets[self.at]
+                    .model
+                    .contract_record(contract)
+                    .ok_or_else(|| Failure::Other("the contract is gone".into()))?;
+                self.command(actor, unassign_command(&record, self.ids[*target]), None)
+            }
+            Step::Assign {
+                actor,
+                lane,
+                reassignment,
+                forgery,
+            } => self.assign(actor, *lane, reassignment, *forgery),
+            Step::Reclaim {
+                actor,
+                lane,
+                reassignment,
+            } => self.reclaim(actor, *lane, reassignment),
+        }
+    }
+
+    /// A link record approved by this domain's governance, one approval short when
+    /// `short`.
+    fn link(
+        &mut self,
+        peer: usize,
+        inbound: Inbound,
+        active: bool,
+        nonce: [u8; 16],
+        short: bool,
+    ) -> Result<Vec<SubmissionId>, Failure> {
+        let mut record = new_domain_link(
+            self.ids[self.at],
+            self.world.genesis_of(peer).clone(),
+            inbound,
+            active,
+            nonce,
+        );
+        let threshold = self.config.governance.threshold;
+        let approvals = if short {
+            threshold.saturating_sub(1)
+        } else {
+            threshold
+        };
+        for (i, keys) in (0..approvals).zip(self.world.governance_of(self.at)) {
+            approve_domain_link(&mut record, i, keys);
+        }
+        self.world
+            .sequencer_of(self.at)
+            .lock()
+            .map_err(|_| Failure::Other("sequencer lock poisoned".into()))?
+            .submit_bytes(&to_bytes(&Envelope::DomainLink(record)), false)
+            .map_err(|r| Failure::Other(format!("the sequencer refused the record: {r:?}")))?;
+        Ok(Vec::new())
+    }
+
+    /// Relay a party's registration from domain `from` to this one, by the node that
+    /// holds its root.
+    fn relay(&mut self, party: &PartyId, from: usize) -> Result<Vec<SubmissionId>, Failure> {
+        let node = self.nets[from]
+            .dir
+            .host_of(party)
+            .ok_or_else(|| Failure::Other("the party is not hosted".into()))?;
+        let bytes = self
+            .world
+            .node_in(node, from)
+            .registration_bytes(party)
+            .ok_or_else(|| Failure::Other("no stored registration".into()))?;
+        self.world
+            .node_in(node, self.at)
+            .relay_registration(&bytes)
+            .map_err(|e| Failure::Other(e.to_string()))?;
+        self.nets[self.at].dir.assign(*party, node);
+        Ok(Vec::new())
+    }
+
+    /// Evidence for a sequenced submission of domain `d`, from a node that has it.
+    fn evidence_of(
+        &mut self,
+        d: usize,
+        id: SubmissionId,
+    ) -> Result<hw_types::batch::Evidence, Failure> {
+        for n in 0..self.world.parties() {
+            if let Some(e) = self.world.node_in(n, d).evidence(&id) {
+                return Ok(e);
+            }
+        }
+        Err(Failure::Other("no node has seen the entry".into()))
+    }
+
+    fn assign(
+        &mut self,
+        actor: &PartyId,
+        lane: DelegationId,
+        reassignment: &ReassignmentId,
+        forgery: Option<Forgery>,
+    ) -> Result<Vec<SubmissionId>, Failure> {
+        let m = self
+            .moves
+            .get(reassignment)
+            .cloned()
+            .ok_or_else(|| Failure::Other("unknown reassignment".into()))?;
+        let evidence = match forgery {
+            Some(Forgery::SecondCopy) => {
+                let sid = self.fresh_submission_id();
+                let unassign = new_submission(
+                    self.ids[m.source],
+                    sid,
+                    u64::MAX,
+                    unassign_command(&m.contract, self.ids[self.at]),
+                    Vec::new(),
+                );
+                self.world
+                    .attest_forgery(m.source, Envelope::Submission(unassign))
+            }
+            _ => {
+                let mut evidence = self.evidence_of(m.source, m.unassign)?;
+                if forgery == Some(Forgery::Tampered)
+                    && let Some(byte) = evidence.attestation.first_mut()
+                {
+                    *byte ^= 1;
+                }
+                evidence
+            }
+        };
+        self.command(actor, assign_command(m.contract, evidence), Some(lane))
+    }
+
+    fn reclaim(
+        &mut self,
+        actor: &PartyId,
+        lane: DelegationId,
+        reassignment: &ReassignmentId,
+    ) -> Result<Vec<SubmissionId>, Failure> {
+        let m = self
+            .moves
+            .get(reassignment)
+            .ok_or_else(|| Failure::Other("unknown reassignment".into()))?;
+        let (target, presented) = (m.target, m.refused.or(m.presented));
+        let presented = presented.ok_or_else(|| Failure::Other("nothing was presented".into()))?;
+        let evidence = self.evidence_of(target, presented)?;
+        self.command(actor, reclaim_command(evidence), Some(lane))
+    }
+
+    /// Note the reassignment effects of an entry of the current domain, which the model
+    /// has just observed.
+    fn note_move(&mut self, record_time: u64, entry: &hw_types::batch::Entry, outcome: Outcome) {
+        let Envelope::Submission(s) = &entry.envelope else {
+            return;
+        };
+        match &s.command {
+            Command::Unassign {
+                contract_id,
+                target,
+                ..
+            } if outcome == Outcome::Accepted => {
+                let id = reassignment_id(&s.domain, target, contract_id, record_time);
+                let Some(moved) = self.nets[self.at].model.outbound().get(&id) else {
+                    return;
+                };
+                let ModelContract::Iou {
+                    issuer,
+                    owner,
+                    amount,
+                } = &moved.contract
+                else {
+                    return;
+                };
+                let Some(target) = self.ids.iter().position(|d| d == target) else {
+                    return;
+                };
+                let args = IouArgs {
+                    issuer: *issuer,
+                    owner: *owner,
+                    amount: *amount,
+                };
+                let contract = Contract {
+                    id: *contract_id,
+                    template: "Iou".into(),
+                    args: args.to_bytes(),
+                    signatories: BTreeSet::from([*issuer]),
+                    observers: BTreeSet::from([*owner]),
+                    created_at: moved.created_at,
+                };
+                let m = Move {
+                    reassignment: id,
+                    source: self.at,
+                    target,
+                    contract,
+                    unassign: s.submission_id,
+                    post_quantum: s.authorizations.iter().all(|a| a.pk.is_empty()),
+                    refused: None,
+                    presented: None,
+                };
+                self.moves.insert(id, m);
+            }
+            Command::Assign { contract, evidence } => {
+                let id = reassignment_id(
+                    &evidence.header.domain,
+                    &s.domain,
+                    &contract.id,
+                    evidence.entry.record_time,
+                );
+                if let Some(m) = self.moves.get_mut(&id) {
+                    if outcome == Outcome::Rejected(hw_types::reject::Reject::QuantumDay) {
+                        m.refused = Some(s.submission_id);
+                    } else {
+                        m.presented = Some(s.submission_id);
+                    }
+                }
+            }
+            Command::Reclaim { evidence } if outcome == Outcome::Accepted => {
+                if let Some(id) = reclaimed_id(evidence) {
+                    self.moves.remove(&id);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1138,6 +1429,27 @@ impl Runner {
                 self.nets[self.at]
                     .model
                     .observe(entry.record_time, &entry.envelope, outcome);
+                self.note_move(entry.record_time, entry, outcome);
+                // A link record is no submission: its expectation is checked here.
+                if let Envelope::DomainLink(l) = &entry.envelope
+                    && let Some((step_no, expected)) = self.links_sent.remove(&l.nonce)
+                {
+                    let met = match expected {
+                        Expect::Accepted => outcome == Outcome::Accepted,
+                        Expect::Rejected(r) => outcome == Outcome::Rejected(r),
+                        Expect::RefusedAtIntake => false,
+                    };
+                    if !met {
+                        return Err(self.violation_at(Violation {
+                            invariant: "I7".into(),
+                            step: None,
+                            height: Some(batch.header.height),
+                            detail: format!(
+                                "step {step_no}: the link record got {outcome}, not {expected:?}"
+                            ),
+                        }));
+                    }
+                }
                 if let Envelope::Submission(sub) = &entry.envelope {
                     self.sequenced
                         .entry(sub.submission_id)
