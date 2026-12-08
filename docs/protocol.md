@@ -1,6 +1,6 @@
 # Headwater protocol (proof-of-concept profile)
 
-Version: 0.1 Status: draft
+Version: 0.3 Status: draft
 
 This is the normative description of what the proof of concept implements. `docs/SPEC.md` says how to build and verify it; this file says what the protocol does. Where the two disagree, SPEC.md wins and the disagreement is a spec issue to report.
 
@@ -34,6 +34,9 @@ Domain-separation tags, all of them:
 | `hw/quantum-day/v1` | Quantum-day signing input |
 | `hw/seal/v1` | Sealed-submission key derivation |
 | `hw/state/v1` | Contract-store digest |
+| `hw/domain-link/v1` | Domain-link signing input (section 14) |
+| `hw/contract/v1` | Contract digest carried by a reassignment (section 15) |
+| `hw/reassign-id/v1` | Reassignment identifier (section 15) |
 
 ## 2. Canonical encoding
 
@@ -153,6 +156,9 @@ c_i  = H("hw/commit/v1", u8(alg) || pk_i)
 Command enum {
   Create   { template: string, args: bytes }
   Exercise { contract_id: [32], choice: string, args: bytes }
+  Unassign { contract_id: [32], target: [32], contract_digest: [32] }   // section 15
+  Assign   { contract: Contract, evidence: Evidence }                   // section 15
+  Reclaim  { evidence: Evidence }                                       // section 15
 }
 command_hash = H("hw/command/v1", canonical Command)
 
@@ -187,9 +193,11 @@ The signature covers `c_next`, which binds the next link of the chain to this tr
 
 ```text
 Envelope enum {
-  PartyRegistration, Delegation, Revocation, Submission, QuantumDay
+  PartyRegistration, Delegation, Revocation, Submission, QuantumDay, DomainLink
 }
 ```
+
+New variants of `Command` and `Envelope` take the next unused variant index. The encoding of every 0.1 variant is unchanged, byte for byte.
 
 ## 6. Validation
 
@@ -220,7 +228,11 @@ Then the **window checks**, for each authorization, with `t` the record time. A 
 11. If the lane is classical and a quantum day is effective at `t` (section 9): `E_QUANTUM_DAY`.
 12. The command's template is in `scope.templates` (or the list is empty), and its `amount` argument, if the template declares one, is at most `scope.max_amount`. Else `E_OUT_OF_SCOPE`.
 
-Then **interpretation** (section 10) with the authorizing parties as the initial authority set. A failure rejects with `E_AUTHORIZATION`, `E_CONTRACT_NOT_ACTIVE`, `E_UNKNOWN_TEMPLATE`, `E_UNKNOWN_CHOICE`, `E_BAD_ARGS` or `E_CHOICE_FAILED`. Links stay consumed and the contract store is unchanged.
+For `Unassign`, `Assign` and `Reclaim`, the template and amount that rule 12 checks are those of the contract being moved.
+
+Rule 11 does not apply to the authorizations of an `Assign` submission. The quantum-day gate for an `Assign` is section 15.2 step 6, which covers the source submission and the `Assign` submission alike. So an `Assign` is rejected with `E_QUANTUM_DAY` only by that step, and only together with a recorded refusal.
+
+Then **interpretation** (section 10; section 15 for the three reassignment commands) with the authorizing parties as the initial authority set. A failure rejects with `E_AUTHORIZATION`, `E_CONTRACT_NOT_ACTIVE`, `E_UNKNOWN_TEMPLATE`, `E_UNKNOWN_CHOICE`, `E_BAD_ARGS` or `E_CHOICE_FAILED`. Links stay consumed and the contract store is unchanged.
 
 The rule behind steps 7 to 12: once a submission that reveals a matching key is sequenced, that key is public, so the link is spent whatever happens to the business transaction. This is "consume on sequencing".
 
@@ -234,13 +246,14 @@ Holder rule: on any `E_COMMITMENT_MISMATCH` for its own lane, and on any submiss
 
 ### 6.3 Rejection codes
 
-`E_WRONG_DOMAIN`, `E_UNKNOWN_PARTY`, `E_UNKNOWN_DELEGATION`, `E_DUPLICATE_PARTY`, `E_REPLAY`, `E_LANE_CLOSED`, `E_REVOKED`, `E_COMMITMENT_MISMATCH`, `E_BAD_SIGNATURE`, `E_MAX_SEQUENCING_TIME`, `E_NOT_YET_VALID`, `E_EXPIRED`, `E_MAX_USES`, `E_QUANTUM_DAY`, `E_OUT_OF_SCOPE`, `E_AUTHORIZATION`, `E_CONTRACT_NOT_ACTIVE`, `E_UNKNOWN_TEMPLATE`, `E_UNKNOWN_CHOICE`, `E_BAD_ARGS`, `E_CHOICE_FAILED`, `E_BAD_ROOT_SIGNATURE`, `E_DUPLICATE`, `E_GOVERNANCE`, `E_MALFORMED`.
+`E_WRONG_DOMAIN`, `E_UNKNOWN_PARTY`, `E_UNKNOWN_DELEGATION`, `E_DUPLICATE_PARTY`, `E_REPLAY`, `E_LANE_CLOSED`, `E_REVOKED`, `E_COMMITMENT_MISMATCH`, `E_BAD_SIGNATURE`, `E_MAX_SEQUENCING_TIME`, `E_NOT_YET_VALID`, `E_EXPIRED`, `E_MAX_USES`, `E_QUANTUM_DAY`, `E_OUT_OF_SCOPE`, `E_AUTHORIZATION`, `E_CONTRACT_NOT_ACTIVE`, `E_UNKNOWN_TEMPLATE`, `E_UNKNOWN_CHOICE`, `E_BAD_ARGS`, `E_CHOICE_FAILED`, `E_BAD_ROOT_SIGNATURE`, `E_DUPLICATE`, `E_GOVERNANCE`, `E_MALFORMED`, `E_UNKNOWN_DOMAIN`, `E_NOT_REASSIGNABLE`, `E_BAD_EVIDENCE`.
 
 The set is closed. Each code has one stable string, printed exactly as written here.
 
 ## 7. Record time
 
 - The ordering service assigns every envelope its own record time.
+- Each domain has its own ordering service and its own record time. No rule in this document compares a record time of one domain with a record time of another.
 - Record times are strictly increasing across the whole domain, including across batches.
 - `record_time = max(clock_now_micros, previous_record_time + 1)`. The clock is injected; nothing in the ledger crates reads one.
 - A `max_sequencing_time` chosen by a submitter MUST be at most `submit.max_sequencing_ms` after the participant's own clock at signing time. The validator does not enforce the upper bound (it cannot know signing time); it enforces rule 8.
@@ -311,7 +324,7 @@ Contract { id: [32], template: string, args: bytes, signatories: set<party>, obs
 contract_id = H("hw/contract-id/v1", submission_id || u32(create index within the transaction))
 ```
 
-A template declares: its argument type; `signatories(args)`; `observers(args)`; an optional `amount(args)`; and a list of choices, each with `controllers(args, choice_args)`, a `consuming` flag, and a body.
+A template declares: its argument type; `signatories(args)`; `observers(args)`; an optional `amount(args)`; `reassigners(args)`, the parties who may move a contract to another domain (empty means the template is not reassignable); and a list of choices, each with `controllers(args, choice_args)`, a `consuming` flag, and a body.
 
 Authorization rules:
 
@@ -327,7 +340,12 @@ Built-in templates:
 |---|---|---|---|
 | `Iou { issuer, owner, amount }` | issuer | owner | `Transfer { new_owner }`, controller owner, consuming: creates `Iou { issuer, new_owner, amount }`. `Redeem {}`, controller owner, consuming. |
 | `Treasury { treasury_party, members, threshold, label }` | treasury_party and all members | none | `Propose { action, expires_at }`, controller one member (the choice argument names which), non-consuming: creates a `Proposal`. |
-| `Proposal { treasury, treasury_party, members, threshold, proposer, action, expires_at, approvals }` | treasury_party and all members | none | `Approve { member }`, controller that member, consuming: `member` MUST be in `members` and not in `approvals`; recreates the proposal with the member added. `Execute { member }`, controller that member, consuming: requires `len(approvals) >= threshold` and record time `< expires_at`; performs `action`. `Expire { member }`, controller that member, consuming: requires record time `>= expires_at`. |
+| `Proposal { treasury, treasury_party, members, threshold, proposer, action, expires_at, approvals }` | treasury_party and all members | none | `Approve { member }`, controller that member, consuming: `member` MUST be in `members` and not in `approvals`; recreates the proposal with the member added. `Execute { member }`, controller that member, consuming: requires `len(approvals) >= threshold` and record time `< expires_at`; performs `action`. `Expire { member }`, controller that member, consuming: requires record time `>= expires_at`. `Renew { member, expires_at }`, controller that member, consuming: requires record time `>=` the current `expires_at` and the new `expires_at` later than the record time; recreates the proposal with `approvals` empty and the new expiry. |
+| `Swap { party_a, party_b, iou_a, iou_b, expires_at }` | party_a and party_b | none | `Settle { by }`, controller `by`, which MUST be `party_a` or `party_b`, consuming: requires record time `< expires_at`; exercises `Transfer { new_owner: party_b }` on `iou_a` and `Transfer { new_owner: party_a }` on `iou_b`; fails with `E_CHOICE_FAILED` unless `iou_a` is an active `Iou` owned by `party_a` and `iou_b` one owned by `party_b`. `Cancel { by }`, same controller rule, consuming. |
+
+`reassigners`: for `Iou`, the owner. `Treasury`, `Proposal` and `Swap` are not reassignable.
+
+**Accumulating authorization** is the name for what `Proposal` does: k-of-n control built from ordinary single-party authorizations, with no threshold cryptography. Each approval is one member's own transaction that archives the proposal and recreates it with that member added, so the approvals accumulate in ledger state and every step is separately ordered, time-stamped and provable with an evidence bundle. `Execute` checks the count. `Renew` returns a lapsed proposal to the unsigned state. A `Swap` is created by a submission carrying both parties' authorizations and settles both legs in one atomic transaction.
 
 `action` is an enum with one variant in the proof of concept: `IssueIou { owner, amount }`, which creates `Iou { issuer: treasury_party, owner, amount }`.
 
@@ -366,4 +384,112 @@ domain_id = H("hw/domain/v1", canonical Genesis)
 
 ## 13. What this profile leaves out
 
-Stated so nobody reads the proof of concept as more than it is: a single ordering operator with no fault tolerance; no root rotation or recovery; no payload confidentiality (every participant sees every contract); no cross-domain reassignment; no formal security proof. Each is tracked as an open item in the white paper.
+Stated so nobody reads the proof of concept as more than it is: a single ordering operator per domain with no fault tolerance; no root rotation or recovery; no payload confidentiality (every participant of a domain sees every contract on it); no way to verify a peer domain's history beyond its ordering attestation (section 14.3); no recovery for a contract left in transit by an unlinked or unavailable target (section 15.5); no rotation of a domain's ordering key; no pruning of reassignment bookkeeping; no formal security proof. Each is tracked as an open item in the white paper.
+
+## 14. Domains and links
+
+### 14.1 A network is a set of linked domains
+
+A **domain** is one genesis (section 12), one ordering service and one record time. Everything in sections 4 to 12 is per domain: party registrations, delegations, lane state, contracts, batches, the quantum day. Nothing in the protocol ranks domains. A **tributary domain** is a domain operated by one group for its own members (a cooperative, a bank group); a **shared domain** is one that several groups link to. The two differ in who operates and joins them, not in any rule.
+
+A party is its root key, so `party_id` is the same on every domain. A `PartyRegistration` is not bound to a domain and the same envelope registers the party anywhere; any participant MAY relay it. A `Delegation` is bound to one domain by its `domain` field, so a party holds separate lanes on each domain it acts on, and a key revealed on one domain opens no commitment on another.
+
+### 14.2 Domain links
+
+```text
+DomainLink {
+  domain:        [32]          // this domain
+  peer_genesis:  Genesis       // the peer's genesis, in full
+  inbound:       enum { Any, PqOnly }
+  active:        bool
+  nonce:         [16]
+  approvals:     list<{ member: u32, sig: bytes }>   // separate ML-DSA-65 signatures
+}
+peer_id = H("hw/domain/v1", canonical peer_genesis)
+```
+
+Each approval signs `H("hw/domain-link/v1", domain || peer_id || u8(inbound) || u8(active) || nonce)`.
+
+A link record is accepted when `domain` is this domain (`E_WRONG_DOMAIN`); `peer_id` differs from this domain's id (`E_BAD_ARGS`); `peer_genesis.ordering_alg` is ML-DSA-65 (`E_BAD_ARGS`); at least `governance.threshold` distinct genesis members signed validly (`E_GOVERNANCE`); and `nonce` has not been used by an accepted link record for the same peer (`E_DUPLICATE`).
+
+An accepted record replaces any earlier record for the same peer. The domain's link state is `map<peer_id, { ordering_pk, inbound, active }>`. A record with `active = false` unlinks the peer and keeps its ordering key on file.
+
+A link is one-directional: it says this domain accepts the peer's ordering attestations. A reassignment from S to T needs S to hold an active link for T and T to hold an active link for S. Two domains with no link between them exchange nothing directly.
+
+### 14.3 What a link means
+
+Linking a peer is a decision by this domain's governance to accept, as fact, what the peer's ordering key attests. A domain does not replay a peer's history. A peer whose ordering operator is dishonest can attest an unassignment that its own rules should have rejected, and the contract that arrives will be accepted here. A participant connected to both domains can detect this by replaying the peer; the protocol does not require it. This is the trust a link carries and it is stated in section 13.
+
+## 15. Reassignment
+
+A contract is active on at most one domain. Moving it takes two transactions: `Unassign` on the source domain S, then `Assign` on the target domain T, which carries the evidence bundle (section 8) of the first. The contract keeps its `id`, `args`, parties and `created_at`.
+
+```text
+contract_digest  = H("hw/contract/v1", canonical Contract)
+reassignment_id  = H("hw/reassign-id/v1", S || T || contract_id || u64(t_u))
+```
+
+where `t_u` is the record time S assigned to the accepted `Unassign`.
+
+Each domain keeps two maps besides its contract store:
+
+- `outbound: map<reassignment_id, Contract>`, contracts unassigned from here;
+- `inbound: map<reassignment_id, enum { Assigned, Refused }>`, reassignments decided here.
+
+Neither is part of `state_digest`, whose definition (section 10) does not change. Both are a deterministic function of the batch log, so replicas agree on them through the outcomes they decide.
+
+### 15.1 Unassign, on the source
+
+Interpreted at record time `t` with authority set `A`:
+
+1. The contract is active, else `E_CONTRACT_NOT_ACTIVE`.
+2. `target` differs from this domain, else `E_BAD_ARGS`. `contract_digest` equals the digest of the stored contract, else `E_BAD_ARGS`.
+3. This domain holds an active link for `target`, else `E_UNKNOWN_DOMAIN`.
+4. The template's `reassigners` is non-empty, else `E_NOT_REASSIGNABLE`, and every reassigner is in `A`, else `E_AUTHORIZATION`.
+
+Effect: the contract leaves the contract store and `outbound[reassignment_id]` holds it.
+
+### 15.2 Assign, on the target
+
+Let `e = evidence.entry`. Interpreted at record time `t` with authority set `A`, in this order:
+
+1. `evidence.header.domain` is a peer with an active link here, else `E_UNKNOWN_DOMAIN`.
+2. The evidence verifies under that peer's ordering key (attestation, Merkle path, entry root); `e.outcome` is `Accepted`; `e.envelope` is a `Submission` whose command is `Unassign` with `target` equal to this domain, `contract_id` equal to `contract.id` and `contract_digest` equal to the digest of `contract`. Else `E_BAD_EVIDENCE`.
+3. `reassignment_id`, computed from the evidence with `t_u = e.record_time`, is not in `inbound`, else `E_REPLAY`.
+4. Every signatory and observer of the contract is registered on this domain, else `E_UNKNOWN_PARTY`.
+5. `A` contains at least one signatory or observer of the contract, else `E_AUTHORIZATION`.
+6. If the link's `inbound` is `PqOnly`, or a quantum day is effective here at `t` (section 16): every authorization of the source submission in `e`, and every authorization of this `Assign` submission, has an empty `pk`, which is to say it used a `Static` lane. Else `inbound[reassignment_id] = Refused` and the outcome is `E_QUANTUM_DAY`. This is the only rejection of an `Assign` that changes state.
+7. No contract with this id is active here, else `E_DUPLICATE`.
+
+Effect: the contract is active on this domain and `inbound[reassignment_id] = Assigned`.
+
+A rejection at steps 1, 2, 4 or 5 decides nothing: the same reassignment can be presented again.
+
+### 15.3 Reclaim, on the source
+
+A refused reassignment returns home. Let `e = evidence.entry`. Interpreted with authority set `A`:
+
+1. `evidence.header.domain` is a peer this domain holds a link record for, active or not, else `E_UNKNOWN_DOMAIN`.
+2. The evidence verifies under that peer's ordering key; `e.envelope` is a `Submission` whose command is `Assign`; `e.outcome` is `E_QUANTUM_DAY`. Else `E_BAD_EVIDENCE`. Because an `Assign` is exempt from rule 11 (section 6.1), `E_QUANTUM_DAY` on an `Assign` is only ever the step 6 refusal, so this outcome proves the target recorded `Refused`.
+3. The `reassignment_id` computed from the inner `Assign` is in `outbound`, else `E_CONTRACT_NOT_ACTIVE`.
+4. `A` contains at least one signatory or observer of the contract, else `E_AUTHORIZATION`.
+
+Effect: the contract is active on this domain again, unchanged, and the `outbound` entry is removed.
+
+### 15.4 Why this is safe
+
+For one `reassignment_id` the target decides exactly once, `Assigned` or `Refused`, and never changes its mind (step 3). The source reactivates the contract only on proof of `Refused`. So a contract is never active on two domains, given that both ordering keys are honest (section 14.3). The proof the target relies on is the source's ML-DSA-65 attestation over a batch header; it does not depend on any classical signature staying unforgeable, so a reassignment made before a quantum day stays provable after it.
+
+### 15.5 In transit
+
+Between an accepted `Unassign` and its `Assign` the contract is active nowhere. If the target has unlinked the source, or is unreachable, it stays that way until the link returns. There is no timeout, because a timeout would compare two domains' clocks (section 7). This is a stated limitation.
+
+## 16. Quantum day across domains
+
+Each domain decides its own quantum day by its own governance (section 9). There is no network-wide record. Coordination is operational: the same `effective_record_time` proposed to each domain and approved by each domain's members.
+
+What the protocol guarantees when domains cut over at different times:
+
+- On a domain whose quantum day is effective, no classical authorization is accepted (rule 11), including on `Assign`, where section 15.2 step 6 enforces it and records a refusal instead of leaving the reassignment undecided.
+- Such a domain also refuses a contract whose `Unassign` was authorized classically on a peer (section 15.2 step 6), and the owner reclaims it (section 15.3) and moves it again from a `Static` lane.
+- A domain MAY apply the same policy to one peer earlier, by linking it with `inbound = PqOnly`.
