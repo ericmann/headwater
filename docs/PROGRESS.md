@@ -40,7 +40,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
 - [x] P2-08 Network scenarios: topology, NetEnv and the runner
 - [x] P2-09 The in-process network environment
-- [ ] P2-10 deploy/compose.network.yaml and demo.sh topology selection
+- [x] P2-10 deploy/compose.network.yaml and demo.sh topology selection
 - [ ] P2-11 The network environment over HTTP
 - [ ] P2-12 Scenario S13: one identity, three domains
 - [ ] P2-13 Scenario S14: links are a governance decision
@@ -262,4 +262,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-09 — eea8e88
 
 demo::net_inproc::NetInProcEnv (domains(who) for direct access); client::DomainsParticipant implements every ParticipantApi method incl. the domain ones; domain clocks 1.3 s apart; NetEnv::adversary() is None.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-10 — 5395faf
+
+deploy/compose.network.yaml (sequencer-coop/bank/main, participant-a/b/c, demo with HW_NETWORK and /governance/<label>); demo.sh picks the compose file from the list's third column. Network stack brought up by hand and torn down: healthy, links Accepted.
 Manual check: none; covered by ./scripts/preflight.sh
