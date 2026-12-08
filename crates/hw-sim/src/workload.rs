@@ -825,9 +825,11 @@ impl Network<'_> {
                 reassignment,
                 ..
             } => {
-                let on_target = self
-                    .find(&reassignment)
-                    .is_some_and(|m| self.models[self.at].contract(&m.contract.id).is_some());
+                // A delayed command could still move the contract away in the same batch.
+                let on_target = self.find(&reassignment).is_some_and(|m| {
+                    self.models[self.at].contract(&m.contract.id).is_some()
+                        && !self.dirs[self.at].contract_tainted(&m.contract.id)
+                });
                 let forgery = if on_target && rng.chance_ppm(SECOND_COPY_PPM) {
                     Some(Forgery::SecondCopy)
                 } else if rng.chance_ppm(TAMPERED_PPM) {

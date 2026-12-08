@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use hw_contracts::iou::IouArgs;
-use hw_ledger::Canonical;
 use hw_ledger::build::new_submission;
+use hw_ledger::hashes::reassignment_id;
+use hw_ledger::state::genesis_state;
+use hw_ledger::{Canonical, InboundDecision, State};
 use hw_sim::invariants::{
-    IndexBook, check_i1, check_i3, check_i4, check_i5, check_i6, check_i6_with, check_i7,
-    recompute_digest,
+    DecisionBook, IndexBook, check_i1, check_i3, check_i4, check_i5, check_i6, check_i6_with,
+    check_i7, check_i9, check_i12, recompute_digest,
 };
 use hw_sim::{
     Expect, FaultRecord, Intent, LaneKind, Model, NodeView, Params, RunResult, Step, StepKind, run,
 };
-use hw_types::batch::{Batch, Entry};
+use hw_types::batch::{Batch, BatchHeader, Entry, Evidence};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::ids::{ContractId, DomainId, PartyId, SubmissionId};
-use hw_types::records::{Command, Envelope, QuantumDay};
+use hw_types::genesis::Genesis;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
+use hw_types::records::{Authorization, Command, Envelope, QuantumDay, Submission};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -398,4 +401,225 @@ fn i7_excuses_a_multi_party_submission_desynced_by_a_fault() {
         )
         .is_none()
     );
+}
+
+// ---- the invariants across domains (SPEC 6.6), on states built by hand ------------------
+
+const HERE: DomainId = DomainId([1; 32]);
+const THERE: DomainId = DomainId([2; 32]);
+
+fn empty(domain: DomainId) -> State {
+    let genesis = Genesis {
+        domain_label: "i".into(),
+        ordering_alg: 5,
+        ordering_pk: vec![1],
+        seal_x25519_pk: [4; 32],
+        seal_mlkem_pk: vec![5],
+        governance: vec![vec![6]],
+        threshold: 1,
+        created_at: 0,
+    };
+    let mut state = genesis_state(&genesis, &Config::default());
+    state.domain = domain;
+    state
+}
+
+fn iou(id: u8, issuer: u8, amount: u64) -> Contract {
+    let args = IouArgs {
+        issuer: PartyId([issuer; 32]),
+        owner: PartyId([issuer; 32]),
+        amount,
+    };
+    Contract {
+        id: ContractId([id; 32]),
+        template: "Iou".into(),
+        args: args.to_bytes(),
+        signatories: Default::default(),
+        observers: Default::default(),
+        created_at: 0,
+    }
+}
+
+/// An accepted `Unassign` of contract `id` from `HERE` towards `THERE`, and its
+/// reassignment id.
+fn unassigned(id: u8) -> (Entry, ReassignmentId) {
+    let contract = iou(id, 1, 10);
+    let entry = Entry {
+        record_time: 7,
+        envelope: Envelope::Submission(Submission {
+            domain: HERE,
+            submission_id: SubmissionId([id; 16]),
+            max_sequencing_time: u64::MAX,
+            command: Command::Unassign {
+                contract_id: contract.id,
+                target: THERE,
+                contract_digest: [0; 32],
+            },
+            authorizations: Vec::new(),
+        }),
+        outcome: 0,
+    };
+    (entry, reassignment_id(&HERE, &THERE, &contract.id, 7))
+}
+
+/// A book that has seen contract 1 leave `HERE` for `THERE`.
+fn book(here: &mut State, there: &State) -> (DecisionBook, ReassignmentId) {
+    let (entry, id) = unassigned(1);
+    let mut book = DecisionBook::new();
+    book.observe(&[entry]);
+    here.outbound.insert(id, iou(1, 1, 10));
+    assert!(book.check_i10(&[here, there]).is_none());
+    (book, id)
+}
+
+#[test]
+fn i9_flags_a_contract_active_on_two_domains() {
+    let (mut here, mut there) = (empty(HERE), empty(THERE));
+    here.contracts.insert(ContractId([1; 32]), iou(1, 1, 10));
+    there.contracts.insert(ContractId([2; 32]), iou(2, 1, 10));
+    assert!(check_i9(&[&here, &there]).is_none());
+    there.contracts.insert(ContractId([1; 32]), iou(1, 1, 10));
+    assert_eq!(check_i9(&[&here, &there]).unwrap().invariant, "I9");
+}
+
+#[test]
+fn i10_flags_a_changed_decision() {
+    for changed in [Some(InboundDecision::Assigned), None] {
+        let (mut here, mut there) = (empty(HERE), empty(THERE));
+        let (mut book, id) = book(&mut here, &there);
+        there.inbound.insert(id, InboundDecision::Refused);
+        assert!(book.check_i10(&[&here, &there]).is_none());
+        match changed {
+            Some(d) => there.inbound.insert(id, d),
+            None => there.inbound.remove(&id),
+        };
+        assert_eq!(book.check_i10(&[&here, &there]).unwrap().invariant, "I10");
+    }
+}
+
+#[test]
+fn i10_flags_reactivation_without_refused() {
+    for decision in [None, Some(InboundDecision::Assigned)] {
+        let (mut here, mut there) = (empty(HERE), empty(THERE));
+        let (mut book, id) = book(&mut here, &there);
+        if let Some(d) = decision {
+            there.inbound.insert(id, d);
+        }
+        here.outbound.remove(&id);
+        assert_eq!(book.check_i10(&[&here, &there]).unwrap().invariant, "I10");
+    }
+    // With the refusal on record it is a reclaim.
+    let (mut here, mut there) = (empty(HERE), empty(THERE));
+    let (mut book, id) = book(&mut here, &there);
+    there.inbound.insert(id, InboundDecision::Refused);
+    here.outbound.remove(&id);
+    assert!(book.check_i10(&[&here, &there]).is_none());
+}
+
+#[test]
+fn i11_flags_a_lost_amount() {
+    let (mut here, mut there) = (empty(HERE), empty(THERE));
+    let (book, id) = book(&mut here, &there);
+    let supply = BTreeMap::from([(PartyId([1; 32]), 10)]);
+    // In transit it still counts.
+    assert!(book.check_i11(&[&here, &there], &supply).is_none());
+    // Assigned, it counts on the target and not in the source's outbound.
+    there.inbound.insert(id, InboundDecision::Assigned);
+    assert_eq!(
+        book.check_i11(&[&here, &there], &supply).unwrap().invariant,
+        "I11"
+    );
+    there.contracts.insert(ContractId([1; 32]), iou(1, 1, 10));
+    assert!(book.check_i11(&[&here, &there], &supply).is_none());
+}
+
+/// A model whose quantum day is effective from record time 5.
+fn after_quantum_day() -> Model {
+    let mut model = Model::new();
+    let day = QuantumDay {
+        domain: THERE,
+        effective_record_time: 5,
+        affected: vec![2, 3],
+        nonce: [1; 16],
+        approvals: vec![],
+    };
+    model.observe(1, &Envelope::QuantumDay(day), Outcome::Accepted);
+    model
+}
+
+fn assign_entry(local_pk: Vec<u8>, source_pk: Vec<u8>, outcome: Outcome) -> Entry {
+    let authorization = |pk: Vec<u8>| Authorization {
+        party: PartyId([1; 32]),
+        delegation_id: DelegationId([1; 32]),
+        index: 0,
+        pk,
+        c_next: [0; 32],
+        sig: vec![],
+    };
+    let (mut unassign, _) = unassigned(1);
+    if let Envelope::Submission(s) = &mut unassign.envelope {
+        s.authorizations = vec![authorization(source_pk)];
+    }
+    let evidence = Evidence {
+        entry: unassign,
+        index: 0,
+        path: vec![],
+        header: BatchHeader {
+            domain: HERE,
+            height: 1,
+            prev_hash: [0; 32],
+            first_time: 7,
+            last_time: 7,
+            entry_root: [0; 32],
+            state_digest: [0; 32],
+            count: 1,
+        },
+        attestation: vec![],
+    };
+    Entry {
+        record_time: 20,
+        envelope: Envelope::Submission(Submission {
+            domain: THERE,
+            submission_id: SubmissionId([9; 16]),
+            max_sequencing_time: u64::MAX,
+            command: Command::Assign {
+                contract: iou(1, 1, 10),
+                evidence: Box::new(evidence),
+            },
+            authorizations: vec![authorization(local_pk)],
+        }),
+        outcome: outcome.to_u8(),
+    }
+}
+
+#[test]
+fn i12_flags_a_classical_acceptance_after_quantum_day() {
+    let model = after_quantum_day();
+    let there = empty(THERE);
+    let clean = assign_entry(vec![], vec![], Outcome::Accepted);
+    assert!(check_i12(&model, &there, 1, &[clean]).is_none());
+    // Classical here, or classical on the source.
+    for (local, source) in [(vec![2], vec![]), (vec![], vec![2])] {
+        let entry = assign_entry(local, source, Outcome::Accepted);
+        assert_eq!(
+            check_i12(&model, &there, 1, &[entry]).unwrap().invariant,
+            "I12"
+        );
+    }
+}
+
+#[test]
+fn i12_flags_a_quantum_day_rejection_without_refused() {
+    let model = after_quantum_day();
+    let mut there = empty(THERE);
+    let entry = assign_entry(vec![2], vec![], Outcome::Rejected(Reject::QuantumDay));
+    assert_eq!(
+        check_i12(&model, &there, 1, std::slice::from_ref(&entry))
+            .unwrap()
+            .invariant,
+        "I12"
+    );
+    let (_, id) = unassigned(1);
+    there.inbound.insert(id, InboundDecision::Refused);
+    assert!(check_i12(&model, &there, 1, &[entry]).is_none());
 }

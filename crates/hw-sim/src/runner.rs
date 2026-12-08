@@ -5,7 +5,8 @@
 
 use crate::faults::{AssignFault, Fault, FaultPlan};
 use crate::invariants::{
-    IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6, check_i7,
+    DecisionBook, IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6, check_i7,
+    check_i9, check_i12,
 };
 use crate::model::{LaneKind, Model, ModelContract, reassignment_id, reclaimed_id};
 use crate::oracle::{Expect, expect};
@@ -16,12 +17,13 @@ use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_contracts::proposal::{Action, MemberArg, RenewArg};
 use hw_contracts::swap::{ByArg, SwapArgs};
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
-use hw_ledger::Applier;
 use hw_ledger::build::{
     ChainSigner, approve_domain_link, approve_quantum_day, assign_command, commitment_at,
     new_domain_link, new_quantum_day, new_submission, reclaim_command, unassign_command,
 };
 use hw_ledger::hashes::domain_id;
+use hw_ledger::state::genesis_state;
+use hw_ledger::{Applier, State};
 use hw_participant::{LaneKind as PartyLaneKind, LaneRequest, NodeError, SubmitError};
 use hw_types::alg::AlgId;
 use hw_types::batch::Batch;
@@ -189,6 +191,9 @@ struct Net {
     book: IndexBook,
     observed: u64,
     seq_restart_pending: bool,
+    /// The domain's ledger, replayed from its log, for the invariants that look across
+    /// domains.
+    ledger: State,
 }
 
 struct Runner {
@@ -199,6 +204,8 @@ struct Runner {
     at: usize,
     /// Each domain's id.
     ids: Vec<DomainId>,
+    /// What I10 and I11 remember.
+    decisions: DecisionBook,
     /// Every reassignment seen to begin.
     moves: std::collections::BTreeMap<ReassignmentId, Move>,
     /// The expectation of each link record sent, by its nonce.
@@ -294,6 +301,7 @@ pub fn run(
                 book: IndexBook::new(),
                 observed: 0,
                 seq_restart_pending: false,
+                ledger: genesis_state(world.genesis_of(d), &world_config),
             }
         })
         .collect();
@@ -304,6 +312,7 @@ pub fn run(
         nets,
         at: 0,
         ids,
+        decisions: DecisionBook::new(),
         moves: std::collections::BTreeMap::new(),
         links_sent: std::collections::BTreeMap::new(),
         held_links: Vec::new(),
@@ -977,7 +986,18 @@ impl Runner {
     /// `execute`, with the acting participant's link open to faults, and every fault it
     /// carries out logged against the step.
     fn run_step(&mut self, intent: usize, step: &Step) -> Result<Vec<SubmissionId>, Failure> {
-        let node = Self::acting_party(step).and_then(|p| self.nets[self.at].dir.host_of(&p));
+        // A forged second copy is never delayed: arriving after the contract had left, it
+        // would be the dishonest operator PROTO 14.3 trusts, not a fault.
+        let forged = matches!(
+            step,
+            Step::Assign {
+                forgery: Some(Forgery::SecondCopy),
+                ..
+            }
+        );
+        let node = Self::acting_party(step)
+            .filter(|_| !forged)
+            .and_then(|p| self.nets[self.at].dir.host_of(&p));
         if let Some(n) = node {
             self.world
                 .set_gate_in(n, self.at, true)
@@ -1665,7 +1685,40 @@ impl Runner {
             self.at = d;
             self.observe_new_batches()?;
         }
-        Ok(())
+        self.check_network()
+    }
+
+    /// I9, I10 and I11, once every domain is up to date.
+    fn check_network(&mut self) -> Result<(), Fail> {
+        if self.nets.len() < 2 {
+            return Ok(());
+        }
+        // Issued and not redeemed, over every domain: a party may redeem where it never
+        // issued.
+        let parties: BTreeSet<PartyId> = self
+            .nets
+            .iter()
+            .flat_map(|n| n.model.parties().iter().copied())
+            .collect();
+        let supply: std::collections::BTreeMap<PartyId, u64> = parties
+            .into_iter()
+            .map(|p| {
+                let issued: u64 = self.nets.iter().map(|n| n.model.issued(&p)).sum();
+                let redeemed: u64 = self.nets.iter().map(|n| n.model.redeemed(&p)).sum();
+                (p, issued.saturating_sub(redeemed))
+            })
+            .collect();
+        let states: Vec<&State> = self.nets.iter().map(|n| &n.ledger).collect();
+        let violation = check_i9(&states)
+            .or_else(|| self.decisions.check_i10(&states))
+            .or_else(|| self.decisions.check_i11(&states, &supply));
+        match violation {
+            Some(mut v) => {
+                v.step = self.current_step;
+                Err(Fail::Violation(v))
+            }
+            None => Ok(()),
+        }
     }
 
     /// A participant that sends a failed command again may sequence it after later steps:
@@ -1766,6 +1819,18 @@ impl Runner {
                 }
             }
             let height = batch.header.height;
+            if self.nets.len() > 1 {
+                let net = &mut self.nets[self.at];
+                for entry in &batch.entries {
+                    self.applier
+                        .apply(&mut net.ledger, entry.record_time, &entry.envelope);
+                }
+                self.decisions.observe(&batch.entries);
+                // Before I5, which sees only this domain's half of an assign.
+                if let Some(v) = check_i12(&net.model, &net.ledger, height, &batch.entries) {
+                    return Err(self.violation_at(v));
+                }
+            }
             let net = &mut self.nets[self.at];
             net.observed = height;
             if let Some(v) = net.book.check(&net.model, height, &batch.entries) {
