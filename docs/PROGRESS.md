@@ -64,7 +64,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
 - [x] P3-10 README and API reference for the network
 - [x] P3-11 Phase 3 end: preflight with the benchmark, push
-- [ ] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
+- [x] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
 - [ ] P4-02 Guide page: domains and links {stream: guide}
 - [ ] P4-03 Guide page: reassignment {stream: guide}
 - [ ] P4-04 Guide page: quantum day across domains {stream: guide}
@@ -393,4 +393,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Phase 3 closed: verify green; ./scripts/preflight.sh --bench PASS (24m05s); S1-S12 goldens equal the merge base.
 Push: FAILED (SSH agent: communication with agent failed; Permission denied (publickey)). Not worked around.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-01 — d078c77
+
+Pages 17-21 created with their flows; guide.rs PAGES 22, FLOWS 20, 23 lifeline names; PENDING list gone; 02-actors has "## The network"; glossary +13 terms; code map rows for PROTO 14-16.
+Guide pages still to update: 10-limitations and 14-white-paper-map still cite C-36 as current.
 Manual check: none; covered by ./scripts/preflight.sh
