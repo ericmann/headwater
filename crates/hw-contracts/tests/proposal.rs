@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use hw_contracts::iou::IouArgs;
-use hw_contracts::proposal::{Action, MemberArg, PROPOSAL, ProposalArgs};
+use hw_contracts::proposal::{Action, MemberArg, PROPOSAL, ProposalArgs, RenewArg};
 use hw_contracts::{Effects, Registry, interpret};
 use hw_types::contract::Contract;
 use hw_types::hash::HashFn;
@@ -218,4 +218,82 @@ fn execute_archives_the_proposal() {
     let (store, id) = store_with(&[1, 2]);
     let fx = run(&store, 10, &exercise(id, "Execute", 1), &[1]).unwrap();
     assert_eq!(fx.archived, vec![id]);
+}
+
+fn renew(id: ContractId, member: u8, expires_at: u64) -> Command {
+    Command::Exercise {
+        contract_id: id,
+        choice: "Renew".into(),
+        args: RenewArg {
+            member: p(member),
+            expires_at,
+        }
+        .to_bytes(),
+    }
+}
+
+#[test]
+fn rule_10_renew_requires_the_proposal_to_have_lapsed() {
+    let (store, id) = store_with(&[1]);
+    assert_eq!(
+        run(&store, EXPIRES - 1, &renew(id, 1, EXPIRES + 100), &[1]).map(|_| ()),
+        Err(Reject::ChoiceFailed)
+    );
+    assert!(run(&store, EXPIRES, &renew(id, 1, EXPIRES + 100), &[1]).is_ok());
+}
+
+#[test]
+fn rule_10_renew_requires_a_later_expiry() {
+    let (store, id) = store_with(&[1]);
+    let now = EXPIRES + 5;
+    for not_later in [EXPIRES, now - 1, now] {
+        assert_eq!(
+            run(&store, now, &renew(id, 1, not_later), &[1]).map(|_| ()),
+            Err(Reject::ChoiceFailed),
+            "{not_later}"
+        );
+    }
+    assert!(run(&store, now, &renew(id, 1, now + 1), &[1]).is_ok());
+}
+
+#[test]
+fn renew_recreates_with_empty_approvals_and_the_new_expiry() {
+    let (store, id) = store_with(&[1, 2]);
+    let fx = run(&store, EXPIRES, &renew(id, 3, EXPIRES + 100), &[3]).unwrap();
+    assert_eq!(fx.archived, vec![id]);
+    assert_eq!(fx.created.len(), 1);
+    let mut want = proposal_args(&[]);
+    want.expires_at = EXPIRES + 100;
+    assert_eq!(fx.created[0].args, want.to_bytes());
+    assert_eq!(fx.created[0].template, "Proposal");
+    assert_eq!(fx.created[0].signatories, auth(&[TREASURY_PARTY, 1, 2, 3]));
+}
+
+#[test]
+fn renew_by_a_non_member_fails() {
+    let (store, id) = store_with(&[1]);
+    assert_eq!(
+        run(&store, EXPIRES, &renew(id, 4, EXPIRES + 100), &[4]).map(|_| ()),
+        Err(Reject::ChoiceFailed)
+    );
+    // And a member's renew needs that member's own authority.
+    assert_eq!(
+        run(&store, EXPIRES, &renew(id, 2, EXPIRES + 100), &[1]).map(|_| ()),
+        Err(Reject::Authorization)
+    );
+}
+
+#[test]
+fn approvals_before_a_renew_no_longer_count() {
+    let (store, id) = store_with(&[1, 2]);
+    let fx = run(&store, EXPIRES, &renew(id, 1, EXPIRES + 100), &[1]).unwrap();
+    let renewed = fx.created[0].clone();
+    let new_id = renewed.id;
+    let store: Store = BTreeMap::from([(new_id, renewed)]);
+    assert_eq!(
+        run(&store, EXPIRES + 1, &exercise(new_id, "Execute", 1), &[1]).map(|_| ()),
+        Err(Reject::ChoiceFailed)
+    );
+    // The same members may approve again.
+    assert!(run(&store, EXPIRES + 1, &exercise(new_id, "Approve", 1), &[1]).is_ok());
 }
