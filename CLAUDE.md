@@ -28,13 +28,15 @@ A proof-of-concept ledger: post-quantum root keys, single-use classical keys beh
 - test: `cargo test --workspace --locked`
 - one filter: `bash -c 'f=$(mktemp); cargo test --workspace --locked -- <filter> >"$f" 2>&1; s=$?; cat "$f"; [ "$s" -eq 0 ] && grep -Eq "test result: ok\. [1-9]" "$f"'` (cargo exits zero when a filter matches nothing; no `tee`, no pipe)
 - build: `docker compose -f deploy/compose.yaml build`
-- scenarios over compose: `./scripts/demo.sh <ids|all>` (extra verify when `deploy/`, `scripts/`, `crates/hw-sequencer/`, `crates/hw-participant/`, `crates/hw-cli/` or `crates/hw-adversary/` is touched; exclusive, up to 30 minutes)
+- scenarios over compose: `./scripts/demo.sh <ids|all>` (extra verify when `deploy/`, `scripts/`, `crates/hw-sequencer/`, `crates/hw-participant/`, `crates/hw-cli/` or `crates/hw-adversary/` is touched; exclusive, up to 45 minutes; each scenario on the topology `hw demo --list` names: `deploy/compose.yaml` or `deploy/compose.network.yaml`, one at a time)
 - scenarios in process: `cargo run -p hw-cli --bin hw -- demo all --in-process`
 - bench: `./scripts/bench.sh` (about ten minutes, never a verify command); `./scripts/bench.sh --quick`, then `hw-bench check` on its result (extra verify for `crates/hw-bench/`)
 - restart and smoke over compose: `./scripts/smoke.sh`, `./scripts/recovery.sh` (extra verify, exclusive, for `deploy/`, `crates/hw-sequencer/`, `crates/hw-participant/`)
-- simulation: `./scripts/soak.sh` (extra verify for `crates/hw-sim/`); one seed: `cargo run --release -p hw-sim --bin hw-sim -- run --seed <n>`
+- simulation: `./scripts/soak.sh` (extra verify for `crates/hw-sim/`); one seed: `cargo run --release -p hw-sim --bin hw-sim -- run --seed <n> [--domains <n>]`
+- goldens: `./scripts/bless-transcripts.sh [--from <dir>] [<id>...]` (S1 to S12 are refused; `--allow-legacy` is never passed)
+- figures: `./scripts/figures.sh` renders `docs/figures/*.mmd` to `out/figures/` (extra verify for `docs/figures/` and `scripts/figures.sh` once it exists)
 - everything: `./scripts/preflight.sh [--quick] [--full] [--no-docker] [--scenarios "<ids>"] [--bench]` (never a verify command; last line `preflight: PASS` or `preflight: FAIL <step>`); `./scripts/fresh-clone.sh` runs it in a clone of `HEAD`
-- never a verify command: `./scripts/check-vectors.sh` (network; `--offline` also runs as a test), `./scripts/check-docs.sh` (network), `./scripts/mutants.sh`, `./scripts/evidence.sh`, `./scripts/tour.sh`, `./scripts/bless-transcripts.sh`
+- never a verify command: `./scripts/check-vectors.sh` (network; `--offline` also runs as a test), `./scripts/check-docs.sh` (network), `./scripts/mutants.sh`, `./scripts/evidence.sh`, `./scripts/tour.sh`, `./scripts/bless-transcripts.sh`, anything under `spikes/` (outside the workspace)
 
 ## Module map
 
@@ -74,11 +76,15 @@ Checked by `docs/kukulu.json` `constraints` (ids in brackets). The patterns are 
 - No test file names a URL beyond loopback, the compose service names or `example.invalid`. [no-network-in-tests]
 - Under `crates/hw-sim/src/` no line matches `SystemTime|Instant::|thread_rng|OsRng|getrandom|os_random|SystemClock`. [sim-reproducible]
 - `crates/hw-sim/src/model.rs` and `oracle.rs` name neither `hw_ledger` nor `hw_contracts::interpreter`. [sim-model-independent-of-ledger]
-- `with_applier`, `restore_with_applier`, `build_batch_with` and `verify_and_replay_with` are named only in `crates/hw-ledger/src/batch.rs` and `lib.rs`, `crates/hw-sequencer/src/core.rs`, `crates/hw-participant/src/node.rs`, those three crates' tests and `crates/hw-sim/`. [applier-hook-only-in-sim]
+- `with_applier`, `restore_with_applier`, `build_batch_with`, `verify_and_replay_with` and `open_with_applier` are named only in `crates/hw-ledger/src/batch.rs` and `lib.rs`, `crates/hw-sequencer/src/core.rs`, `crates/hw-participant/src/node.rs`, those three crates' tests and `crates/hw-sim/`. [applier-hook-only-in-sim]
 - In `docs/video/storyboard.toml` every `narration` is one single-line string with no digit. [no-digits-in-narration, narration-on-one-line]
 - No workflow under `.github/workflows/` has a trigger other than `workflow_dispatch`. [workflow-no-automatic-trigger]
 - Nothing under `crates/` or `scripts/` except `scripts/bless-transcripts.sh` writes, copies or moves a file into `docs/transcripts`. [goldens-written-only-by-bless]
-- No heading under `docs/guide/`, `docs/video/`, `docs/testing/`, `docs/CLAIMS.md` or `docs/api.md` contains the working name. [working-name-not-in-new-headings]
+- No heading under `docs/guide/`, `docs/video/`, `docs/testing/`, `docs/figures/`, `docs/CLAIMS.md`, `docs/api.md`, `docs/spikes/daml-lf.md` or `docs/bench/e2e-parity.md` contains the working name. [working-name-not-in-new-headings]
+- `HW_DEBUG_REASSIGN_PAUSE` is set to `1` only in `deploy/scenarios/S17.env` (`recovery.sh` reads that file). [reassign-pause-only-in-s17]
+- `--allow-legacy` appears only in `scripts/bless-transcripts.sh` and `crates/hw-cli/tests/bless_script.rs`. [no-allow-legacy-flag]
+- No `Cargo.toml`, crate, compose file, script or workflow refers to `spikes/` (`docs/spikes/` is fine). [spikes-outside-workspace]
+- No `static` under any `crates/*/src/` holds a domain id, a sequencer URL, a ledger state, a genesis or a node. [domain-not-a-global]
 
 Checked by scripts and tests, not by a line pattern:
 
@@ -106,6 +112,10 @@ Reviewer checks by reading (structural, no pattern possible):
 - S12 passes by showing the attack succeed: no task changes that scenario, its verdict line or the ordering model.
 - The README, the guide, the claims ledger and the narration name no network, company or production ledger, cite nothing invented, claim no CPU saving and no novelty for the parts, and state no rule `docs/protocol.md` does not.
 - The working name is in no file name, claim id, config key or `tour.json` key added after 0.1.
+- No code compares, subtracts or orders record times of two domains; under `crates/hw-ledger/src/` a foreign record time is used only as bytes inside `reassignment_id` (tested by shifting a source clock by a year).
+- `Assign` and `Reclaim` verify their evidence inside `apply` with `hw_ledger::evidence::verify_evidence`; nothing trusts a participant's check.
+- Ledger state, lanes, keystore lanes, batch logs and HTTP clients are keyed by `domain_id`; the 0.2 single-domain entry points are thin wrappers.
+- S21 passes by showing the contract stuck in transit: no task makes that limitation go away.
 
 ## Task protocols
 
@@ -117,7 +127,7 @@ Reviewer checks by reading (structural, no pattern possible):
 
 **Stream protocol** (tasks with a `Stream:` line). Touch only the task's listed files. Do not edit any `lib.rs` unless the task lists it, any `Cargo.toml`, `Cargo.lock`, or a shared helper such as `tests/common/mod.rs`. If a dependency or module declaration is missing, block the task and say which; do not add it.
 
-**Scenario protocol** (tasks adding `crates/hw-cli/src/demo/s<nn>.rs`). A scenario is `run(env: &mut dyn DemoEnv, t: &mut Transcript)` plus `ID`, `TITLE`, `SETTINGS`; register it in `demo/mod.rs`; add `scenario_s<n>_in_process` to `crates/hw-cli/tests/scenarios.rs`. The k-th `Expect:` line of scenario n in `docs/scenarios.md` is assertion id `S<n>-E<k>`, listed in order in the scenario's `ASSERTIONS`; every check made for it is `t.assert_outcome(id, …)` or `t.assert_that(id, …)` with typed `Outcome`/`Reject` values, and a check that matches no `Expect:` line stays `t.expect(…)`. Each id has a test `negative_s<n>_e<k>` in `crates/hw-cli/tests/negative_controls.rs` that alters, through the `Tamper` decorator of `tests/common/mod.rs`, one value the assertion reads and passes only if exactly that assertion fails. Values that vary between runs go through the typed `measured_*` methods so the normalised transcript is stable; a line that differs between in-process and compose runs is wrapped in `env_dependent` and counted in `crates/hw-cli/tests/golden.rs`. Outcomes are read back from the ledger (submission status or batch entry), never assumed. Scenario-specific numbers from scenarios.md are named constants in the scenario file with a comment citing the scenario; `Config` values come from `env.config()`. Environment-variable names live in `crates/hw-cli/src/envnames.rs`. A scenario needing non-default process settings gets `deploy/scenarios/<id>.env`, used by both the in-process environment and `demo.sh`. Scenarios run `p256` lanes.
+**Scenario protocol** (tasks adding `crates/hw-cli/src/demo/s<nn>.rs`). A scenario is `run(env: &mut dyn DemoEnv, t: &mut Transcript)` plus `ID`, `TITLE`, `SETTINGS`; register it in `demo/mod.rs`; add `scenario_s<n>_in_process` to `crates/hw-cli/tests/scenarios.rs`. The k-th `Expect:` line of scenario n in `docs/scenarios.md` is assertion id `S<n>-E<k>`, listed in order in the scenario's `ASSERTIONS`; every check made for it is `t.assert_outcome(id, …)` or `t.assert_that(id, …)` with typed `Outcome`/`Reject` values, and a check that matches no `Expect:` line stays `t.expect(…)`. Each id has a test `negative_s<n>_e<k>` in `crates/hw-cli/tests/negative_controls.rs` that alters, through the `Tamper` decorator of `tests/common/mod.rs`, one value the assertion reads and passes only if exactly that assertion fails. Values that vary between runs go through the typed `measured_*` methods so the normalised transcript is stable; a line that differs between in-process and compose runs is wrapped in `env_dependent` and counted in `crates/hw-cli/tests/golden.rs`. Outcomes are read back from the ledger (submission status or batch entry), never assumed. Scenario-specific numbers from scenarios.md are named constants in the scenario file with a comment citing the scenario; `Config` values come from `env.config()`. Environment-variable names live in `crates/hw-cli/src/envnames.rs`. A scenario needing non-default process settings gets `deploy/scenarios/<id>.env`, used by both the in-process environment and `demo.sh`. Scenarios run `p256` lanes. Each new scenario also adds its `- **S<n>: <title>**` line to `README.md` and its row to the table of `crates/hw-cli/tests/golden.rs`. A network scenario (S13 onward except S20) is `run(env: &mut dyn NetEnv, t)` with topology `network` or `compose-only`, acts on the domains `coop`, `bank`, `main` of the scenarios.md preamble (links set up by `establish_links` unless the scenario says otherwise), and its controls live in `crates/hw-cli/tests/negative_controls_net.rs` behind `NetTamper` (`tests/common/net.rs`).
 
 **Slow signatures.** One SLH-DSA-SHA2-128s signature costs about 160 ms. Tests use `ml-dsa-65` roots unless SLH-DSA is the point of the test, and never sign with SLH-DSA inside a property test.
 
@@ -129,7 +139,9 @@ Reviewer checks by reading (structural, no pattern possible):
 
 **Defect protocol.** When a new check (simulation, recovery, mutation, golden, guide) exposes a defect in existing code, fix it in the same task in the crate where it lives, even outside the task's listed files; add a regression test named for what found it (`sim_seed_<n>_…` for a simulation seed); say so under Interpretation and pass every changed file to `kukulu_verify`. Simulation defects are also listed in `docs/testing/simulation.md`. If the fix needs more than about 400 lines or would change a rule of `docs/protocol.md`, block the task and describe it. Where code and protocol disagree, the code is fixed if the protocol is right; if the protocol looks wrong, report it in the log entry and change neither. The S12 gap is never a defect.
 
-**Golden protocol.** Files under `docs/transcripts/` are written only by `./scripts/bless-transcripts.sh`. A task whose change alters a normalised transcript runs it, reads the diff it prints, and states under Interpretation why each line changed.
+**Golden protocol.** Files under `docs/transcripts/` are written only by `./scripts/bless-transcripts.sh`. A task whose change alters a normalised transcript runs it, reads the diff it prints, and states under Interpretation why each line changed. The S1 to S12 goldens are the regression test and are never blessed again (`--allow-legacy` is never passed); a task that finds one must change stops and reports a spec issue. A new scenario's golden is blessed by naming its id; a compose-only scenario's golden is copied from a compose run with `--from out/transcripts <id>`.
+
+**Vocabulary protocol.** The guide and API tests require every `Reject` code, tag, `Config` key, participant or sequencer route and `hw` subcommand to appear in the guide, and every route in `docs/api.md`. A task that adds one adds it in the same task: codes to the rejection-code table of `docs/guide/05-submissions.md`, tags to the tag table of `docs/guide/03-cryptography.md`, keys to the `## Configuration` table and routes and subcommands to `docs/guide/11-running-and-operating.md`, routes also under their own heading in `docs/api.md`, each with one plain line from PROTO or the code.
 
 **Guide page protocol** (tasks writing `docs/guide/*.md`). Reference documentation for an engineer who knows what a hash and a signature are and has read nothing else here: complete, plain, ordered for lookup, no selling. A page starts with one `# ` heading and one paragraph saying what it covers and which sections it explains, cited as `PROTO §n`. It states no rule the protocol does not and takes every fact from `docs/protocol.md` and the code as built; a number comes from the code, `docs/bench/thresholds.toml` or `docs/bench/RESULTS.md`, and a measured one cites its claim id (`C-nn`). Rejection codes, tags, config keys, routes (`METHOD /path`), commands (`hw <words>`), file paths and test names are in backticks, spelled as the code has them. A term of art is bold on first use and nothing else is bold. Diagrams are fenced `mermaid` blocks; a required flow is a `sequenceDiagram` directly after `<!-- flow: <id> -->`, its lifelines are names from `## Names used in diagrams` in `02-actors.md`, its HTTP labels are routes of `docs/api.md`. Flow ids: `party-registration`, `chain-delegation`, `submission-end-to-end`, `key-chain-three-submissions`, `pipelining-drop-reanchor`, `revocation-supersession`, `evidence-offline`, `multi-party-authorize`, `treasury-propose-approve-execute`, `quantum-day-cutover`, `moving-the-date`, `adversary-attacks`, `ordering-race-forgery-first`, `ordering-race-honest-first`, `participant-restart-catch-up`. No network, company or production ledger is named ("a production ledger" where one is needed); standards, published papers and the prior-art projects of `15-prior-art.md` may be. Only `14-white-paper-map.md` mentions the white paper; no page mentions the blog. Check the page's diagrams with `./scripts/check-docs.sh <file>` when that script exists.
 
@@ -181,6 +193,47 @@ Codebase notes from 0.1:
 - `serde_json` needs `float_roundtrip` for an `f64` results file to round-trip exactly.
 - A shell helper that assigns a variable another loop uses silently clobbers it; declare loop variables `local`.
 - Edition 2024 clippy demands let-chains and `is_multiple_of`; run `cargo clippy` before `kukulu_verify`.
+
+## Flight headwater-0-3 notes
+
+A protocol flight (`docs/SPEC.md` 0.3): PROTO §14 to §16 (domains, links, reassignment, staggered quantum days) are implemented; `docs/protocol.md` and `docs/scenarios.md` are the owner's and are not edited. Every 0.1 record, rule and rejection code keeps its encoding and meaning; `BatchHeader` and `state_digest` are unchanged; a 0.2 batch log replays to the same digest (`crates/hw-ledger/tests/replay_0_2.rs`). "0.2 SPEC" and "0.2 SUMMARY" are under `docs/flights/headwater-0-2/`. Every task logs `Manual check: none; covered by ./scripts/preflight.sh` except the spike report.
+
+Principles added by SPEC 3.21 to 3.25:
+
+- [ ] No clock crosses a domain: record times of two domains are never compared, subtracted or ordered.
+- [ ] A domain is a value, not a global: state, lanes, logs and clients are keyed by `domain_id`.
+- [ ] Old goldens are the regression test: S1 to S12 run on the 0.1 topology and are never blessed again.
+- [ ] Evidence is verified where it is used: inside `apply`, by the function `hw evidence verify` calls.
+- [ ] Spikes do not ship: `spikes/` is outside the workspace and no verify command builds it.
+
+New paths and names:
+
+| Path | Holds |
+|---|---|
+| `crates/hw-types/` | `ReassignmentId`; `Command::{Unassign, Assign, Reclaim}` (variants 2 to 4); `Envelope::DomainLink` (5); `Inbound`; 28 `Reject` codes (`Outcome::to_u8` 1 to 28); 19 tags |
+| `crates/hw-ledger/src/` | `links` (PROTO §14.2), `reassign` (§15: `outbound`, `inbound`, the three commands); `hashes::{contract_digest, reassignment_id, domain_link_hash}` |
+| `crates/hw-contracts/src/` | `Template::reassigners`; `swap` (`Swap`: `Settle`, `Cancel`); `Proposal.Renew`; `Ctx::fetch` |
+| `crates/hw-participant/src/` | `domains` (`Domains`, `parse_domains`), `reassign/` (orchestrator, `journal`); `Keystore` is a shared handle; `Participant::open` / `open_with_applier` with `NodeParts` |
+| `crates/hw-cli/src/` | `network` (new `hw` commands); `demo/net_env` (`NetEnv`, `Domain`, `establish_links`), `demo/net_inproc`, `demo/net_http_env`, `demo/s13`…`s21` |
+| `deploy/compose.network.yaml` | `sequencer-coop`, `sequencer-bank`, `sequencer-main`, `participant-a` (coop, main), `participant-b` (bank, main), `participant-c` (main), `demo` |
+| `docs/figures/`, `scripts/figures.sh` | standalone Mermaid figures, rendered to `out/figures/` |
+| `spikes/daml-lf/` | the Daml-LF spike (Daml sources, DAR, reader with its own `[workspace]`); report `docs/spikes/daml-lf.md` |
+
+Facts tasks rely on:
+
+- Participant routes are under `/v1/`: new `GET /v1/domains`, `GET /v1/links`, `GET /v1/reassignments`, `POST /v1/reassign`, `POST /v1/reclaim`, `GET /v1/parties/{id}/registration`, `POST /v1/registrations`; every 0.2 route takes `?domain=<label or hex>` and answers 400 with the labels when it needs one and several are followed.
+- Data directory: `<data>/keystore/`, `<data>/<domain id hex>/batches.log`, `<data>/reassign.journal`; a single-domain participant with `<data>/batches.log` keeps the 0.2 layout.
+- Journal states `Started`, `Unassigned`, `Assigned`, `Refused`, `Reclaimed`, `Failed(code)`; appended and fsynced before each submission the next state depends on. `HW_DEBUG_REASSIGN_PAUSE=1` exits the participant with status 75 after an unassign it started; network participants have `restart: on-failure`.
+- `hw reassign` exits 0 when the assign is `Accepted`, 3 when the unassign was accepted and the assign is pending or rejected, 1 otherwise.
+- Network map: `HW_NETWORK` = `label=url,...` (the `participant.domains` format); governance keys of domain `d` under `<HW_GOVERNANCE_DIR>/<d>/`.
+- `hw demo --list` prints `id`, title and topology (`single`, `network`, `compose-only`); in-process runs skip compose-only scenarios (S17) with a note.
+- Interim lists with self-checks: `NOT_YET_BUILT` in `crates/hw-cli/tests/coverage.rs` (each scenario task removes its id; S17's task deletes it) and `PENDING_GUIDE_SECTIONS` in `crates/hw-cli/tests/guide.rs` (deleted by P4-01). Never add to them.
+- S17's assertions are a pure `judge` over recorded observations; its controls tamper `crates/hw-cli/tests/fixtures/S17.observations.json`.
+- `hw-bench thresholds --only <prefix>` rewrites only keys under the prefix; never re-baseline keys a task does not name.
+- `hw-sim` multi-domain worlds use one `Participant::open_with_applier` per (node, domain) over the node's `Keystore`; domain `k`'s clock starts `k` years after domain 0; `hw-sim soak` alternates one-domain and multi-domain seeds.
+- Guide lifelines added for 0.3: `Party M`, `Party CU`, `Party BK`, `Party K`, `Sequencer coop`, `Sequencer bank`, `Sequencer main`, `Coop governance`, `Bank governance`, `Main governance`. Flow ids added: `link-establishment`, `reassignment`, `reassignment-refused-reclaim`, `cross-domain-settlement`, `accumulating-authorization-round`.
+- This host is macOS on Apple silicon with Docker Desktop (start it before any compose verify) and GNU coreutils first on `PATH`; `hw-bench`'s machine description falls back to `sysctl` where `/proc` is absent.
+- `CHANGELOG.md` `## [0.3.0]` says `Breaking: yes` and has a `### Breaking changes` subsection; phase-end tasks extend it.
 
 ## Commit template
 

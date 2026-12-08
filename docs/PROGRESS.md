@@ -1,0 +1,85 @@
+# Headwater 0.3 build progress
+
+Branch: (set by implement)
+Started: (set by implement)
+
+## Tasks
+
+- [ ] P0-01 Green baseline against the amended documents and this host
+- [ ] P0-02 Workspace version 0.3.0 and the 0.3.0 changelog entry
+- [ ] P0-03 bless-transcripts.sh takes ids, copies from a run, and refuses legacy ids
+- [ ] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
+- [ ] P0-05 Types for domains and reassignment
+- [ ] P0-06 Proposal.Renew
+- [ ] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
+- [ ] P0-08 End-to-end parity: find the cause
+- [ ] P0-09 End-to-end parity: one load generator for every mode
+- [ ] P0-10 End-to-end parity: evidence run and re-baseline
+- [ ] P0-11 Phase 0 end: preflight with the benchmark, push
+- [ ] P1-01 Config keys of SPEC 5 and the sequencer's domain label
+- [ ] P1-02 reassigners on every template, and Swap
+- [ ] P1-03 Domain links (PROTO §14.2)
+- [ ] P1-04 Unassign (PROTO §15.1) and the reassignment state
+- [ ] P1-05 Assign (PROTO §15.2)
+- [ ] P1-06 Reclaim (PROTO §15.3), apply properties and the record-size check
+- [ ] P1-07 Participant: shared keystore and registration relay
+- [ ] P1-08 hw-sim: a world of several domains
+- [ ] P1-09 hw-sim: model and oracle for links and reassignment
+- [ ] P1-10 hw-sim: link, reassignment and relay workload
+- [ ] P1-11 hw-sim: swap and renew workload, reassignment faults
+- [ ] P1-12 hw-sim: invariants I9 to I12 and sabotage tests
+- [ ] P1-13 hw-sim: multi-domain seeds, soak and simulation docs
+- [ ] P1-14 Mutation pass over the 0.3 ledger code
+- [ ] P1-15 Phase 1 end: quick preflight and soak, push
+- [ ] P2-01 Participant: one node per followed domain
+- [ ] P2-02 Participant API: domain selection, domains, links, registration relay
+- [ ] P2-03 Reassignment orchestrator and journal
+- [ ] P2-04 Orchestrator routes, resume on start and the pause switch
+- [ ] P2-05 hw CLI: --domain, domains, links, reassignments, register --relay
+- [ ] P2-06 hw CLI: link and governance quantum-day --domains
+- [ ] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
+- [ ] P2-08 Network scenarios: topology, NetEnv and the runner
+- [ ] P2-09 The in-process network environment
+- [ ] P2-10 deploy/compose.network.yaml and demo.sh topology selection
+- [ ] P2-11 The network environment over HTTP
+- [ ] P2-12 Scenario S13: one identity, three domains
+- [ ] P2-13 Scenario S14: links are a governance decision
+- [ ] P2-14 Scenario S15: a contract moves to the shared domain
+- [ ] P2-15 Scenario S16: a reassignment cannot be forged, replayed or bent
+- [ ] P2-16 Scenario S18: a credit-union member settles with a bank customer
+- [ ] P2-17 Scenario S19: domains reach quantum day at different times
+- [ ] P2-18 Scenario S21: a contract left in transit
+- [ ] P2-19 Scenario S17: the participant finishes what it started (compose only)
+- [ ] P2-20 smoke.sh checks the network topology
+- [ ] P2-21 recovery.sh: reassignment across restarts
+- [ ] P2-22 Phase 2 end: preflight green, push
+- [ ] P3-01 Reassignment sizes
+- [ ] P3-02 Reassignment round-trip benchmark
+- [ ] P3-03 Domain scaling benchmark
+- [ ] P3-04 Accumulating authorization benchmark
+- [ ] P3-05 Tuning: bench.reassign_count
+- [ ] P3-06 Tuning: reassign.wait_ms
+- [ ] P3-07 Tuning: limits.max_record_bytes
+- [ ] P3-08 Evidence run and baselines for the 0.3 measurements
+- [ ] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
+- [ ] P3-10 README and API reference for the network
+- [ ] P3-11 Phase 3 end: preflight with the benchmark, push
+- [ ] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
+- [ ] P4-02 Guide page: domains and links {stream: guide}
+- [ ] P4-03 Guide page: reassignment {stream: guide}
+- [ ] P4-04 Guide page: quantum day across domains {stream: guide}
+- [ ] P4-05 Guide page: accumulating authorization {stream: guide}
+- [ ] P4-06 Guide page: running the network {stream: guide}
+- [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
+- [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
+- [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
+- [ ] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
+- [ ] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
+- [ ] P4-12 Spike: Daml-LF report {stream: daml-spike}
+- [ ] P4-13 Figures: Mermaid sources and their parse check
+- [ ] P4-14 scripts/figures.sh
+- [ ] P4-15 Phase 4 end: fresh clone and the CI dispatch
+
+## Log
+
+(one entry per task, appended by implement)
