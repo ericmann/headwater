@@ -27,7 +27,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-09 hw-sim: model and oracle for links and reassignment
 - [x] P1-10 hw-sim: link, reassignment and relay workload
 - [x] P1-11 hw-sim: swap and renew workload, reassignment faults
-- [ ] P1-12 hw-sim: invariants I9 to I12 and sabotage tests
+- [x] P1-12 hw-sim: invariants I9 to I12 and sabotage tests
 - [ ] P1-13 hw-sim: multi-domain seeds, soak and simulation docs
 - [ ] P1-14 Mutation pass over the 0.3 ledger code
 - [ ] P1-15 Phase 1 end: quick preflight and soak, push
@@ -194,4 +194,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-11 — bd568cb
 
 SwapCreate/Settle/Renew (NETWORK kinds, now 10); faults::AssignFault (six) with FaultPlan::roll_assign; model handles Swap and Renew. Interpretation: delayed/re-signed network commands get a "delayed" fault record and are only held to at-most-once. Accepted assigns are rare in the workload (~5 per 300 steps over 3 domains).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-12 — e58dd83
+
+invariants::{check_i9, DecisionBook (check_i10, check_i11), check_i12}; the runner keeps each domain's replayed State (Net.ledger) when domains > 1. Soak (5 of 10 seeds multi-domain, 2000 steps) passes with I9-I12.
 Manual check: none; covered by ./scripts/preflight.sh
