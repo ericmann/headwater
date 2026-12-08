@@ -75,6 +75,11 @@ pub struct Domains {
     pub(crate) journal: Journal,
     /// Those whose current submission did not leave this process.
     pub(crate) unsent: BTreeSet<u64>,
+    /// Those this process started, which `HW_DEBUG_REASSIGN_PAUSE` applies to.
+    pub(crate) started_here: BTreeSet<u64>,
+    /// Those the pause has stopped.
+    pub(crate) paused: BTreeSet<u64>,
+    pub(crate) pause: Option<Box<dyn FnMut() + Send>>,
 }
 
 impl Domains {
@@ -96,6 +101,9 @@ impl Domains {
             labels: BTreeMap::new(),
             journal: Journal::in_memory(),
             unsent: BTreeSet::new(),
+            started_here: BTreeSet::new(),
+            paused: BTreeSet::new(),
+            pause: None,
         };
         let one = specs.len() == 1;
         for spec in specs {
@@ -147,6 +155,9 @@ impl Domains {
             labels: BTreeMap::from([(label, id)]),
             journal: Journal::in_memory(),
             unsent: BTreeSet::new(),
+            started_here: BTreeSet::new(),
+            paused: BTreeSet::new(),
+            pause: None,
         }
     }
 

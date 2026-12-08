@@ -166,9 +166,17 @@ impl Domains {
             last_code: None,
         };
         self.write(&entry)?;
+        self.started_here.insert(entry.local_id);
         let command = unassign_command(&entry.contract, to);
         self.send(entry.local_id, from, party, command, sent)?;
         Ok(entry)
+    }
+
+    /// The debug switch of scenario S17: `stop` is called once a reassignment this
+    /// process started is journaled `Unassigned`, and its assign is not sent. The binary
+    /// exits there; resumed reassignments never pause.
+    pub fn set_reassign_pause(&mut self, stop: Box<dyn FnMut() + Send>) {
+        self.pause = Some(stop);
     }
 
     /// Send one journaled submission. A link that is down or a party with no lane free is
@@ -201,6 +209,9 @@ impl Domains {
     pub fn step_reassignments(&mut self) -> Result<(), ReassignError> {
         let ids: Vec<u64> = self.journal.entries().map(|e| e.local_id).collect();
         for id in ids {
+            if self.paused.contains(&id) {
+                continue;
+            }
             let Some(entry) = self.journal.entry(id).cloned() else {
                 continue;
             };
@@ -252,6 +263,13 @@ impl Domains {
             entry.last_code = None;
             self.unsent.remove(&entry.local_id);
             self.write(&entry)?;
+            if self.started_here.contains(&entry.local_id)
+                && let Some(stop) = &mut self.pause
+            {
+                self.paused.insert(entry.local_id);
+                stop();
+                return Ok(());
+            }
             return self.step_unassigned(entry);
         }
         let mut sent = vec![entry.unassign_submission];

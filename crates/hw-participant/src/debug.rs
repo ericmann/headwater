@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Debug hooks, honoured only when configured (scenario S7 sets `HW_DEBUG_DROP`).
+//! Debug hooks, honoured only when configured (scenario S7 sets `HW_DEBUG_DROP`,
+//! scenario S17 `HW_DEBUG_REASSIGN_PAUSE`).
 //! This module parses the setting; the binary reads the environment and passes it in.
 
 use hw_types::ids::DelegationId;
@@ -60,5 +61,17 @@ impl DebugHooks {
     /// The hook fires once.
     pub fn fire(&mut self) {
         self.drop = None;
+    }
+}
+
+/// Parse `HW_DEBUG_REASSIGN_PAUSE` (scenario S17): `1` pauses, `0`, empty or unset does
+/// not, and anything else is refused.
+pub fn parse_reassign_pause(spec: Option<&str>) -> Result<bool, String> {
+    match spec {
+        None | Some("" | "0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(other) => Err(format!(
+            "HW_DEBUG_REASSIGN_PAUSE {other:?}: expected 1 or 0"
+        )),
     }
 }

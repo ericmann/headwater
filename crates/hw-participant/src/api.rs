@@ -6,20 +6,25 @@
 use crate::domains::Domains;
 use crate::lanes::{LaneKind, LaneRequest, SubmitError};
 use crate::node::{NodeError, Participant, SubmissionStatus};
+use crate::reassign::ReassignError;
+use crate::reassign::journal::{JournalEntry, ReassignState};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use hw_ledger::InboundDecision;
 use hw_types::alg::AlgId;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
-use hw_types::ids::{DelegationId, PartyId, SubmissionId};
+use hw_types::ids::{ContractId, DelegationId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{Authorization, Command, Inbound, LaneStatus, Scope};
+use hw_types::reject::Reject;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 #[derive(Clone)]
 pub struct ApiState {
@@ -82,6 +87,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/v1/links", get(links))
         .route("/v1/parties/{id}/registration", get(registration))
         .route("/v1/registrations", post(relay))
+        .route("/v1/reassign", post(reassign))
+        .route("/v1/reclaim", post(reclaim))
+        .route("/v1/reassignments", get(reassignments))
         .route("/debug/held", get(debug_held))
         .with_state(state)
 }
@@ -632,4 +640,205 @@ async fn relay(State(app): State<ApiState>, Query(q): Params, body: Bytes) -> Re
         Ok(Err(r)) => *r,
         Err(e) => bad_resp(e),
     }
+}
+
+/// A journal entry as the API shows it.
+fn entry_json(domains: &Domains, e: &JournalEntry) -> Value {
+    let name = |id| {
+        domains
+            .label_of(id)
+            .map_or_else(|| id.to_hex(), str::to_string)
+    };
+    json!({
+        "local_id": e.local_id,
+        "reassignment_id": e.reassignment_id.map(|r| r.to_hex()),
+        "contract_id": e.contract_id.to_hex(),
+        "from": name(&e.from),
+        "to": name(&e.to),
+        "party": e.party.to_hex(),
+        "state": e.state.name(),
+        "code": e.last_code.map(|c| c.as_str()),
+        "states": domains
+            .journal()
+            .states(e.local_id)
+            .iter()
+            .map(ReassignState::name)
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn reassign_error(e: &ReassignError) -> Response {
+    let status = match e {
+        ReassignError::UnknownDomain => StatusCode::BAD_REQUEST,
+        ReassignError::UnknownParty
+        | ReassignError::NotActive
+        | ReassignError::UnknownReassignment => StatusCode::NOT_FOUND,
+        ReassignError::WrongState(_) => StatusCode::CONFLICT,
+        ReassignError::Submit(s) => return submit_error(s),
+        ReassignError::Journal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    json_response(status, json!({ "error": e.to_string() }))
+}
+
+/// Answer with the entry once `done` says so, or after `reassign.wait_ms`. The
+/// reassignment goes on either way: nothing is abandoned when the wait ends.
+async fn answer_when(
+    app: ApiState,
+    local_id: u64,
+    done: impl Fn(&JournalEntry) -> bool,
+) -> Response {
+    let (wait, pause) = {
+        let domains = lock(&app);
+        let config = domains
+            .ids()
+            .first()
+            .and_then(|id| domains.node(id))
+            .map(|n| n.config().clone())
+            .unwrap_or_default();
+        (
+            Duration::from_millis(config.reassign.wait_ms),
+            Duration::from_millis(config.batch.interval_ms.max(1)),
+        )
+    };
+    let watch = async {
+        while !lock(&app).journal().entry(local_id).is_some_and(&done) {
+            tokio::time::sleep(pause).await;
+        }
+    };
+    // A wait that runs out is not an error.
+    let _ = tokio::time::timeout(wait, watch).await;
+    let domains = lock(&app);
+    match domains.journal().entry(local_id) {
+        Some(e) => json_response(StatusCode::OK, entry_json(&domains, e)),
+        None => reassign_error(&ReassignError::UnknownReassignment),
+    }
+}
+
+async fn reassign(State(app): State<ApiState>, body: Bytes) -> Response {
+    let parsed = parse_object(&body).and_then(|m| {
+        Ok((
+            hex_id::<32>(str_field(&m, "contract_id")?, "contract id").map(ContractId)?,
+            str_field(&m, "from")?.to_string(),
+            str_field(&m, "to")?.to_string(),
+            party_id(str_field(&m, "party")?)?,
+        ))
+    });
+    let (contract, from, to, party) = match parsed {
+        Ok(p) => p,
+        Err(r) => return *r,
+    };
+    let shared = app.clone();
+    let started = tokio::task::spawn_blocking(move || {
+        let mut domains = lock(&shared);
+        let from = domains.resolve(Some(&from)).map_err(bad)?;
+        let to = domains.resolve(Some(&to)).map_err(bad)?;
+        // Asking again for a move that waits on a missing registration retries it.
+        let waiting = domains
+            .journal()
+            .entries()
+            .find(|e| {
+                e.contract_id == contract
+                    && e.from == from
+                    && e.to == to
+                    && e.state == ReassignState::Unassigned
+                    && e.last_code == Some(Reject::UnknownParty)
+            })
+            .map(|e| e.local_id);
+        match waiting {
+            Some(id) => domains.retry_reassignment(id),
+            None => domains.start_reassignment(contract, from, to, party),
+        }
+        .map_err(|e| Box::new(reassign_error(&e)))
+    })
+    .await;
+    match started {
+        Ok(Ok(entry)) => {
+            // A retry is answered once its assign is, a new move once its unassign is.
+            let retry = entry.state == ReassignState::Unassigned;
+            let sent = entry.assign_submissions.len();
+            answer_when(app, entry.local_id, move |e| {
+                if retry {
+                    e.state != ReassignState::Unassigned
+                        || (e.last_code.is_some() && e.assign_submissions.len() >= sent)
+                } else {
+                    e.state != ReassignState::Started
+                }
+            })
+            .await
+        }
+        Ok(Err(r)) => *r,
+        Err(e) => bad_resp(e),
+    }
+}
+
+async fn reclaim(State(app): State<ApiState>, body: Bytes) -> Response {
+    let parsed = parse_object(&body).and_then(|m| {
+        Ok((
+            hex_id::<32>(str_field(&m, "reassignment_id")?, "reassignment id")
+                .map(ReassignmentId)?,
+            party_id(str_field(&m, "party")?)?,
+        ))
+    });
+    let (id, party) = match parsed {
+        Ok(p) => p,
+        Err(r) => return *r,
+    };
+    let shared = app.clone();
+    let started = tokio::task::spawn_blocking(move || {
+        lock(&shared)
+            .reclaim_reassignment(id, party)
+            .map_err(|e| Box::new(reassign_error(&e)))
+    })
+    .await;
+    match started {
+        Ok(Ok(entry)) => {
+            let before = entry.last_code;
+            answer_when(app, entry.local_id, move |e| {
+                e.state != ReassignState::Refused || e.last_code != before
+            })
+            .await
+        }
+        Ok(Err(r)) => *r,
+        Err(e) => bad_resp(e),
+    }
+}
+
+async fn reassignments(State(app): State<ApiState>, Query(q): Params) -> Response {
+    let found = on_node(&app, &q, |n| {
+        let state = n.state();
+        let outbound: Vec<Value> = state
+            .outbound
+            .iter()
+            .map(|(id, c)| json!({ "reassignment_id": id.to_hex(), "contract_id": c.id.to_hex() }))
+            .collect();
+        let inbound: Vec<Value> = state
+            .inbound
+            .iter()
+            .map(|(id, decision)| {
+                json!({
+                    "reassignment_id": id.to_hex(),
+                    "decision": match decision {
+                        InboundDecision::Assigned => "Assigned",
+                        InboundDecision::Refused => "Refused",
+                    },
+                })
+            })
+            .collect();
+        (state.domain, outbound, inbound)
+    });
+    let (domain, outbound, inbound) = match found {
+        Ok(f) => f,
+        Err(r) => return *r,
+    };
+    let domains = lock(&app);
+    let journal: Vec<Value> = domains
+        .journal()
+        .entries()
+        .filter(|e| e.from == domain || e.to == domain)
+        .map(|e| entry_json(&domains, e))
+        .collect();
+    json_response(
+        StatusCode::OK,
+        json!({ "outbound": outbound, "inbound": inbound, "journal": journal }),
+    )
 }

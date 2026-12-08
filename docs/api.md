@@ -298,6 +298,63 @@ registration: the root signature in it is what the ledger checks.
 `200` with both; `400` when the bytes are not a registration; `502` when the sequencer cannot be
 reached.
 
+### POST /v1/reassign
+
+Move a contract from one followed domain to another: the participant submits the `Unassign` on
+the source, then the `Assign` on the target with the source's evidence. It needs no `domain`.
+
+| Request field | Type | Required | Meaning |
+|---|---|---|---|
+| `contract_id` | string | yes | the contract, active on the source |
+| `from` | string | yes | the source, by label or hex domain id |
+| `to` | string | yes | the target |
+| `party` | string | yes | the party that authorizes both submissions |
+
+The answer is the journal entry, given once the unassign is in a batch or after
+`reassign.wait_ms`. A reassignment still `Started` then is pending, and goes on. Asking again for
+a move whose assign was rejected `E_UNKNOWN_PARTY` sends the assign again.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `local_id` | integer | the participant's number for the reassignment |
+| `reassignment_id` | string or null | the id both ledgers know it by, once unassigned |
+| `contract_id` | string | the contract |
+| `from` | string | the source's label |
+| `to` | string | the target's label |
+| `party` | string | the party that started it |
+| `state` | string | `Started`, `Unassigned`, `Assigned`, `Refused`, `Reclaimed` or `Failed` |
+| `code` | string or null | the last rejection code, while the move is not complete |
+| `states` | array | the states it has been through, in order |
+
+`200` with the entry; `404` when the contract is not active on the source or the party is not
+held here; `400` on a bad id or an unknown domain; `429` when no lane is free.
+
+### POST /v1/reclaim
+
+Reclaim, on its source, a reassignment the target refused. The participant never does this
+unasked. It needs no `domain`.
+
+| Request field | Type | Required | Meaning |
+|---|---|---|---|
+| `reassignment_id` | string | yes | from a journal entry in state `Refused` |
+| `party` | string | yes | the party that authorizes the reclaim |
+
+`200` with the journal entry, once the reclaim is in a batch or after `reassign.wait_ms`; `404`
+for a reassignment this participant did not start; `409` when it is not `Refused`.
+
+### GET /v1/reassignments
+
+What the named domain's ledger holds about reassignments, and this participant's own journal
+entries that leave it or arrive at it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outbound` | array | contracts that have left: `reassignment_id` and `contract_id` |
+| `inbound` | array | what this domain decided: `reassignment_id` and `decision`, `Assigned` or `Refused` |
+| `journal` | array | journal entries, as `POST /v1/reassign` answers them |
+
+`200` with the object; `400` when the domain is not named and several are followed.
+
 ### GET /debug/held
 
 The submissions the participant signed and was told not to send. Served only when the participant

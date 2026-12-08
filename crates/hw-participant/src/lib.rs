@@ -16,7 +16,7 @@ pub mod node;
 pub mod reassign;
 
 pub use api::{ApiState, router};
-pub use debug::{DebugHooks, LaneSelector};
+pub use debug::{DebugHooks, LaneSelector, parse_reassign_pause};
 pub use domains::{DomainSpec, DomainSummary, Domains, parse_domains};
 pub use escrow::EscrowSink;
 pub use http_link::HttpLink;

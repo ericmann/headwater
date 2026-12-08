@@ -130,6 +130,9 @@ A participant:
 - [`GET /v1/links`](../api.md#get-v1links)
 - [`GET /v1/parties/{id}/registration`](../api.md#get-v1partiesidregistration)
 - [`POST /v1/registrations`](../api.md#post-v1registrations)
+- [`POST /v1/reassign`](../api.md#post-v1reassign)
+- [`POST /v1/reclaim`](../api.md#post-v1reclaim)
+- [`GET /v1/reassignments`](../api.md#get-v1reassignments)
 - [`GET /v1/health`](../api.md#get-v1health-1)
 - [`GET /debug/held`](../api.md#get-debugheld)
 

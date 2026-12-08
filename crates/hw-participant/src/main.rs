@@ -6,13 +6,18 @@
 
 use hw_crypto::random::os_random;
 use hw_participant::{
-    ApiState, DebugHooks, Domains, HttpLink, SequencerLink, parse_domains, router,
+    ApiState, DebugHooks, Domains, HttpLink, SequencerLink, parse_domains, parse_reassign_pause,
+    router,
 };
 use hw_sequencer::SystemClock;
 use hw_sequencer::boot::{data_dir, load_config};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::signal::unix::{SignalKind, signal};
+
+/// The exit status of a participant paused by `HW_DEBUG_REASSIGN_PAUSE`: a temporary
+/// failure, which a restart policy of `on-failure` answers with a restart.
+const PAUSED_STATUS: i32 = 75;
 
 /// Where the participant API listens unless `HW_LISTEN` says otherwise.
 const DEFAULT_LISTEN: &str = "0.0.0.0:7100";
@@ -79,6 +84,25 @@ async fn run() -> Result<(), String> {
         }
         urls.push((id, spec.url.clone()));
     }
+    let pause = std::env::var("HW_DEBUG_REASSIGN_PAUSE").ok();
+    if parse_reassign_pause(pause.as_deref())? {
+        domains.set_reassign_pause(Box::new(|| {
+            println!("hw-participant: paused by HW_DEBUG_REASSIGN_PAUSE after the unassign");
+            std::process::exit(PAUSED_STATUS);
+        }));
+    }
+    // Catch up, which replaces the lanes a restart stopped, then pick up what the
+    // journal left unfinished.
+    for id in domains.ids() {
+        if let Some(node) = domains.node_mut(&id)
+            && let Err(e) = node.sync(0)
+        {
+            eprintln!("hw-participant: {e}");
+        }
+    }
+    if let Err(e) = domains.resume_reassignments() {
+        eprintln!("hw-participant: reassignment: {e}");
+    }
     let domains = Arc::new(Mutex::new(domains));
 
     // One poller per domain: it long-polls on its own link, outside the lock, then
@@ -111,6 +135,9 @@ async fn run() -> Result<(), String> {
                         }
                         // Failed commands may now have capacity somewhere.
                         n.pump_resubmissions();
+                        if let Err(e) = d.step_reassignments() {
+                            eprintln!("hw-participant: reassignment: {e}");
+                        }
                     }
                     Err(e) => {
                         eprintln!("hw-participant: batch feed: {e}");
