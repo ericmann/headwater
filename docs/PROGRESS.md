@@ -44,7 +44,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-11 The network environment over HTTP
 - [x] P2-12 Scenario S13: one identity, three domains
 - [x] P2-13 Scenario S14: links are a governance decision
-- [ ] P2-14 Scenario S15: a contract moves to the shared domain
+- [x] P2-14 Scenario S15: a contract moves to the shared domain
 - [ ] P2-15 Scenario S16: a reassignment cannot be forged, replayed or bent
 - [ ] P2-16 Scenario S18: a credit-union member settles with a bank customer
 - [ ] P2-17 Scenario S19: domains reach quantum day at different times
@@ -282,4 +282,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-13 — 1f60ff3
 
 S14 passes in process and over compose (15/15). net_env gains id_of, active, issue, evidence, submission_id.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-14 — 104a5b9
+
+S15 passes in process and over compose (16/16); unassign 367 B, evidence 3853 B, assign 4319 B. s15::setup(env, t) -> Setup{cu, m, k, iou} is pub(super) for S16 and S21.
 Manual check: none; covered by ./scripts/preflight.sh
