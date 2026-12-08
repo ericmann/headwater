@@ -226,3 +226,17 @@ fn swap_cancel_archives_and_moves_nothing() {
     assert_eq!(fx.archived, vec![SWAP]);
     assert!(fx.created.is_empty());
 }
+
+#[test]
+fn a_swap_has_no_observer_and_no_amount_and_refuses_other_bytes() {
+    let registry = Registry::builtin();
+    let swap = registry.get("Swap").unwrap();
+    let args = swap_args().to_bytes();
+    assert_eq!(swap.check_create(&args), Ok(()));
+    assert_eq!(swap.observers(&args), Ok(BTreeSet::new()));
+    assert_eq!(swap.amount(&args), Ok(None));
+    let junk = b"not a swap".as_slice();
+    assert!(swap.check_create(junk).is_err());
+    assert!(swap.observers(junk).is_err());
+    assert!(swap.amount(junk).is_err());
+}

@@ -255,18 +255,22 @@ impl Net {
     }
 
     pub fn static_lane(&mut self, d: usize, party: &Party, scope: Scope) -> Lane {
+        self.static_lane_with(d, party, scope, AlgId::MlDsa44)
+    }
+
+    pub fn static_lane_with(&mut self, d: usize, party: &Party, scope: Scope, alg: AlgId) -> Lane {
         let n = self.next();
-        let scheme = lane_scheme(AlgId::MlDsa44).unwrap();
+        let scheme = lane_scheme(alg).unwrap();
         let mut seed = [0u8; 32];
         seed[..8].copy_from_slice(&n.to_be_bytes());
         let keys = scheme.keypair_from_bytes(&seed).unwrap();
         let kind = DelegationKind::Static {
-            alg: AlgId::MlDsa44.to_u8(),
+            alg: alg.to_u8(),
             pk: keys.pk.clone(),
         };
         let id = self.delegate(d, party, kind, scope);
         Lane::Static(StaticSigner {
-            alg: AlgId::MlDsa44,
+            alg,
             keys,
             party: party.id,
             delegation_id: id,

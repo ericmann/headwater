@@ -233,3 +233,17 @@ fn reassignment_maps_are_not_in_the_state_digest() {
     bare.links.clear();
     assert_eq!(state_digest(&bare), with_maps);
 }
+
+#[test]
+fn unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted() {
+    // Rule 12 reads the moved contract's own template and amount.
+    let mut r = rig();
+    let scope = Scope {
+        templates: vec!["Iou".into()],
+        max_amount: Some(AMOUNT),
+    };
+    let mut narrow = r.net.chain_lane(0, &r.owner.clone(), scope);
+    let command = r.good();
+    let (outcome, _) = r.net.submit(0, &mut [&mut narrow], command);
+    assert_eq!(outcome, Outcome::Accepted);
+}

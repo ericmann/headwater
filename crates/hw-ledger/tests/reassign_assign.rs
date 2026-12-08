@@ -10,6 +10,7 @@ use common::{Lane, Net, Party, YEAR, any, party};
 use hw_ledger::InboundDecision;
 use hw_ledger::build::{assign_command, new_submission, unassign_command};
 use hw_ledger::hashes::reassignment_id;
+use hw_types::alg::AlgId;
 use hw_types::batch::Evidence;
 use hw_types::contract::Contract;
 use hw_types::ids::{ContractId, ReassignmentId, SubmissionId};
@@ -460,4 +461,19 @@ fn outcomes_are_unchanged_with_the_source_clock_shifted_by_a_year() {
     );
     assert_eq!(story(year), base);
     assert_eq!(story(-year), base);
+}
+
+#[test]
+fn assign_step_6_refuses_a_classical_static_lane() {
+    // Such a lane exists only under `bench.allow_classical_static`. It reveals no key,
+    // and is no more post-quantum for that.
+    let mut r = rig();
+    let evidence = r.leave_pq(TARGET);
+    r.net.link(TARGET, SOURCE, Inbound::PqOnly, true);
+    r.net.domains[TARGET].state.rules.allow_classical_static = true;
+    let owner = party(2);
+    let mut classical = r.net.static_lane_with(TARGET, &owner, any(), AlgId::P256);
+    let command = assign_command(r.iou.clone(), evidence);
+    let (outcome, _) = r.net.submit(TARGET, &mut [&mut classical], command);
+    assert_eq!(outcome, Outcome::Rejected(Reject::QuantumDay));
 }

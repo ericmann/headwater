@@ -85,6 +85,18 @@ every row and caught it.
 | crates/hw-ledger/src/hashes.rs | replace batch_hash -> [u8; 32] with [0; 32] | batch_hash_is_the_tagged_hash_of_its_header |
 | crates/hw-ledger/src/hashes.rs | replace batch_hash -> [u8; 32] with [1; 32] | batch_hash_is_the_tagged_hash_of_its_header |
 | crates/hw-ledger/src/submission.rs | replace > with >= in structural_checks | authorization_count_at_the_limit_is_not_malformed |
+| crates/hw-contracts/src/swap.rs | replace <impl Template for Swap>::observers -> Result<BTreeSet<PartyId>, Reject> with Ok(BTreeSet::new()) | a_swap_has_no_observer_and_no_amount_and_refuses_other_bytes |
+| crates/hw-contracts/src/swap.rs | replace <impl Template for Swap>::amount -> Result<Option<u64>, Reject> with Ok(None) | a_swap_has_no_observer_and_no_amount_and_refuses_other_bytes |
+| crates/hw-contracts/src/swap.rs | replace <impl Template for Swap>::amount -> Result<Option<u64>, Reject> with Ok(Some(0)) | a_swap_has_no_observer_and_no_amount_and_refuses_other_bytes |
+| crates/hw-contracts/src/swap.rs | replace <impl Template for Swap>::amount -> Result<Option<u64>, Reject> with Ok(Some(1)) | a_swap_has_no_observer_and_no_amount_and_refuses_other_bytes |
+| crates/hw-contracts/src/swap.rs | replace <impl Template for Swap>::check_create -> Result<(), Reject> with Ok(()) | a_swap_has_no_observer_and_no_amount_and_refuses_other_bytes |
+| crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some((String::new(), None)) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
+| crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some((String::new(), Some(0))) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
+| crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some((String::new(), Some(1))) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
+| crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some(("xyzzy".into(), None)) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
+| crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some(("xyzzy".into(), Some(0))) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
+| crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some(("xyzzy".into(), Some(1))) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
+| crates/hw-ledger/src/reassign.rs | replace && with || in post_quantum_here | assign_step_6_refuses_a_classical_static_lane |
 
 ## Equivalent
 
@@ -97,3 +109,24 @@ Survivors that cannot change observable behaviour, each with the reason.
 | crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_root | A one-node level satisfies `>=` and maps to itself, so the loop cannot end; detected by the timeout. |
 | crates/hw-ledger/src/merkle.rs | replace > with >= in merkle_path | The same loop that cannot end on a one-node level; detected by the timeout. |
 | crates/hw-ledger/src/merkle.rs | replace > with >= in root_from_path | `n.div_ceil(2)` of 1 is 1, so the loop cannot end; detected by the timeout. |
+
+## 0.3 pass
+
+The code 0.3 added to the ledger and the contracts: all of `links.rs`, `reassign.rs` and
+`swap.rs`, and the `reassigners`, `Renew` and `fetch` functions elsewhere in
+`hw-contracts`.
+
+| | |
+|---|---|
+| Date | 2026-12-08 |
+| cargo-mutants | 27.1.0 |
+| Command | `MUTANTS_SCOPE=reassign MUTANTS_JOBS=4 ./scripts/mutants.sh` |
+| Mutants | 125 |
+| Killed | 105 |
+| Survived | 12 |
+| Timeouts | 0 |
+| Unviable | 8 |
+| Wall time | 9 minutes 38 seconds |
+
+All 12 survivors are killed by new tests and are listed under "Killed by new tests" above.
+None is equivalent.
