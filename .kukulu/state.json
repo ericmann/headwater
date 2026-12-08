@@ -15,9 +15,10 @@
     "finalize": "ready",
     "mergeMethod": "merge",
     "syncBase": true,
-    "metrics": true
+    "metrics": true,
+    "holdUnclassified": false
   },
-  "signing": null,
+  "signing": "none",
   "rounds": [],
   "archived": {
     "slug": "headwater-0-2",
@@ -56,5 +57,8 @@
     "round": 0,
     "progress": "f7f0ede6314da1188ecceaf632ab2f7432383f4a7ecaee2efe7492695dace588",
     "count": 1
+  },
+  "cleanroom": {
+    "mode": "general"
   }
 }
