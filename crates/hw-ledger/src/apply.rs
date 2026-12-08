@@ -7,7 +7,7 @@ use crate::quantum_day::apply_quantum_day;
 use crate::state::State;
 use crate::submission::apply_submission;
 use hw_types::records::Envelope;
-use hw_types::reject::Outcome;
+use hw_types::reject::{Outcome, Reject};
 
 /// Dispatch on the envelope variant. Never panics; a rejection changes nothing.
 pub fn apply(state: &mut State, record_time: u64, envelope: &Envelope) -> Outcome {
@@ -17,5 +17,6 @@ pub fn apply(state: &mut State, record_time: u64, envelope: &Envelope) -> Outcom
         Envelope::Revocation(r) => apply_revocation(state, record_time, r),
         Envelope::Submission(s) => apply_submission(state, record_time, s),
         Envelope::QuantumDay(q) => apply_quantum_day(state, record_time, q),
+        Envelope::DomainLink(_) => Outcome::Rejected(Reject::Malformed),
     }
 }

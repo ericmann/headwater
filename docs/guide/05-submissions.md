@@ -193,7 +193,7 @@ sequenceDiagram
 
 ## Rejection codes
 
-`PROTO §6.3` closes the set: these twenty-five codes, each printed exactly as written. A rejected envelope stays in its batch and its outcome is part of what the participants replay. The causes are those of the code as built.
+`PROTO §6.3` closes the set: these twenty-eight codes, each printed exactly as written. A rejected envelope stays in its batch and its outcome is part of what the participants replay. The causes are those of the code as built.
 
 | Code | Causes |
 |---|---|
@@ -222,5 +222,8 @@ sequenceDiagram
 | `E_DUPLICATE` | A registration of an existing party, a delegation with an existing id, or a quantum-day record while an earlier one is effective (`PROTO §4`; `PROTO §9`) |
 | `E_GOVERNANCE` | A quantum-day record has fewer than `governance.threshold` distinct valid approvals, or an effective time that is too near (`PROTO §9`) |
 | `E_MALFORMED` | An envelope that does not decode; an authorization count outside its bounds; a registration, delegation or quantum-day record whose fields are not allowed, such as a label over 64 bytes, a window that ends before it begins, `max_uses` of zero, or an algorithm the ledger rules do not allow |
+| `E_UNKNOWN_DOMAIN` | The other domain of a reassignment is not a linked peer here (section 15 of the protocol) |
+| `E_NOT_REASSIGNABLE` | The template of the contract names no reassigners, so it cannot move (section 15 of the protocol) |
+| `E_BAD_EVIDENCE` | The evidence bundle of a reassignment does not verify, or does not prove what the command needs (section 15 of the protocol) |
 
 The stage and rule that yields a code decides which of several simultaneous failures is reported: the order above in `PROTO §6.1` is the order the ledger checks, and the first failure of the link step is the one the submission carries.

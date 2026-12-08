@@ -146,6 +146,10 @@ pub fn interpret(
             choice,
             args,
         } => ctx.exercise(contract_id, choice, args)?,
+        // Reassignment is not interpretation of a template (PROTO 15).
+        Command::Unassign { .. } | Command::Assign { .. } | Command::Reclaim { .. } => {
+            return Err(Reject::Malformed);
+        }
     }
     let created = ctx
         .created_order
@@ -176,6 +180,9 @@ pub fn command_scope(
             let c = store.get(contract_id).ok_or(Reject::ContractNotActive)?;
             let t = registry.get(&c.template).ok_or(Reject::UnknownTemplate)?;
             Ok((c.template.clone(), t.amount(&c.args)?))
+        }
+        Command::Unassign { .. } | Command::Assign { .. } | Command::Reclaim { .. } => {
+            Err(Reject::Malformed)
         }
     }
 }

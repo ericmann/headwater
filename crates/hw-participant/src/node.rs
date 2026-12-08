@@ -242,7 +242,7 @@ impl Participant {
                         .entry(party_id(r.root_alg, &r.root_pk))
                         .or_insert(outcome);
                 }
-                Envelope::Revocation(_) | Envelope::QuantumDay(_) => {}
+                Envelope::Revocation(_) | Envelope::QuantumDay(_) | Envelope::DomainLink(_) => {}
             }
         }
     }

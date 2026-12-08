@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use hw_types::batch::{BatchHeader, Entry, Evidence};
 use hw_types::canon::{CanonError, from_bytes, to_bytes};
+use hw_types::contract::Contract;
+use hw_types::genesis::Genesis;
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::*;
 use proptest::prelude::*;
@@ -231,7 +234,7 @@ fn envelope_variant_indexes_are_0_to_4() {
 #[test]
 fn unknown_envelope_variant_rejected() {
     assert_eq!(
-        from_bytes::<Envelope>(&[5], LIMIT),
+        from_bytes::<Envelope>(&[6], LIMIT),
         Err(CanonError::UnknownVariant)
     );
     assert_eq!(
@@ -330,4 +333,163 @@ fn small_preimages_follow_canon() {
     let p = q.signing_preimage();
     assert_eq!(p.len(), 32 + 8 + 4 + 2 + 16);
     assert_eq!(&p[40..46], &[0, 0, 0, 2, 2, 3]);
+}
+
+fn evidence(command: Command) -> Evidence {
+    Evidence {
+        entry: Entry {
+            record_time: 7,
+            envelope: Envelope::Submission(Submission {
+                domain: DomainId([1; 32]),
+                submission_id: SubmissionId([2; 16]),
+                max_sequencing_time: 8,
+                command,
+                authorizations: Vec::new(),
+            }),
+            outcome: 0,
+        },
+        index: 0,
+        path: vec![[3; 32]],
+        header: BatchHeader {
+            domain: DomainId([1; 32]),
+            height: 1,
+            prev_hash: [0; 32],
+            first_time: 7,
+            last_time: 7,
+            entry_root: [4; 32],
+            state_digest: [5; 32],
+            count: 1,
+        },
+        attestation: vec![6; 8],
+    }
+}
+
+fn unassign() -> Command {
+    Command::Unassign {
+        contract_id: ContractId([9; 32]),
+        target: DomainId([10; 32]),
+        contract_digest: [11; 32],
+    }
+}
+
+fn assign() -> Command {
+    Command::Assign {
+        contract: Contract {
+            id: ContractId([9; 32]),
+            template: "Iou".into(),
+            args: vec![1, 2],
+            signatories: [PartyId([12; 32])].into(),
+            observers: [PartyId([13; 32])].into(),
+            created_at: 3,
+        },
+        evidence: Box::new(evidence(unassign())),
+    }
+}
+
+fn domain_link() -> DomainLink {
+    DomainLink {
+        domain: DomainId([1; 32]),
+        peer_genesis: Genesis {
+            domain_label: "peer".into(),
+            ordering_alg: 5,
+            ordering_pk: vec![2; 4],
+            seal_x25519_pk: [3; 32],
+            seal_mlkem_pk: vec![4; 4],
+            governance: vec![vec![5; 4]],
+            threshold: 1,
+            created_at: 6,
+        },
+        inbound: Inbound::PqOnly,
+        active: true,
+        nonce: [7; 16],
+        approvals: vec![Approval {
+            member: 0,
+            sig: vec![8; 4],
+        }],
+    }
+}
+
+#[test]
+fn new_command_variants_round_trip() {
+    let reclaim = Command::Reclaim {
+        evidence: Box::new(evidence(assign())),
+    };
+    for (index, command) in [(2u8, unassign()), (3, assign()), (4, reclaim)] {
+        let bytes = to_bytes(&command);
+        assert_eq!(bytes[0], index);
+        assert_eq!(from_bytes::<Command>(&bytes, LIMIT), Ok(command));
+    }
+}
+
+#[test]
+fn domain_link_round_trips() {
+    for (inbound, active) in [(Inbound::Any, false), (Inbound::PqOnly, true)] {
+        let mut link = domain_link();
+        link.inbound = inbound;
+        link.active = active;
+        let envelope = Envelope::DomainLink(link);
+        let bytes = to_bytes(&envelope);
+        assert_eq!(bytes[0], 5);
+        assert_eq!(from_bytes::<Envelope>(&bytes, LIMIT), Ok(envelope));
+    }
+}
+
+#[test]
+fn envelope_variant_6_is_rejected() {
+    let mut bytes = to_bytes(&Envelope::DomainLink(domain_link()));
+    bytes[0] = 6;
+    assert_eq!(
+        from_bytes::<Envelope>(&bytes, LIMIT),
+        Err(CanonError::UnknownVariant)
+    );
+}
+
+#[test]
+fn command_variant_5_is_rejected() {
+    let mut bytes = to_bytes(&unassign());
+    bytes[0] = 5;
+    assert_eq!(
+        from_bytes::<Command>(&bytes, LIMIT),
+        Err(CanonError::UnknownVariant)
+    );
+}
+
+#[test]
+fn domain_link_active_byte_above_1_is_rejected() {
+    let link = domain_link();
+    let mut bytes = to_bytes(&link);
+    // `domain`, then `peer_genesis`, then one byte of `inbound`.
+    let at = 32 + to_bytes(&link.peer_genesis).len() + 1;
+    assert_eq!(bytes[at], 1);
+    bytes[at] = 2;
+    assert_eq!(
+        from_bytes::<DomainLink>(&bytes, LIMIT),
+        Err(CanonError::BadBool)
+    );
+}
+
+#[test]
+fn domain_link_signing_preimage_layout() {
+    let link = domain_link();
+    let peer = DomainId([14; 32]);
+    let mut want = Vec::new();
+    want.extend_from_slice(&[1; 32]);
+    want.extend_from_slice(&[14; 32]);
+    want.extend_from_slice(&[1, 1]);
+    want.extend_from_slice(&[7; 16]);
+    assert_eq!(link.signing_preimage(&peer), want);
+}
+
+#[test]
+fn evidence_nested_without_end_is_rejected_not_recursed() {
+    let mut command = unassign();
+    for _ in 0..64 {
+        command = Command::Reclaim {
+            evidence: Box::new(evidence(command)),
+        };
+    }
+    assert_eq!(
+        from_bytes::<Command>(&to_bytes(&command), LIMIT),
+        Err(CanonError::TooDeep)
+    );
 }

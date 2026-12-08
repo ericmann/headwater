@@ -272,6 +272,8 @@ impl Model {
                 };
                 self.exercise(sid, target, &contract, choice, args);
             }
+            // No workload step produces one yet, and the ledger refuses them.
+            Command::Unassign { .. } | Command::Assign { .. } | Command::Reclaim { .. } => {}
         }
     }
 

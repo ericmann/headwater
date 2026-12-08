@@ -67,3 +67,4 @@ id_type!(DelegationId, 32);
 id_type!(ContractId, 32);
 id_type!(DomainId, 32);
 id_type!(SubmissionId, 16);
+id_type!(ReassignmentId, 32);
