@@ -12,7 +12,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-05 Types for domains and reassignment
 - [x] P0-06 Proposal.Renew
 - [x] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
-- [ ] P0-08 End-to-end parity: find the cause
+- [x] P0-08 End-to-end parity: find the cause
 - [ ] P0-09 End-to-end parity: one load generator for every mode
 - [ ] P0-10 End-to-end parity: evidence run and re-baseline
 - [ ] P0-11 Phase 0 end: preflight with the benchmark, push
@@ -117,4 +117,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-07 — a10da8b
 
 S20 registered, golden blessed, in compose and in process. s10.rs helpers (Members, act, assemble, exercise, lane_uses, only) are now pub(super). honest-transcript constraint: avoid `&Outcome::Accepted` between two string literals on one line (use a const ACCEPTED). guide.rs check_ids still rejects S13+ in guide pages.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-08 — f9cd1dd
+
+Cause is the harness: the four e2e modes (and the lane sweep) run in sequence on one ledger; contracts accumulate and state_digest is O(contracts) per batch on sequencer and participants. Throughput follows run position, not mode (reordered run proves it). Fix direction: every mode starts from the same (fresh) state. direct-mldsa44 is signing-limited (not harness). docs/bench/e2e-parity.md.
 Manual check: none; covered by ./scripts/preflight.sh
