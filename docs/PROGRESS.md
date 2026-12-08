@@ -52,7 +52,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-19 Scenario S17: the participant finishes what it started (compose only)
 - [x] P2-20 smoke.sh checks the network topology
 - [x] P2-21 recovery.sh: reassignment across restarts
-- [ ] P2-22 Phase 2 end: preflight green, push
+- [x] P2-22 Phase 2 end: preflight green, push
 - [ ] P3-01 Reassignment sizes
 - [ ] P3-02 Reassignment round-trip benchmark
 - [ ] P3-03 Domain scaling benchmark
@@ -322,4 +322,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-21 — a307d9b
 
 recovery.sh steps 5 and 6 (pause restart; sequencer-main down between unassign and assign); real run 1m10s ok.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-22 — d802a52
+
+Phase 2 closed: verify green; ./scripts/preflight.sh PASS (22m00s); S1-S12 goldens equal the merge base.
+Push: done (origin build/2026-12-08).
 Manual check: none; covered by ./scripts/preflight.sh
