@@ -42,7 +42,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-09 The in-process network environment
 - [x] P2-10 deploy/compose.network.yaml and demo.sh topology selection
 - [x] P2-11 The network environment over HTTP
-- [ ] P2-12 Scenario S13: one identity, three domains
+- [x] P2-12 Scenario S13: one identity, three domains
 - [ ] P2-13 Scenario S14: links are a governance decision
 - [ ] P2-14 Scenario S15: a contract moves to the shared domain
 - [ ] P2-15 Scenario S16: a reassignment cannot be forged, replayed or bent
@@ -272,4 +272,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-11 — d24cc5c
 
 demo::net_http_env::NetHttpEnv (from_process_env; envnames::DEFAULT_NETWORK); the runner uses it for network and compose-only scenarios outside --in-process.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-12 — 898eebc
+
+S13 passes in process and over compose (14/14). Helpers in demo/net_env.rs: on, register, lane, submit_and_read, send_bytes, entries, last_entry, submission_entry. Tests: tests/common/net.rs NetTamper/NetRules, run_net_tampered; negative_controls_net.rs assert_control/rewritten.
 Manual check: none; covered by ./scripts/preflight.sh
