@@ -22,8 +22,8 @@ use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
-use hw_types::ids::{DelegationId, PartyId, SubmissionId};
-use hw_types::records::Envelope;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
+use hw_types::records::{Command, Envelope};
 use hw_types::reject::Outcome;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -475,6 +475,35 @@ impl Participant {
             .batches
             .get(usize::try_from(l.height).ok()?.checked_sub(1)?)?;
         try_evidence(batch, l.entry)
+    }
+
+    /// The latest accepted `Unassign` of `contract` towards `target` above `height`, in
+    /// the verified batch copy.
+    pub(crate) fn accepted_unassign(
+        &self,
+        contract: &ContractId,
+        target: &DomainId,
+        height: u64,
+    ) -> Option<SubmissionId> {
+        let above = usize::try_from(height).ok()?;
+        self.batches
+            .iter()
+            .skip(above)
+            .rev()
+            .flat_map(|b| b.entries.iter().rev())
+            .find_map(|e| match &e.envelope {
+                Envelope::Submission(s) if e.outcome() == Some(Outcome::Accepted) => {
+                    match &s.command {
+                        Command::Unassign {
+                            contract_id,
+                            target: to,
+                            ..
+                        } if contract_id == contract && to == target => Some(s.submission_id),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
     }
 
     pub fn genesis(&self) -> &Genesis {

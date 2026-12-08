@@ -9,6 +9,7 @@
 use crate::keystore::Keystore;
 use crate::link::SequencerLink;
 use crate::node::{Entropy, NodeError, NodeParts, Participant};
+use crate::reassign::journal::Journal;
 use hw_ledger::hashes::domain_id;
 use hw_sequencer::clock::Clock;
 use hw_types::canon::from_bytes;
@@ -16,7 +17,7 @@ use hw_types::config::Config;
 use hw_types::genesis::Genesis;
 use hw_types::hexfmt;
 use hw_types::ids::DomainId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -70,6 +71,10 @@ pub struct Domains {
     keystore: Keystore,
     nodes: BTreeMap<DomainId, Participant>,
     labels: BTreeMap<String, DomainId>,
+    /// The reassignments this participant has started.
+    pub(crate) journal: Journal,
+    /// Those whose current submission did not leave this process.
+    pub(crate) unsent: BTreeSet<u64>,
 }
 
 impl Domains {
@@ -89,6 +94,8 @@ impl Domains {
             keystore: keystore.clone(),
             nodes: BTreeMap::new(),
             labels: BTreeMap::new(),
+            journal: Journal::in_memory(),
+            unsent: BTreeSet::new(),
         };
         let one = specs.len() == 1;
         for spec in specs {
@@ -123,6 +130,10 @@ impl Domains {
             )?;
             domains.insert(&spec.label, id, node)?;
         }
+        if let Some(dir) = &data_dir {
+            domains.journal =
+                Journal::open(&dir.join("reassign.journal")).map_err(NodeError::Local)?;
+        }
         Ok(domains)
     }
 
@@ -134,6 +145,8 @@ impl Domains {
             keystore: node.keystore().clone(),
             nodes: BTreeMap::from([(id, node)]),
             labels: BTreeMap::from([(label, id)]),
+            journal: Journal::in_memory(),
+            unsent: BTreeSet::new(),
         }
     }
 
@@ -150,6 +163,10 @@ impl Domains {
         }
         self.nodes.insert(id, node);
         Ok(())
+    }
+
+    pub fn journal(&self) -> &Journal {
+        &self.journal
     }
 
     pub fn keystore(&self) -> &Keystore {

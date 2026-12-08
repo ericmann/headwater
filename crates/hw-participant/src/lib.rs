@@ -13,6 +13,7 @@ pub mod keystore;
 pub mod lanes;
 pub mod link;
 pub mod node;
+pub mod reassign;
 
 pub use api::{ApiState, router};
 pub use debug::{DebugHooks, LaneSelector};
@@ -23,3 +24,5 @@ pub use keystore::Keystore;
 pub use lanes::{LaneInfo, LaneKind, LaneRequest, PartyLanes, ReanchorEvent, SubmitError};
 pub use link::{InMemoryLink, SequencerLink};
 pub use node::{Entropy, NodeError, NodeParts, Participant, PartyStatus, SubmissionStatus};
+pub use reassign::ReassignError;
+pub use reassign::journal::{Journal, JournalEntry, ReassignState, Sent};
