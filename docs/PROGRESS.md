@@ -19,7 +19,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-01 Config keys of SPEC 5 and the sequencer's domain label
 - [x] P1-02 reassigners on every template, and Swap
 - [x] P1-03 Domain links (PROTO §14.2)
-- [ ] P1-04 Unassign (PROTO §15.1) and the reassignment state
+- [x] P1-04 Unassign (PROTO §15.1) and the reassignment state
 - [ ] P1-05 Assign (PROTO §15.2)
 - [ ] P1-06 Reclaim (PROTO §15.3), apply properties and the record-size check
 - [ ] P1-07 Participant: shared keystore and registration relay
@@ -153,4 +153,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-03 — 246b43d
 
 hw_ledger::links::apply_domain_link; State.links: BTreeMap<DomainId, LinkState{ordering_pk,inbound,active,used_nonces}>; build::{new_domain_link, approve_domain_link}; quantum_day::meets_threshold (pub(crate)).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-04 — adb28da
+
+hw_ledger::reassign::{interpret, scope_of}; State.outbound/inbound, InboundDecision; build::unassign_command. Test harness hw-ledger/tests/common/mod.rs: Net::new(n) (clocks a year apart), party(n), chain_lane/static_lane, submit -> (Outcome, Evidence), iou(), link/link_both, quantum_day(d), snapshot(d), any() scope. Assign/Reclaim still E_MALFORMED.
 Manual check: none; covered by ./scripts/preflight.sh
