@@ -8,7 +8,7 @@ use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
-use hw_types::records::{Delegation, LaneState};
+use hw_types::records::{Delegation, Inbound, LaneState};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Values copied from `Config` and `Genesis` once, so no rule needs a literal.
@@ -35,6 +35,17 @@ pub struct Lane {
     pub seen: BTreeSet<SubmissionId>,
 }
 
+/// PROTO 14.2: what this domain holds about one peer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkState {
+    /// The peer's ordering key, kept when the peer is unlinked.
+    pub ordering_pk: Vec<u8>,
+    pub inbound: Inbound,
+    pub active: bool,
+    /// The nonces of every accepted record for this peer.
+    pub used_nonces: BTreeSet<[u8; 16]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     pub domain: DomainId,
@@ -44,6 +55,8 @@ pub struct State {
     pub lanes: BTreeMap<DelegationId, Lane>,
     pub contracts: BTreeMap<ContractId, Contract>,
     pub quantum_day: Option<u64>,
+    /// Link state by peer domain (PROTO 14.2). Not part of `state_digest`.
+    pub links: BTreeMap<DomainId, LinkState>,
 }
 
 pub fn genesis_state(genesis: &Genesis, config: &Config) -> State {
@@ -66,5 +79,6 @@ pub fn genesis_state(genesis: &Genesis, config: &Config) -> State {
         lanes: BTreeMap::new(),
         contracts: BTreeMap::new(),
         quantum_day: None,
+        links: BTreeMap::new(),
     }
 }

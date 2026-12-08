@@ -11,6 +11,7 @@ pub mod evidence;
 pub mod hashes;
 pub mod identity;
 pub mod interpret;
+pub mod links;
 pub mod merkle;
 pub mod quantum_day;
 pub mod state;
@@ -22,4 +23,4 @@ pub use batch::{
     verify_and_replay_with,
 };
 pub use digest::state_digest;
-pub use state::{Lane, PartyRecord, Rules, State, genesis_state};
+pub use state::{Lane, LinkState, PartyRecord, Rules, State, genesis_state};

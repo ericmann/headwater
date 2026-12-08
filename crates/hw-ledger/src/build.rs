@@ -4,17 +4,18 @@
 //! seeds and submission ids are arguments. Root keys are passed in, never stored.
 
 use crate::hashes::{
-    command_hash, delegation_hash, delegation_id, party_reg_hash, quantum_day_hash,
-    revocation_hash, tx_hash,
+    command_hash, delegation_hash, delegation_id, domain_link_hash, party_reg_hash,
+    quantum_day_hash, revocation_hash, tx_hash,
 };
 use hw_crypto::lane_key::{commit, derive_lane_key};
 use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_crypto::traits::{KeyPair, RootScheme};
 use hw_types::alg::AlgId;
+use hw_types::genesis::Genesis;
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
-    Approval, Authorization, Command, Delegation, DelegationKind, PartyRegistration, QuantumDay,
-    Revocation, Scope, Submission,
+    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, Inbound,
+    PartyRegistration, QuantumDay, Revocation, Scope, Submission,
 };
 
 use crate::hashes::party_id;
@@ -267,4 +268,30 @@ pub fn approve_quantum_day(
         .and_then(|s| s.sign(&keys.sk, &quantum_day_hash(&q)))
         .unwrap_or_default();
     Approval { member, sig }
+}
+
+/// A link record with no approvals yet (PROTO 14.2).
+pub fn new_domain_link(
+    domain: DomainId,
+    peer_genesis: Genesis,
+    inbound: Inbound,
+    active: bool,
+    nonce: [u8; 16],
+) -> DomainLink {
+    DomainLink {
+        domain,
+        peer_genesis,
+        inbound,
+        active,
+        nonce,
+        approvals: Vec::new(),
+    }
+}
+
+/// Add one governance member's approval to a link record.
+pub fn approve_domain_link(link: &mut DomainLink, member: u32, keys: &KeyPair) {
+    let sig = root_scheme(AlgId::MlDsa65)
+        .and_then(|s| s.sign(&keys.sk, &domain_link_hash(link)))
+        .unwrap_or_default();
+    link.approvals.push(Approval { member, sig });
 }
