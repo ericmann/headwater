@@ -215,14 +215,20 @@ fn side_by_side_report_has_a_column_per_run() {
     assert_eq!(report.matches("\n## Measurement ").count(), 9);
     // Every table has a column for each run, then the median, lowest and highest.
     let header = "| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |";
-    assert_eq!(report.matches(header).count(), 9, "{report}");
+    assert_eq!(report.matches(header).count(), 8, "{report}");
+    // The end-to-end table has the driver beside each key (SPEC 6.8).
+    let driven =
+        "| key | driver | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |";
+    assert_eq!(report.matches(driven).count(), 1, "{report}");
     assert!(!report.contains("run 4"));
     // A row of the e2e table carries all three runs and the median.
+    let tps = report
+        .lines()
+        .find(|l| l.starts_with("| e2e.headwater-p256.tps |"))
+        .expect("the throughput row");
     assert!(
-        report.contains(
-            "| e2e.headwater-p256.tps | 1366.5 | 1400.25 | 1300.0 | 1366.5 | 1300.0 | 1400.25 |  |"
-        ),
-        "{report}"
+        tps.ends_with("| 1366.5 | 1400.25 | 1300.0 | 1366.5 | 1300.0 | 1400.25 |  |"),
+        "{tps}"
     );
     // The machine, the commit and the number of runs are stated.
     assert!(report.contains("| runs | 3 |"));
@@ -330,4 +336,27 @@ fn every_number_in_the_side_by_side_report_is_in_its_inputs() {
             .unwrap();
         assert!(!o.status.success());
     }
+}
+
+#[test]
+fn e2e_rows_print_their_driver_parameters() {
+    let want = "3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop";
+    let report = render(&fixture());
+    let row = report
+        .lines()
+        .find(|l| l.starts_with("| headwater-p256 ") && l.contains("148.75"))
+        .expect("the end-to-end row");
+    assert!(row.contains(want), "{row}");
+    // Every e2e key of the side-by-side table carries them too.
+    let runs = three_runs();
+    let side = render_side_by_side(&reduce(&runs).unwrap(), &runs);
+    let rows: Vec<&str> = side.lines().filter(|l| l.starts_with("| e2e.")).collect();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    for l in rows {
+        assert!(l.contains(want), "{l}");
+    }
+    // A file from before the driver was recorded says so.
+    let mut old = fixture();
+    old.e2e.as_mut().unwrap()[0].driver = None;
+    assert!(render(&old).contains("not recorded"));
 }

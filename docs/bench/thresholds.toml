@@ -32,10 +32,10 @@ memory_bytes = 33568694272
 [quick]
 "derivation.ed25519.keys_per_second" = 40892.30276006687
 "derivation.p256.keys_per_second" = 9803.348745504674
-"e2e.direct-ecdsa.tps" = 358.6666666666667
-"e2e.direct-mldsa44.tps" = 307.0
-"e2e.headwater-ed25519.tps" = 658.3333333333334
-"e2e.headwater-p256.tps" = 432.6666666666667
+"e2e.direct-ecdsa.tps" = 1494.6666666666667
+"e2e.direct-mldsa44.tps" = 1790.3333333333333
+"e2e.headwater-ed25519.tps" = 1920.0
+"e2e.headwater-p256.tps" = 1452.6666666666667
 "inprocess.direct-ecdsa.apply_per_second" = 2658.838726395511
 "inprocess.direct-mldsa44.apply_per_second" = 4543.402579634943
 "inprocess.headwater-ed25519.apply_per_second" = 9925.858305097161

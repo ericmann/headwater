@@ -41,7 +41,7 @@
     {"mode": "headwater-ed25519", "transactions": 20000, "accepted": 20000, "apply_per_second": 9100.25}
   ],
   "e2e": [
-    {"mode": "headwater-p256", "parties": 3, "duration_secs": 30, "accepted": 41000, "tps": 1366.5, "p50_ms": 61.5, "p99_ms": 148.75}
+    {"mode": "headwater-p256", "parties": 3, "duration_secs": 30, "accepted": 41000, "tps": 1366.5, "p50_ms": 61.5, "p99_ms": 148.75, "driver": {"client_tasks": 3, "in_flight_per_party": 32, "lanes_per_party": 4, "parties": 3, "schedule": "closed loop"}}
   ],
   "lane_sweep": [
     {"mode": "headwater-p256", "lanes": 1, "tps_per_party": 210.5, "reanchors": 0},

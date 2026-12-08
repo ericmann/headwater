@@ -101,11 +101,23 @@ pub fn run_inprocess(existing: Results, config: &Config, quick: bool) -> Result<
     Ok(results)
 }
 
+/// Which end-to-end measurements one invocation makes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum E2eSelection {
+    /// Every mode and the lane sweep, on the one topology.
+    All,
+    /// One mode, so that it can have a topology of its own.
+    Mode(String),
+    /// The lane sweep only.
+    LaneSweep,
+}
+
 /// Measurements 4 and 5 against a running topology, merged into `existing`.
 pub fn run_e2e_measurements(
     existing: Results,
     config: &Config,
     quick: bool,
+    selection: &E2eSelection,
     rig: &mut e2e::Rig,
 ) -> Result<Results, String> {
     let timing = e2e::Timing::from_config(config);
@@ -113,7 +125,22 @@ pub fn run_e2e_measurements(
     results.machine = machine::describe();
     results.config = snapshot(config);
     results.quick = quick;
-    results.e2e = Some(e2e::run_e2e(rig, config, timing)?);
-    results.lane_sweep = Some(e2e::run_lane_sweep(rig, config, timing)?);
+    match selection {
+        E2eSelection::All => {
+            results.e2e = Some(e2e::run_e2e(rig, config, timing)?);
+            results.lane_sweep = Some(e2e::run_lane_sweep(rig, config, timing)?);
+        }
+        E2eSelection::Mode(mode) => {
+            let row = e2e::run_mode(rig, config, mode, timing)?;
+            let mut rows = results.e2e.take().unwrap_or_default();
+            rows.retain(|r| r.mode != row.mode);
+            rows.push(row);
+            rows.sort_by_key(|r| e2e::E2E_MODES.iter().position(|m| *m == r.mode));
+            results.e2e = Some(rows);
+        }
+        E2eSelection::LaneSweep => {
+            results.lane_sweep = Some(e2e::run_lane_sweep(rig, config, timing)?);
+        }
+    }
     Ok(results)
 }

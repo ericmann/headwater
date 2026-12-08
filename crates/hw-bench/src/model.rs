@@ -93,6 +93,9 @@ pub struct ThroughputRow {
 /// Measurement 4: end-to-end through compose, per mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct E2eRow {
+    /// What drove the load. Files written before this field existed have none.
+    #[serde(default)]
+    pub driver: Option<Driver>,
     pub mode: String,
     pub parties: u64,
     pub duration_secs: u64,
@@ -100,6 +103,34 @@ pub struct E2eRow {
     pub tps: f64,
     pub p50_ms: f64,
     pub p99_ms: f64,
+}
+
+/// The concurrency of one end-to-end run (SPEC 6.8): the same for every mode, so that
+/// the rows can be compared.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Driver {
+    /// Worker threads submitting commands, one per participant that hosts a party.
+    pub client_tasks: u64,
+    /// The most submissions a party can have unpublished.
+    pub in_flight_per_party: u64,
+    pub lanes_per_party: u64,
+    pub parties: u64,
+    /// How the next submission is scheduled.
+    pub schedule: String,
+}
+
+impl Driver {
+    /// The parameters on one line, as the report prints them.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} client tasks, {} parties, {} lanes and {} in flight per party, {}",
+            self.client_tasks,
+            self.parties,
+            self.lanes_per_party,
+            self.in_flight_per_party,
+            self.schedule
+        )
+    }
 }
 
 /// Measurement 5: throughput per party against the lane count, with the re-anchors

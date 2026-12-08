@@ -154,11 +154,14 @@ fn quick_mode_does_not_write_docs_bench_results() {
     assert!(!root.join("docs/bench/RESULTS.md").exists());
     assert!(root.join("out/bench/quick/RESULTS.md").exists());
     // Every step got --quick and the short settings were exported.
-    for step in ["static", "inprocess", "e2e"] {
+    // The end-to-end step is one call per mode and one for the lane sweep.
+    for (step, count) in [("static", 1), ("inprocess", 1), ("e2e", 5)] {
         let calls = c.step_calls(step);
-        assert_eq!(calls.len(), 1, "{step}");
-        assert!(calls[0].contains("--quick"), "{}", calls[0]);
-        assert!(calls[0].contains("out/bench/quick:"), "{}", calls[0]);
+        assert_eq!(calls.len(), count, "{step}");
+        for call in calls {
+            assert!(call.contains("--quick"), "{call}");
+            assert!(call.contains("out/bench/quick:"), "{call}");
+        }
     }
     // A full run publishes the report.
     let full = checkout();
@@ -209,4 +212,26 @@ fn project_name_has_bench_suffix() {
         .filter(|l| !l.starts_with("docker version"))
         .collect();
     assert_ne!(log[0], other[0]);
+}
+
+#[test]
+fn every_end_to_end_mode_gets_its_own_ledger() {
+    let c = checkout();
+    assert!(c.run(&["--quick"], &[]).status.success());
+    let log = c.log();
+    let runs: Vec<usize> = (0..log.len())
+        .filter(|i| log[*i].contains("hw-bench e2e"))
+        .collect();
+    let mut wanted: Vec<String> = hw_bench::e2e::E2E_MODES
+        .iter()
+        .map(|m| format!("--mode {m}"))
+        .collect();
+    wanted.push("--lane-sweep".to_string());
+    assert_eq!(runs.len(), wanted.len(), "{log:?}");
+    for (i, want) in runs.iter().zip(wanted) {
+        assert!(log[*i].ends_with(&want), "{}", log[*i]);
+        // Torn down with its volumes and started again just before.
+        assert!(log[i - 2].contains(" down -v"), "{log:?}");
+        assert!(log[i - 1].contains(" up -d --wait"), "{log:?}");
+    }
 }

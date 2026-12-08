@@ -5,6 +5,7 @@
 //! from the file is stated as not measured, never omitted and never invented.
 
 use crate::median::Median;
+use crate::model::Driver;
 use crate::model::Results;
 use hw_cli::benchkeys::lookup;
 use serde_json::Value;
@@ -236,6 +237,7 @@ pub fn render(results: &Results) -> String {
                     "transactions per second",
                     "p50 ms",
                     "p99 ms",
+                    "driver",
                 ],
             );
             for r in rows {
@@ -249,6 +251,9 @@ pub fn render(results: &Results) -> String {
                         r.tps.to_string(),
                         r.p50_ms.to_string(),
                         r.p99_ms.to_string(),
+                        r.driver
+                            .as_ref()
+                            .map_or_else(|| "not recorded".to_string(), Driver::summary),
                     ],
                 );
             }
@@ -460,6 +465,16 @@ const SIDE_SECTIONS: [(&str, &str, &[&str]); 9] = [
     ),
 ];
 
+/// What drove the mode an `e2e.<mode>.<value>` key belongs to, from the first run.
+fn driver_of(runs: &[Results], key: &str) -> String {
+    let mode = key.split('.').nth(1);
+    runs.first()
+        .and_then(|r| r.e2e.as_ref())
+        .and_then(|rows| rows.iter().find(|r| Some(r.mode.as_str()) == mode))
+        .and_then(|r| r.driver.as_ref())
+        .map_or_else(|| "not recorded".to_string(), Driver::summary)
+}
+
 /// Render the runs side by side: one column per run, then the median, the lowest, the
 /// highest, and a mark where the runs disagree by more than the spread limit. Pure.
 pub fn render_side_by_side(median: &Median, runs: &[Results]) -> String {
@@ -533,6 +548,11 @@ pub fn render_side_by_side(median: &Median, runs: &[Results]) -> String {
                 .iter()
                 .map(|c| (*c).to_string()),
         );
+        // An end-to-end row also says what drove it.
+        let with_driver = prefixes.contains(&"e2e.");
+        if with_driver {
+            columns.insert(1, "driver".to_string());
+        }
         let columns_ref: Vec<&str> = columns.iter().map(String::as_str).collect();
         header(&mut out, &columns_ref);
         for (key, stat) in keys {
@@ -544,6 +564,9 @@ pub fn render_side_by_side(median: &Median, runs: &[Results]) -> String {
             cells.push(stat.min.to_string());
             cells.push(stat.max.to_string());
             cells.push(if stat.spread_flag { "yes" } else { "" }.to_string());
+            if with_driver {
+                cells.insert(1, driver_of(runs, key));
+            }
             row(&mut out, &cells);
         }
     }

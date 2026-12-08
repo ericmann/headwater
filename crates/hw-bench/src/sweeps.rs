@@ -51,6 +51,8 @@ pub const BUSY_PAUSE_MS: u64 = 1;
 pub const READY_TIMEOUT_SECS: u64 = 120;
 /// Pause between looks at a party's lanes while waiting for them, in milliseconds.
 pub const READY_POLL_MS: u64 = 50;
+/// How the end-to-end driver schedules the next submission, as every result row says.
+pub const SCHEDULE: &str = "closed loop, back to back, a short pause when busy";
 /// The `Iou` amount of every generated create.
 pub const LOAD_AMOUNT: u64 = 1;
 

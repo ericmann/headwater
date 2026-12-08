@@ -52,3 +52,22 @@ Throughput follows the position, not the mode. `direct-ecdsa` run first matches 
 ## What follows
 
 Each mode has to start from the same ledger state for the rows to be compared. Nothing about the protocol, the ledger or any mode's concurrency needs to change.
+
+## The fix
+
+`run_load` is now `drive`, the one closed-loop generator. A mode supplies a `LaneChoice` (the lane algorithm and kind, which fix how an authorization is built and how the ledger checks it) and nothing else. Each result row records the generator's parameters (`client_tasks`, `in_flight_per_party`, `lanes_per_party`, `parties`, `schedule`), the same for every mode, and both reports print them. `scripts/bench.sh` gives each end-to-end mode, and the lane sweep, a fresh topology with empty volumes. No mode's parameters were changed.
+
+The lane sweep still runs its lane counts one after another on one ledger, so its later points start with more contracts than its first. Its rows are measurement 5 and are not part of this comparison.
+
+## Quick baselines, old and new
+
+Median of three quick runs (accepted transactions per second). The old values are the `[quick]` keys of `docs/bench/thresholds.toml` as 0.2 measured them, on an AMD Ryzen 5 3400G; the new ones are from the Apple silicon machine above, with a fresh ledger per mode. The two columns differ in machine as well as in harness, so compare rows within a column.
+
+| Key | 0.2 | New |
+|---|---|---|
+| `e2e.headwater-p256.tps` | 432.7 | 1452.7 |
+| `e2e.headwater-ed25519.tps` | 658.3 | 1920.0 |
+| `e2e.direct-ecdsa.tps` | 358.7 | 1494.7 |
+| `e2e.direct-mldsa44.tps` | 307.0 | 1790.3 |
+
+`direct-ecdsa` and `headwater-p256` are now within three percent of each other, as the in-process measurement has them. `direct-mldsa44` is the faster of the two direct modes here, the order the in-process measurement has them in too (`inprocess.direct-mldsa44.apply_per_second` is the higher). The signing-cost explanation given above for its place in the shared-ledger runs was drawn from runs with a large state and is not tested by these.

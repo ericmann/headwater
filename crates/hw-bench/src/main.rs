@@ -9,10 +9,10 @@ use hw_bench::e2e::{HttpFeed, Rig};
 use hw_bench::median::{Median, reduce};
 use hw_bench::model::Results;
 use hw_bench::report::{render, render_side_by_side};
-use hw_bench::thresholds::Thresholds;
+use hw_bench::thresholds::{Thresholds, rewrite_only};
 use hw_bench::{
-    config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess, run_static,
-    write_results,
+    E2eSelection, config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess,
+    run_static, write_results,
 };
 use hw_bench::{digest_sweep, sweeps};
 use hw_cli::client::HttpParticipant;
@@ -54,6 +54,12 @@ enum Cmd {
         /// Directory holding `results.json`; written or updated.
         #[arg(long)]
         out: PathBuf,
+        /// Run this mode only, and keep the other rows of the file.
+        #[arg(long, conflicts_with = "lane_sweep")]
+        mode: Option<String>,
+        /// Run the lane sweep only.
+        #[arg(long)]
+        lane_sweep: bool,
     },
     /// Render `RESULTS.md` from one results file, or from several runs and their median.
     Report {
@@ -110,6 +116,10 @@ enum Cmd {
         /// The thresholds file to create or update; its other tables are kept.
         #[arg(long)]
         out: PathBuf,
+        /// Rewrite only the keys starting with this prefix; every other line is kept
+        /// byte for byte.
+        #[arg(long)]
+        only: Option<String>,
     },
     /// Reduce the results of several runs of one commit to `median.json`.
     Median {
@@ -167,10 +177,21 @@ fn run(cli: &Cli) -> Result<(), String> {
             println!("wrote {}", results_path(out).display());
             Ok(())
         }
-        Cmd::E2e { quick, out } => {
+        Cmd::E2e {
+            quick,
+            out,
+            mode,
+            lane_sweep,
+        } => {
             let config = config_from_env()?;
             let mut rig = http_rig(&config);
-            let results = run_e2e_measurements(load_results(out)?, &config, *quick, &mut rig)?;
+            let selection = match (mode, lane_sweep) {
+                (Some(mode), _) => E2eSelection::Mode(mode.clone()),
+                (None, true) => E2eSelection::LaneSweep,
+                (None, false) => E2eSelection::All,
+            };
+            let results =
+                run_e2e_measurements(load_results(out)?, &config, *quick, &selection, &mut rig)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());
             Ok(())
@@ -252,11 +273,16 @@ fn run(cli: &Cli) -> Result<(), String> {
                 std::process::exit(1)
             }
         }
-        Cmd::Thresholds { median, out } => {
+        Cmd::Thresholds { median, out, only } => {
             let text = std::fs::read_to_string(median)
                 .map_err(|e| format!("read {}: {e}", median.display()))?;
             let median =
                 Median::from_json(&text).map_err(|e| format!("{}: {e}", median.display()))?;
+            if let Some(prefix) = only {
+                let current = std::fs::read_to_string(out)
+                    .map_err(|e| format!("read {}: {e}", out.display()))?;
+                return write_text(out, &rewrite_only(&current, &median, prefix)?);
+            }
             let base = match std::fs::read_to_string(out) {
                 Ok(text) => Thresholds::parse(&text)?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Thresholds::default(),

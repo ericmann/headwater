@@ -3,13 +3,19 @@
 //! Measurements 4 and 5, and the observed re-anchor count of 7: a closed-loop load
 //! generator over the participant API and a follower of the batch feed. Written
 //! against traits so a test can run it over in-process participants.
+//!
+//! Every mode goes through `drive`. A mode supplies how an authorization is built and
+//! checked (`LaneChoice`) and nothing about concurrency (`Driver`). The rows compare only
+//! when each mode starts from the same ledger, so `scripts/bench.sh` gives each one a
+//! fresh topology (`docs/bench/e2e-parity.md`).
 
 use crate::model::{
-    E2eRow, LaneSweepRow, MODE_DIRECT_ECDSA, MODE_DIRECT_MLDSA44, MODE_HEADWATER_ED25519,
+    Driver, E2eRow, LaneSweepRow, MODE_DIRECT_ECDSA, MODE_DIRECT_MLDSA44, MODE_HEADWATER_ED25519,
     MODE_HEADWATER_P256,
 };
 use crate::sweeps::{
     BUSY_PAUSE_MS, FEED_WAIT_MS, FOLLOW_PAUSE_MS, LOAD_AMOUNT, READY_POLL_MS, READY_TIMEOUT_SECS,
+    SCHEDULE,
 };
 use hw_cli::client::{ApiError, CommandRequest, ParticipantApi};
 use hw_contracts::iou::IouArgs;
@@ -115,14 +121,36 @@ impl Timing {
     }
 }
 
-/// The lane algorithm and kind of a mode.
-pub fn mode_lane(mode: &str) -> Result<(AlgId, LaneKind), String> {
-    match mode {
-        MODE_HEADWATER_P256 => Ok((AlgId::P256, LaneKind::Chain)),
-        MODE_HEADWATER_ED25519 => Ok((AlgId::Ed25519, LaneKind::Chain)),
-        MODE_DIRECT_ECDSA => Ok((AlgId::P256, LaneKind::Static)),
-        MODE_DIRECT_MLDSA44 => Ok((AlgId::MlDsa44, LaneKind::Static)),
-        other => Err(format!("{other} does not run end to end")),
+/// All that distinguishes one mode from another: the lane that builds an authorization,
+/// which fixes how the ledger checks it.
+#[derive(Clone, Copy, Debug)]
+pub struct LaneChoice {
+    pub alg: AlgId,
+    pub kind: LaneKind,
+}
+
+/// The lane of a mode.
+pub fn mode_lane(mode: &str) -> Result<LaneChoice, String> {
+    let (alg, kind) = match mode {
+        MODE_HEADWATER_P256 => (AlgId::P256, LaneKind::Chain),
+        MODE_HEADWATER_ED25519 => (AlgId::Ed25519, LaneKind::Chain),
+        MODE_DIRECT_ECDSA => (AlgId::P256, LaneKind::Static),
+        MODE_DIRECT_MLDSA44 => (AlgId::MlDsa44, LaneKind::Static),
+        other => return Err(format!("{other} does not run end to end")),
+    };
+    Ok(LaneChoice { alg, kind })
+}
+
+/// The driver's parameters for `lanes` lanes per party over `participants` participants.
+/// Nothing here depends on the mode.
+pub fn driver(config: &Config, participants: usize, lanes: u32) -> Driver {
+    let parties = u64::from(config.bench.parties.max(1));
+    Driver {
+        client_tasks: parties.min(participants as u64),
+        in_flight_per_party: u64::from(lanes) * u64::from(config.lane.pipeline_depth),
+        lanes_per_party: u64::from(lanes),
+        parties,
+        schedule: SCHEDULE.to_string(),
     }
 }
 
@@ -153,6 +181,7 @@ struct Published {
 
 /// The outcome of one closed-loop run.
 struct Load {
+    driver: Driver,
     parties: u64,
     accepted_in_window: u64,
     latencies_micros: Vec<u128>,
@@ -171,14 +200,13 @@ fn millis(micros: u128) -> f64 {
     micros as f64 / 1000.0
 }
 
-/// Create `parties` parties across the participants, each with `lanes` lanes of
-/// `alg` and `kind`, and wait until every lane is open.
+/// Create `parties` parties across the participants, each with `lanes` lanes as `lane`
+/// says, and wait until every lane is open.
 fn prepare(
     rig: &mut Rig,
     parties: u32,
     lanes: u32,
-    alg: AlgId,
-    kind: LaneKind,
+    lane: LaneChoice,
 ) -> Result<Vec<(usize, PartyId)>, String> {
     let n = rig.participants.len();
     if n == 0 {
@@ -193,8 +221,8 @@ fn prepare(
             party,
             &LaneRequest {
                 count: lanes,
-                alg: Some(alg),
-                kind: Some(kind),
+                alg: Some(lane.alg),
+                kind: Some(lane.kind),
                 ..LaneRequest::default()
             },
         )
@@ -210,7 +238,7 @@ fn prepare(
             let open = listing
                 .lanes
                 .iter()
-                .filter(|l| l.kind == kind_name(kind) && l.status == "open")
+                .filter(|l| l.kind == kind_name(lane.kind) && l.status == "open")
                 .count();
             if open >= lanes as usize {
                 break;
@@ -224,17 +252,17 @@ fn prepare(
     Ok(out)
 }
 
-/// Run closed-loop `Iou` creates for the warm-up and the measured window, following the
-/// batch feed to learn when each submission was published.
-fn run_load(
+/// The one load generator: closed-loop `Iou` creates for the warm-up and the measured
+/// window, following the batch feed to learn when each submission was published.
+fn drive(
     rig: &mut Rig,
     config: &Config,
-    alg: AlgId,
-    kind: LaneKind,
+    lane: LaneChoice,
     lanes: u32,
     timing: Timing,
 ) -> Result<Load, String> {
-    let parties = prepare(rig, config.bench.parties.max(1), lanes, alg, kind)?;
+    let driver = driver(config, rig.participants.len(), lanes);
+    let parties = prepare(rig, config.bench.parties.max(1), lanes, lane)?;
     let start_height = rig.feed.height()?;
     let stop_following = AtomicBool::new(false);
     let started = Instant::now();
@@ -362,6 +390,7 @@ fn run_load(
             .reanchors;
     }
     Ok(Load {
+        driver,
         parties: parties.len() as u64,
         accepted_in_window,
         latencies_micros: latencies,
@@ -376,10 +405,11 @@ pub fn run_mode(
     mode: &str,
     timing: Timing,
 ) -> Result<E2eRow, String> {
-    let (alg, kind) = mode_lane(mode)?;
-    let load = run_load(rig, config, alg, kind, config.lane.lanes_per_party, timing)?;
+    let lane = mode_lane(mode)?;
+    let load = drive(rig, config, lane, config.lane.lanes_per_party, timing)?;
     let secs = timing.measure.as_secs_f64().max(f64::MIN_POSITIVE);
     Ok(E2eRow {
+        driver: Some(load.driver),
         mode: mode.to_string(),
         parties: load.parties,
         duration_secs: timing.measure.as_secs(),
@@ -390,7 +420,7 @@ pub fn run_mode(
     })
 }
 
-/// Measurement 4 for the four modes.
+/// Measurement 4 for the four modes, on the one topology the rig points at.
 pub fn run_e2e(rig: &mut Rig, config: &Config, timing: Timing) -> Result<Vec<E2eRow>, String> {
     E2E_MODES
         .iter()
@@ -405,11 +435,11 @@ pub fn run_lane_sweep(
     config: &Config,
     timing: Timing,
 ) -> Result<Vec<LaneSweepRow>, String> {
-    let (alg, kind) = mode_lane(MODE_HEADWATER_P256)?;
+    let lane = mode_lane(MODE_HEADWATER_P256)?;
     let secs = timing.measure.as_secs_f64().max(f64::MIN_POSITIVE);
     let mut rows = Vec::new();
     for lanes in &config.bench.lane_sweep {
-        let load = run_load(rig, config, alg, kind, *lanes, timing)?;
+        let load = drive(rig, config, lane, *lanes, timing)?;
         rows.push(LaneSweepRow {
             mode: MODE_HEADWATER_P256.to_string(),
             lanes: u64::from(*lanes),

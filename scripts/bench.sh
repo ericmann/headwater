@@ -74,10 +74,27 @@ bench() {
     bench "$@"
 }
 
-for step in static inprocess e2e; do
+for step in static inprocess; do
   echo "bench: $step" >&2
   bench hw-bench "$step" ${step_flags[@]+"${step_flags[@]}"} --out "$container_out"
 done
+
+# Every end-to-end mode, and the lane sweep, starts from an empty ledger: the cost of a
+# batch grows with the contracts already on it, so a shared ledger would compare the
+# order the modes ran in (docs/bench/e2e-parity.md).
+fresh() {
+  compose down -v >&2
+  compose up -d --wait >&2
+}
+
+for mode in headwater-p256 headwater-ed25519 direct-ecdsa direct-mldsa44; do
+  echo "bench: e2e $mode" >&2
+  fresh
+  bench hw-bench e2e ${step_flags[@]+"${step_flags[@]}"} --out "$container_out" --mode "$mode"
+done
+echo "bench: e2e lane sweep" >&2
+fresh
+bench hw-bench e2e ${step_flags[@]+"${step_flags[@]}"} --out "$container_out" --lane-sweep
 
 echo "bench: report" >&2
 bench hw-bench report --in "$container_out/results.json" --out "$container_out/RESULTS.md"
