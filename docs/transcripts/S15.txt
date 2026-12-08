@@ -1,0 +1,20 @@
+[S15] t=<t0> Iou.Create by CU for M on coop
+[S15] t=<t0> outcome=Accepted batch=<batch>
+[S15] measured contract=<contract-1>
+[S15] t=<t1> Unassign by M on coop, toward main
+[S15] t=<t1> outcome=Accepted batch=<batch>
+[S15] assert S15-E1 held: the unassign is accepted, and the contract has left coop's store for its outbound
+[S15] t=<t2> Assign by M on main
+[S15] t=<t2> outcome=Accepted batch=<batch>
+[S15] assert S15-E2 held: the assign is accepted, and a, b and c hold the same contract under one digest
+[S15] measured unassign_bytes=367
+[S15] measured evidence_bytes=3853
+[S15] measured assign_bytes=4319
+[S15] assert S15-E3 held: the sizes of the unassign, the bundle and the assign that carries it
+[S15] assert S15-E4 held: the unassign bundle verifies with coop's ordering key alone
+[S15] t=<t3> Iou.Transfer by M to K on main
+[S15] t=<t3> outcome=Accepted batch=<batch>
+[S15] assert S15-E5 held: the contract is used on main (expected Accepted, got Accepted)
+[S15] measured elapsed_secs=<dur>
+[S15] expect held: the scenario finished within its time budget
+[S15] PASS a contract moves from a tributary domain to the shared domain

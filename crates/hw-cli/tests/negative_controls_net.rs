@@ -7,9 +7,10 @@
 mod common;
 
 use common::net::{NetRules, run_net_tampered};
+use hw_cli::demo::env::Who;
 use hw_cli::demo::net_env::Domain;
 use hw_types::batch::Entry;
-use hw_types::records::Envelope;
+use hw_types::records::{Command, Envelope};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
 
@@ -165,4 +166,68 @@ fn negative_s14_e6() {
         Outcome::Accepted,
     );
     assert_control("S14", "S14-E6", rules);
+}
+
+#[test]
+fn negative_s15_e1() {
+    let mut rules = NetRules::default();
+    rules
+        .reassignments
+        .push(Box::new(|_, _, seen| seen.outbound.clear()));
+    assert_control("S15", "S15-E1", rules);
+}
+
+#[test]
+fn negative_s15_e2() {
+    let mut rules = NetRules::default();
+    rules.health.push(Box::new(|who, domain, health| {
+        if who == Who::C && domain == "main" {
+            health.state_digest[0] ^= 1;
+        }
+    }));
+    assert_control("S15", "S15-E2", rules);
+}
+
+#[test]
+fn negative_s15_e3() {
+    // The bundle the participant hands out is made larger than the assign that carried it.
+    let mut rules = NetRules::default();
+    rules.evidence.push(Box::new(|_, _, bundle| {
+        if let Some(bundle) = bundle {
+            bundle.path.resize(1000, [0; 32]);
+        }
+    }));
+    assert_control("S15", "S15-E3", rules);
+}
+
+#[test]
+fn negative_s15_e4() {
+    // One bit of the attestation inside the bundle the target was given.
+    let mut rules = NetRules::default();
+    rules.batches.push(Box::new(|domain, batches| {
+        if domain != Domain::Main {
+            return;
+        }
+        for entry in batches.iter_mut().flat_map(|b| b.entries.iter_mut()) {
+            if let Envelope::Submission(s) = &mut entry.envelope
+                && let Command::Assign { evidence, .. } = &mut s.command
+            {
+                evidence.attestation[0] ^= 1;
+            }
+        }
+    }));
+    assert_control("S15", "S15-E4", rules);
+}
+
+#[test]
+fn negative_s15_e5() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| {
+            matches!(&e.envelope, Envelope::Submission(s)
+                if matches!(s.command, Command::Exercise { .. }))
+        },
+        Outcome::Rejected(Reject::ContractNotActive),
+    );
+    assert_control("S15", "S15-E5", rules);
 }

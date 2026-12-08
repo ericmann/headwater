@@ -156,3 +156,8 @@ fn scenario_s13_in_process() {
 fn scenario_s14_in_process() {
     assert_passes("S14", hw_cli::demo::s14::TITLE);
 }
+
+#[test]
+fn scenario_s15_in_process() {
+    assert_passes("S15", hw_cli::demo::s15::TITLE);
+}
