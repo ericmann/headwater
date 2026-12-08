@@ -6,17 +6,19 @@
 
 use super::adversary_api::AdversaryApi;
 use super::env::{Located, Who};
+use super::iou_create;
 use super::transcript::Transcript;
 use crate::client::{CommandRequest, ParticipantApi};
 use crate::governance::domain_link_record;
 use hw_crypto::traits::KeyPair;
 use hw_ledger::hashes::domain_id;
 use hw_participant::{LaneKind, LaneRequest};
-use hw_types::batch::Batch;
+use hw_types::batch::{Batch, Evidence};
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
+use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
-use hw_types::ids::{DelegationId, PartyId, SubmissionId};
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{DomainLink, Envelope, Inbound};
 use hw_types::reject::{Outcome, Reject};
 
@@ -273,4 +275,67 @@ pub fn send_bytes(
     t.event(record_time, what);
     t.outcome(record_time, &outcome, height);
     Ok(outcome)
+}
+
+/// The domain id of one domain.
+pub fn id_of(env: &mut dyn NetEnv, domain: Domain) -> DomainId {
+    domain_id(&env.genesis(domain))
+}
+
+/// The active contracts `who` sees on `domain`.
+pub fn active(env: &mut dyn NetEnv, who: Who, domain: Domain) -> Result<Vec<Contract>, String> {
+    let list = on(env, who, domain)?
+        .contracts(None, None)
+        .map_err(|e| e.to_string())?;
+    Ok(list
+        .into_iter()
+        .map(|c| Contract {
+            id: c.id,
+            template: c.template,
+            args: c.args,
+            signatories: c.signatories.into_iter().collect(),
+            observers: c.observers.into_iter().collect(),
+            created_at: c.created_at,
+        })
+        .collect())
+}
+
+/// Create `Iou { issuer, owner, amount }` on `domain` and return the contract.
+pub fn issue(
+    env: &mut dyn NetEnv,
+    who: Who,
+    domain: Domain,
+    terms: (PartyId, PartyId, u64),
+    t: &mut Transcript,
+    what: &str,
+) -> Result<Contract, String> {
+    let (issuer, owner, amount) = terms;
+    let before: Vec<ContractId> = active(env, who, domain)?.iter().map(|c| c.id).collect();
+    let request = CommandRequest::new(issuer, iou_create(issuer, owner, amount));
+    submit_and_read(env, who, domain, &request, t, what)?;
+    active(env, who, domain)?
+        .into_iter()
+        .find(|c| !before.contains(&c.id))
+        .ok_or_else(|| "the Iou is not in the store".into())
+}
+
+/// The evidence bundle `who` holds for a submission of `domain`.
+pub fn evidence(
+    env: &mut dyn NetEnv,
+    who: Who,
+    domain: Domain,
+    id: SubmissionId,
+) -> Result<Evidence, String> {
+    on(env, who, domain)?
+        .evidence(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no evidence for the submission".into())
+}
+
+/// The submission id of a sequenced entry.
+pub fn submission_id(located: &Located) -> Result<SubmissionId, String> {
+    match &located.entry.envelope {
+        Envelope::Submission(s) => Ok(s.submission_id),
+        _ => Err("not a submission".into()),
+    }
 }

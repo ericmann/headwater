@@ -105,3 +105,64 @@ fn negative_s13_e5() {
     );
     assert_control("S13", "S13-E5", rules);
 }
+
+#[test]
+fn negative_s14_e1() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::Governance),
+        Outcome::Accepted,
+    );
+    assert_control("S14", "S14-E1", rules);
+}
+
+#[test]
+fn negative_s14_e2() {
+    let mut rules = NetRules::default();
+    rules.links.push(Box::new(|_, _, links| {
+        for link in links.iter_mut() {
+            link.active = false;
+        }
+    }));
+    assert_control("S14", "S14-E2", rules);
+}
+
+#[test]
+fn negative_s14_e3() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::Duplicate),
+        Outcome::Accepted,
+    );
+    assert_control("S14", "S14-E3", rules);
+}
+
+#[test]
+fn negative_s14_e4() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::BadArgs),
+        Outcome::Accepted,
+    );
+    assert_control("S14", "S14-E4", rules);
+}
+
+#[test]
+fn negative_s14_e5() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| matches!(e.envelope, Envelope::Submission(_)) && rejected(e, Reject::UnknownDomain),
+        Outcome::Accepted,
+    );
+    assert_control("S14", "S14-E5", rules);
+}
+
+#[test]
+fn negative_s14_e6() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| rejected(e, Reject::UnknownDomain),
+        Outcome::Accepted,
+    );
+    assert_control("S14", "S14-E6", rules);
+}
