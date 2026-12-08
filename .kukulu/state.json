@@ -65,6 +65,10 @@
     "daml-spike": {
       "branch": "build/2026-12-08--daml-spike",
       "preexistingUntracked": []
+    },
+    "guide": {
+      "branch": "build/2026-12-08--guide",
+      "preexistingUntracked": []
     }
   }
 }
