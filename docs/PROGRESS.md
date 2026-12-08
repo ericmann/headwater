@@ -46,7 +46,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-13 Scenario S14: links are a governance decision
 - [x] P2-14 Scenario S15: a contract moves to the shared domain
 - [x] P2-15 Scenario S16: a reassignment cannot be forged, replayed or bent
-- [ ] P2-16 Scenario S18: a credit-union member settles with a bank customer
+- [x] P2-16 Scenario S18: a credit-union member settles with a bank customer
 - [ ] P2-17 Scenario S19: domains reach quantum day at different times
 - [ ] P2-18 Scenario S21: a contract left in transit
 - [ ] P2-19 Scenario S17: the participant finishes what it started (compose only)
@@ -292,4 +292,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-15 — a3fa83b
 
 S16 passes in process and over compose (17/17); hw_adversary::forge::reattest_with_fresh_key.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-16 — 323f2fb
+
+S18 passes in process and over compose (18/18). fresh_clone_script test no longer uses the host's commit signing (gpg "Cannot allocate memory" failed one verify run).
 Manual check: none; covered by ./scripts/preflight.sh
