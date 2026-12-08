@@ -314,3 +314,10 @@ pub fn assign_command(contract: Contract, evidence: Evidence) -> Command {
         evidence: Box::new(evidence),
     }
 }
+
+/// `Reclaim` with the evidence of the refused `Assign` (PROTO 15.3).
+pub fn reclaim_command(evidence: Evidence) -> Command {
+    Command::Reclaim {
+        evidence: Box::new(evidence),
+    }
+}
