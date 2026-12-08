@@ -20,4 +20,4 @@ pub use http_link::HttpLink;
 pub use keystore::Keystore;
 pub use lanes::{LaneInfo, LaneKind, LaneRequest, PartyLanes, ReanchorEvent, SubmitError};
 pub use link::{InMemoryLink, SequencerLink};
-pub use node::{Entropy, NodeError, Participant, PartyStatus, SubmissionStatus};
+pub use node::{Entropy, NodeError, NodeParts, Participant, PartyStatus, SubmissionStatus};

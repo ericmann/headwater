@@ -193,7 +193,6 @@ impl Participant {
         let root = self
             .keystore
             .root(&party)
-            .cloned()
             .ok_or(SubmitError::UnknownParty)?;
         let root_alg = AlgId::from_u8(root.alg)
             .ok_or_else(|| NodeError::Local("bad root algorithm".into()))?;
@@ -306,9 +305,9 @@ impl Participant {
     /// replaces it. A lane created with an explicit window comes back unpinned: the
     /// delegation does not record that it was pinned.
     ///
-    /// Only the ledger's view survives a restart. Counters kept in memory (root
-    /// signature counts, re-anchor counts and their log, pending and held submissions,
-    /// the resign queue) start empty.
+    /// Only the ledger's view survives a restart. Counters kept in memory (the
+    /// keystore's root signature counts, re-anchor counts and their log, pending and
+    /// held submissions, the resign queue) start empty.
     pub(crate) fn restore_lane_book(&mut self) {
         for id in self.keystore.lanes() {
             if self.lane_book.contains_key(&id) {
@@ -393,11 +392,7 @@ impl Participant {
             .get(lane)
             .ok_or(SubmitError::UnknownLane)?
             .clone();
-        let stored = self
-            .keystore
-            .lane(lane)
-            .cloned()
-            .ok_or(SubmitError::UnknownLane)?;
+        let stored = self.keystore.lane(lane).ok_or(SubmitError::UnknownLane)?;
         let seed: [u8; 32] = stored
             .seed
             .as_slice()
@@ -594,7 +589,6 @@ impl Participant {
         let root = self
             .keystore
             .root(&party)
-            .cloned()
             .ok_or(SubmitError::UnknownParty)?;
         let scheme = AlgId::from_u8(root.alg)
             .and_then(root_scheme)

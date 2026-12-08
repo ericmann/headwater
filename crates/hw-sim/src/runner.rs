@@ -902,7 +902,6 @@ impl Runner {
             .node(node)
             .keystore()
             .lane(lane)
-            .cloned()
             .ok_or_else(|| Failure::Other("the lane seed is not in the keystore".into()))?;
         let alg = AlgId::from_u8(stored.alg)
             .ok_or_else(|| Failure::Other("the lane algorithm is unknown".into()))?;
