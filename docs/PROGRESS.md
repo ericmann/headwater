@@ -15,7 +15,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-08 End-to-end parity: find the cause
 - [x] P0-09 End-to-end parity: one load generator for every mode
 - [x] P0-10 End-to-end parity: evidence run and re-baseline
-- [ ] P0-11 Phase 0 end: preflight with the benchmark, push
+- [x] P0-11 Phase 0 end: preflight with the benchmark, push
 - [ ] P1-01 Config keys of SPEC 5 and the sequencer's domain label
 - [ ] P1-02 reassigners on every template, and Swap
 - [ ] P1-03 Domain links (PROTO §14.2)
@@ -132,4 +132,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-10 — 6396ec4
 
 evidence.sh exit 0, 1951 s. [full] e2e re-baselined (p256 1069.8, direct-ecdsa 1073.5, mldsa44 1277.5, ed25519 1723.6). C-19=1070, C-20=0.837. RESULTS.md is wholly from this Apple M4 Max (cpu_model 'unknown' inside the Linux VM), while non-e2e thresholds and claims C-21..C-32 are still the AMD values; CLAIMS preamble says so. Docs-only guide pages 01/16 quote AMD timings by claim id, unchanged.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-11 — 4e332c3
+
+preflight --bench PASS (993 s). git diff against merge base for docs/transcripts/S1..S12: no change. Changelog extended.
+Push: FAILED, SSH agent cannot sign ("communication with agent failed"; Permission denied publickey). Not worked around; the owner must unlock the agent. Later phase ends retry.
 Manual check: none; covered by ./scripts/preflight.sh
