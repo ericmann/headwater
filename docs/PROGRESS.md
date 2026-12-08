@@ -48,7 +48,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-15 Scenario S16: a reassignment cannot be forged, replayed or bent
 - [x] P2-16 Scenario S18: a credit-union member settles with a bank customer
 - [x] P2-17 Scenario S19: domains reach quantum day at different times
-- [ ] P2-18 Scenario S21: a contract left in transit
+- [x] P2-18 Scenario S21: a contract left in transit
 - [ ] P2-19 Scenario S17: the participant finishes what it started (compose only)
 - [ ] P2-20 smoke.sh checks the network topology
 - [ ] P2-21 recovery.sh: reassignment across restarts
@@ -302,4 +302,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-17 — 2860d40
 
 S19 passes in process and over compose (19/19).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-18 — 7996ef9
+
+S21 passes in process and over compose (20/20). transcript::{known_limitation_title, known_limitation_verdict}. Only S17 remains in NOT_YET_BUILT.
 Manual check: none; covered by ./scripts/preflight.sh
