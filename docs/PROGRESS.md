@@ -9,7 +9,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-02 Workspace version 0.3.0 and the 0.3.0 changelog entry
 - [x] P0-03 bless-transcripts.sh takes ids, copies from a run, and refuses legacy ids
 - [x] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
-- [ ] P0-05 Types for domains and reassignment
+- [x] P0-05 Types for domains and reassignment
 - [ ] P0-06 Proposal.Renew
 - [ ] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
 - [ ] P0-08 End-to-end parity: find the cause
@@ -102,4 +102,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-04 — 59c3491
 
 Fixtures from v0.2.0 (23f53cb): hw-ledger/tests/fixtures/{batches-0.2.log (24 batches),genesis-0.2.bin,batches-0.2.digest,SOURCE.md}; hw-types/tests/fixtures/variants-0.2.txt. Replay uses Config::default(): a change to a rule-feeding default would break it.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-05 — 12442d3
+
+Command::{Unassign,Assign{contract,evidence:Box<Evidence>},Reclaim{evidence:Box<Evidence>}}, Envelope::DomainLink, records::{DomainLink,Inbound}, ids::ReassignmentId, hashes::{domain_link_hash,contract_digest,reassignment_id}. Interpretation: decoder bounds evidence nesting at 4 (canon::MAX_NESTING, CanonError::TooDeep, Reader::nested); CanonError::BadBool. Interim until Phase 1: apply answers DomainLink E_MALFORMED; interpret and command_scope answer the three commands E_MALFORMED; sim model ignores them. Guide pages must not write "PROTO §14/15/16" while PENDING_GUIDE_SECTIONS lists them. Never run the whole workspace test by hand: it exceeds the foreground limit; use kukulu_verify.
 Manual check: none; covered by ./scripts/preflight.sh
