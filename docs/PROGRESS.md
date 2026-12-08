@@ -37,7 +37,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-04 Orchestrator routes, resume on start and the pause switch
 - [x] P2-05 hw CLI: --domain, domains, links, reassignments, register --relay
 - [x] P2-06 hw CLI: link and governance quantum-day --domains
-- [ ] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
+- [x] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
 - [ ] P2-08 Network scenarios: topology, NetEnv and the runner
 - [ ] P2-09 The in-process network environment
 - [ ] P2-10 deploy/compose.network.yaml and demo.sh topology selection
@@ -247,4 +247,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-06 — 071128c
 
 governance::{quantum_day_record, domain_link_record}; network::{Network::new(spec, governance_dir, timeout), members, peer_genesis, link(&Network, &LinkRequest, waiting, out), quantum_day(...)}; envnames::NETWORK. Governance keys at <dir>/<label>/. Test harness crates/hw-cli/tests/cli_network/mod.rs (network(), hw()).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-07 — eda323e
+
+hw reassign (exit 0/3/1; CliError::InTransit, CliError::exit_status) and hw reclaim; network::{Move, reassign, reclaim}. evidence verify --ordering-pk existed already.
 Manual check: none; covered by ./scripts/preflight.sh
