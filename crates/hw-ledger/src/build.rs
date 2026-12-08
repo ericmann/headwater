@@ -4,13 +4,14 @@
 //! seeds and submission ids are arguments. Root keys are passed in, never stored.
 
 use crate::hashes::{
-    command_hash, delegation_hash, delegation_id, domain_link_hash, party_reg_hash,
-    quantum_day_hash, revocation_hash, tx_hash,
+    command_hash, contract_digest, delegation_hash, delegation_id, domain_link_hash,
+    party_reg_hash, quantum_day_hash, revocation_hash, tx_hash,
 };
 use hw_crypto::lane_key::{commit, derive_lane_key};
 use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_crypto::traits::{KeyPair, RootScheme};
 use hw_types::alg::AlgId;
+use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
@@ -294,4 +295,13 @@ pub fn approve_domain_link(link: &mut DomainLink, member: u32, keys: &KeyPair) {
         .and_then(|s| s.sign(&keys.sk, &domain_link_hash(link)))
         .unwrap_or_default();
     link.approvals.push(Approval { member, sig });
+}
+
+/// `Unassign` of `contract` towards `target` (PROTO 15.1).
+pub fn unassign_command(contract: &Contract, target: DomainId) -> Command {
+    Command::Unassign {
+        contract_id: contract.id,
+        target,
+        contract_digest: contract_digest(contract),
+    }
 }
