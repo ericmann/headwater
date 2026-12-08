@@ -50,7 +50,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-17 Scenario S19: domains reach quantum day at different times
 - [x] P2-18 Scenario S21: a contract left in transit
 - [x] P2-19 Scenario S17: the participant finishes what it started (compose only)
-- [ ] P2-20 smoke.sh checks the network topology
+- [x] P2-20 smoke.sh checks the network topology
 - [ ] P2-21 recovery.sh: reassignment across restarts
 - [ ] P2-22 Phase 2 end: preflight green, push
 - [ ] P3-01 Reassignment sizes
@@ -312,4 +312,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-19 — 0cc73eb
 
 S17 passes over compose (21/21); golden docs/transcripts/S17.txt and tests/fixtures/S17.observations.json from the same run. All 97 Expect ids have an assertion and a control. s17::{Observations, judge}.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-20 — 668f0fe
+
+smoke.sh brings up the network topology after the 0.1 check (project <base>-smoke-net); real run ok in 15 s.
 Manual check: none; covered by ./scripts/preflight.sh
