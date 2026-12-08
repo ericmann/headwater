@@ -65,7 +65,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-10 README and API reference for the network
 - [x] P3-11 Phase 3 end: preflight with the benchmark, push
 - [x] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
-- [ ] P4-02 Guide page: domains and links {stream: guide}
+- [x] P4-02 Guide page: domains and links {stream: guide}
 - [ ] P4-03 Guide page: reassignment {stream: guide}
 - [ ] P4-04 Guide page: quantum day across domains {stream: guide}
 - [ ] P4-05 Guide page: accumulating authorization {stream: guide}
@@ -73,7 +73,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
-- [ ] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
+- [~] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
 - [ ] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
 - [ ] P4-12 Spike: Daml-LF report {stream: daml-spike}
 - [ ] P4-13 Figures: Mermaid sources and their parse check
@@ -399,4 +399,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Pages 17-21 created with their flows; guide.rs PAGES 22, FLOWS 20, 23 lifeline names; PENDING list gone; 02-actors has "## The network"; glossary +13 terms; code map rows for PROTO 14-16.
 Guide pages still to update: 10-limitations and 14-white-paper-map still cite C-36 as current.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-02 — 73fb30f
+
+Wrote 17-domains-and-links.md in full (record, signing input, five conditions with link_rule_n tests, replacement/unlink, one-way, trust, topology flowchart; flow kept). guide.rs and check-docs pass.
+Interpretation: "federated" defined once on the page per the owner's wording (independently governed domains joined by chosen links, not federated Byzantine agreement); flowchart shows the links establish_links records; condition 4 states the genesis threshold as the code has it.
 Manual check: none; covered by ./scripts/preflight.sh
