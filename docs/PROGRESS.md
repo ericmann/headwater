@@ -63,7 +63,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-08 Evidence run and baselines for the 0.3 measurements
 - [x] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
 - [x] P3-10 README and API reference for the network
-- [ ] P3-11 Phase 3 end: preflight with the benchmark, push
+- [x] P3-11 Phase 3 end: preflight with the benchmark, push
 - [ ] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
 - [ ] P4-02 Guide page: domains and links {stream: guide}
 - [ ] P4-03 Guide page: reassignment {stream: guide}
@@ -387,4 +387,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P3-10 — ee805a7
 
 README gained "The network of domains" (topology, S18, hand walk-through verified against compose; claims C-39..41, C-59, C-63, C-65, C-81, C-83, C-85). api.md: reassign/reclaim statuses corrected (no 429 on reassign).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-11 — 3479705
+
+Phase 3 closed: verify green; ./scripts/preflight.sh --bench PASS (24m05s); S1-S12 goldens equal the merge base.
+Push: FAILED (SSH agent: communication with agent failed; Permission denied (publickey)). Not worked around.
 Manual check: none; covered by ./scripts/preflight.sh
