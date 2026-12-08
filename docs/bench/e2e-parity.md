@@ -71,3 +71,24 @@ Median of three quick runs (accepted transactions per second). The old values ar
 | `e2e.direct-mldsa44.tps` | 307.0 | 1790.3 |
 
 `direct-ecdsa` and `headwater-p256` are now within three percent of each other, as the in-process measurement has them. `direct-mldsa44` is the faster of the two direct modes here, the order the in-process measurement has them in too (`inprocess.direct-mldsa44.apply_per_second` is the higher). The signing-cost explanation given above for its place in the shared-ledger runs was drawn from runs with a large state and is not tested by these.
+
+## Full medians, old and new
+
+Median of three full runs through `scripts/evidence.sh` (accepted transactions per second, and the submit-to-batch latency percentiles in milliseconds). The old values are the 0.2 runs on an AMD Ryzen 5 3400G with one ledger shared by the modes; the new ones are from an Apple M4 Max under Docker Desktop with a fresh ledger per mode. Inside the virtual machine the processor's name is not readable, so `docs/bench/RESULTS.md` gives it as unknown.
+
+| Key | Old median | New median |
+|---|---|---|
+| `e2e.headwater-p256.tps` | 293.0 | 1069.8 |
+| `e2e.headwater-ed25519.tps` | 174.8 | 1723.6 |
+| `e2e.direct-ecdsa.tps` | 69.7 | 1073.5 |
+| `e2e.direct-mldsa44.tps` | 61.5 | 1277.5 |
+| `e2e.headwater-p256.p50_ms` | 36.3 | 49.1 |
+| `e2e.headwater-ed25519.p50_ms` | 48.9 | 28.1 |
+| `e2e.direct-ecdsa.p50_ms` | 97.3 | 51.1 |
+| `e2e.direct-mldsa44.p50_ms` | 98.7 | 26.5 |
+| `e2e.headwater-p256.p99_ms` | 98.9 | 98.7 |
+| `e2e.headwater-ed25519.p99_ms` | 104.1 | 66.8 |
+| `e2e.direct-ecdsa.p99_ms` | 154.4 | 98.6 |
+| `e2e.direct-mldsa44.p99_ms` | 151.3 | 66.2 |
+
+`headwater-p256` and `direct-ecdsa` are within one percent of each other. The 0.2 ratio of the p256 lane mode to the ML-DSA-44 baseline mode, 4.76, was the order the modes ran in; measured evenly it is 0.837 (`C-20`).

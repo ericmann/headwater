@@ -6,20 +6,20 @@ Generated from the results files of the runs and `median.json` by `hw-bench repo
 
 | field | value |
 | --- | --- |
-| CPU model | AMD Ryzen 5 3400G with Radeon Vega Graphics |
+| CPU model | unknown |
 | cores | 8 |
-| memory (bytes) | 33568694272 |
-| kernel | 7.2.15-76070215-generic |
+| memory (bytes) | 24632393728 |
+| kernel | 7.0.14-linuxkit |
 | container CPU limit | unlimited |
 | container memory limit | unlimited |
-| commit | 38125f9 |
-| Docker server version | 29.10.1 |
+| commit | f16885a |
+| Docker server version | 29.8.2 |
 | runs | 3 |
 | counts | full |
 
 ## Measurement 1: bytes per transaction
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.
 
@@ -55,119 +55,119 @@ Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the
 
 ## Measurement 2: sign and verify time per scheme
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 Single thread, nanoseconds per operation.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| primitives.ed25519.sign.median_ns | 48311 | 48982 | 41672 | 48311 | 41672 | 48982 | yes |
-| primitives.ed25519.sign.p99_ns | 69082 | 77132 | 67742 | 69082 | 67742 | 77132 | yes |
-| primitives.ed25519.verify.median_ns | 73942 | 87752 | 73892 | 73942 | 73892 | 87752 | yes |
-| primitives.ed25519.verify.p99_ns | 134974 | 132104 | 144514 | 134974 | 132104 | 144514 |  |
-| primitives.falcon-512.sign.median_ns | 312979 | 323479 | 304398 | 312979 | 304398 | 323479 |  |
-| primitives.falcon-512.sign.p99_ns | 583116 | 473703 | 457153 | 473703 | 457153 | 583116 | yes |
-| primitives.falcon-512.verify.median_ns | 18750 | 20160 | 19491 | 19491 | 18750 | 20160 |  |
-| primitives.falcon-512.verify.p99_ns | 29610 | 29211 | 26671 | 29211 | 26671 | 29610 | yes |
-| primitives.ml-dsa-44.sign.median_ns | 880744 | 908745 | 878894 | 880744 | 878894 | 908745 |  |
-| primitives.ml-dsa-44.sign.p99_ns | 3767941 | 3966288 | 3758151 | 3767941 | 3758151 | 3966288 |  |
-| primitives.ml-dsa-44.verify.median_ns | 169474 | 188665 | 186585 | 186585 | 169474 | 188665 | yes |
-| primitives.ml-dsa-44.verify.p99_ns | 263557 | 271507 | 274597 | 271507 | 263557 | 274597 |  |
-| primitives.ml-dsa-65.sign.median_ns | 1366617 | 1540372 | 1384767 | 1384767 | 1366617 | 1540372 | yes |
-| primitives.ml-dsa-65.sign.p99_ns | 6236647 | 6685250 | 6340922 | 6340922 | 6236647 | 6685250 |  |
-| primitives.ml-dsa-65.verify.median_ns | 289378 | 293148 | 283528 | 289378 | 283528 | 293148 |  |
-| primitives.ml-dsa-65.verify.p99_ns | 591286 | 432621 | 445942 | 445942 | 432621 | 591286 | yes |
-| primitives.p256.sign.median_ns | 186235 | 205806 | 195936 | 195936 | 186235 | 205806 | yes |
-| primitives.p256.sign.p99_ns | 294398 | 254997 | 278368 | 278368 | 254997 | 294398 | yes |
-| primitives.p256.verify.median_ns | 346619 | 363489 | 333569 | 346619 | 333569 | 363489 |  |
-| primitives.p256.verify.p99_ns | 641868 | 468363 | 587736 | 587736 | 468363 | 641868 | yes |
-| primitives.slh-dsa-sha2-128s.sign.median_ns | 165214753 | 164065765 | 165109437 | 165109437 | 164065765 | 165214753 |  |
-| primitives.slh-dsa-sha2-128s.sign.p99_ns | 182674332 | 183772015 | 183505385 | 183505385 | 182674332 | 183772015 |  |
-| primitives.slh-dsa-sha2-128s.verify.median_ns | 157934 | 153894 | 157724 | 157724 | 153894 | 157934 |  |
-| primitives.slh-dsa-sha2-128s.verify.p99_ns | 179144 | 194605 | 196195 | 194605 | 179144 | 196195 |  |
+| primitives.ed25519.sign.median_ns | 16666 | 16666 | 17458 | 16666 | 16666 | 17458 |  |
+| primitives.ed25519.sign.p99_ns | 20083 | 23792 | 22708 | 22708 | 20083 | 23792 | yes |
+| primitives.ed25519.verify.median_ns | 25000 | 24583 | 24750 | 24750 | 24583 | 25000 |  |
+| primitives.ed25519.verify.p99_ns | 29875 | 32250 | 28833 | 29875 | 28833 | 32250 | yes |
+| primitives.falcon-512.sign.median_ns | 149583 | 153792 | 152625 | 152625 | 149583 | 153792 |  |
+| primitives.falcon-512.sign.p99_ns | 168042 | 173042 | 175291 | 173042 | 168042 | 175291 |  |
+| primitives.falcon-512.verify.median_ns | 14125 | 14042 | 14000 | 14042 | 14000 | 14125 |  |
+| primitives.falcon-512.verify.p99_ns | 19666 | 17625 | 18375 | 18375 | 17625 | 19666 | yes |
+| primitives.ml-dsa-44.sign.median_ns | 296542 | 295417 | 292958 | 295417 | 292958 | 296542 |  |
+| primitives.ml-dsa-44.sign.p99_ns | 1236834 | 1220167 | 1219833 | 1220167 | 1219833 | 1236834 |  |
+| primitives.ml-dsa-44.verify.median_ns | 62125 | 62584 | 63583 | 62584 | 62125 | 63583 |  |
+| primitives.ml-dsa-44.verify.p99_ns | 70625 | 74250 | 73792 | 73792 | 70625 | 74250 |  |
+| primitives.ml-dsa-65.sign.median_ns | 518542 | 517667 | 507041 | 517667 | 507041 | 518542 |  |
+| primitives.ml-dsa-65.sign.p99_ns | 2083542 | 2082000 | 2027583 | 2082000 | 2027583 | 2083542 |  |
+| primitives.ml-dsa-65.verify.median_ns | 96417 | 96125 | 98542 | 96417 | 96125 | 98542 |  |
+| primitives.ml-dsa-65.verify.p99_ns | 110083 | 108834 | 111959 | 110083 | 108834 | 111959 |  |
+| primitives.p256.sign.median_ns | 91292 | 92000 | 92959 | 92000 | 91292 | 92959 |  |
+| primitives.p256.sign.p99_ns | 115375 | 109958 | 148000 | 115375 | 109958 | 148000 | yes |
+| primitives.p256.verify.median_ns | 144459 | 146875 | 144208 | 144459 | 144208 | 146875 |  |
+| primitives.p256.verify.p99_ns | 179958 | 180583 | 178500 | 179958 | 178500 | 180583 |  |
+| primitives.slh-dsa-sha2-128s.sign.median_ns | 140576208 | 139177250 | 136586000 | 139177250 | 136586000 | 140576208 |  |
+| primitives.slh-dsa-sha2-128s.sign.p99_ns | 148490542 | 147999708 | 144105541 | 147999708 | 144105541 | 148490542 |  |
+| primitives.slh-dsa-sha2-128s.verify.median_ns | 128250 | 127500 | 184167 | 128250 | 127500 | 184167 | yes |
+| primitives.slh-dsa-sha2-128s.verify.p99_ns | 159333 | 155542 | 220958 | 159333 | 155542 | 220958 | yes |
 
 ## Measurement 3: in-process throughput
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 `apply` calls per second through `build_batch`, single thread, submissions pre-signed.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| inprocess.direct-ecdsa.apply_per_second | 2732.523686756224 | 2674.513890474959 | 2724.2168221930674 | 2724.2168221930674 | 2674.513890474959 | 2732.523686756224 |  |
-| inprocess.direct-mldsa44.apply_per_second | 4926.647633584993 | 5104.102890821294 | 4776.580044387459 | 4926.647633584993 | 4776.580044387459 | 5104.102890821294 |  |
-| inprocess.headwater-ed25519.apply_per_second | 10374.290117607212 | 10161.964226104657 | 10510.657962731948 | 10374.290117607212 | 10161.964226104657 | 10510.657962731948 |  |
-| inprocess.headwater-p256.apply_per_second | 2695.9598771646865 | 2635.237300641141 | 2745.5529531683937 | 2695.9598771646865 | 2635.237300641141 | 2745.5529531683937 |  |
+| inprocess.direct-ecdsa.apply_per_second | 6461.495948871423 | 6450.245694583311 | 6467.118855420695 | 6461.495948871423 | 6450.245694583311 | 6467.118855420695 |  |
+| inprocess.direct-mldsa44.apply_per_second | 14762.717915957623 | 14430.322849533746 | 14671.05075416705 | 14671.05075416705 | 14430.322849533746 | 14762.717915957623 |  |
+| inprocess.headwater-ed25519.apply_per_second | 34947.73675180445 | 35079.972532521824 | 34939.23514967556 | 34947.73675180445 | 34939.23514967556 | 35079.972532521824 |  |
+| inprocess.headwater-p256.apply_per_second | 6488.3693418263965 | 6470.016095957233 | 6458.0824435575705 | 6470.016095957233 | 6458.0824435575705 | 6488.3693418263965 |  |
 
 ## Measurement 4: end-to-end throughput and latency
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 Accepted transactions per second through compose, and submit-to-batch latency percentiles.
 
-| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| e2e.direct-ecdsa.p50_ms | 97.255 | 90.1 | 97.485 | 97.255 | 90.1 | 97.485 |  |
-| e2e.direct-ecdsa.p99_ms | 205.286 | 154.412 | 112.922 | 154.412 | 112.922 | 205.286 | yes |
-| e2e.direct-ecdsa.tps | 61.733333333333334 | 81.46666666666667 | 69.73333333333333 | 69.73333333333333 | 61.733333333333334 | 81.46666666666667 | yes |
-| e2e.direct-mldsa44.p50_ms | 101.706 | 98.122 | 98.706 | 98.706 | 98.122 | 101.706 |  |
-| e2e.direct-mldsa44.p99_ms | 243.955 | 151.309 | 119.492 | 151.309 | 119.492 | 243.955 | yes |
-| e2e.direct-mldsa44.tps | 47.833333333333336 | 62.733333333333334 | 61.53333333333333 | 61.53333333333333 | 47.833333333333336 | 62.733333333333334 | yes |
-| e2e.headwater-ed25519.p50_ms | 48.586 | 49.533 | 48.883 | 48.883 | 48.586 | 49.533 |  |
-| e2e.headwater-ed25519.p99_ms | 104.109 | 128.593 | 103.869 | 104.109 | 103.869 | 128.593 | yes |
-| e2e.headwater-ed25519.tps | 180.06666666666666 | 158.0 | 174.8 | 174.8 | 158.0 | 180.06666666666666 | yes |
-| e2e.headwater-p256.p50_ms | 36.701 | 36.278 | 35.796 | 36.278 | 35.796 | 36.701 |  |
-| e2e.headwater-p256.p99_ms | 98.932 | 98.509 | 99.031 | 98.932 | 98.509 | 99.031 |  |
-| e2e.headwater-p256.tps | 293.03333333333336 | 294.3 | 289.23333333333335 | 293.03333333333336 | 289.23333333333335 | 294.3 |  |
+| key | driver | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| e2e.direct-ecdsa.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 51.098 | 51.063 | 51.152 | 51.098 | 51.063 | 51.152 |  |
+| e2e.direct-ecdsa.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 98.554 | 98.633 | 98.789 | 98.633 | 98.554 | 98.789 |  |
+| e2e.direct-ecdsa.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1076.3333333333333 | 1072.8666666666666 | 1073.4666666666667 | 1073.4666666666667 | 1072.8666666666666 | 1076.3333333333333 |  |
+| e2e.direct-mldsa44.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 26.533 | 26.611 | 26.537 | 26.537 | 26.533 | 26.611 |  |
+| e2e.direct-mldsa44.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 66.158 | 66.136 | 66.161 | 66.158 | 66.136 | 66.161 |  |
+| e2e.direct-mldsa44.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1277.0666666666666 | 1277.6333333333334 | 1277.5333333333333 | 1277.5333333333333 | 1277.0666666666666 | 1277.6333333333334 |  |
+| e2e.headwater-ed25519.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 28.069 | 28.073 | 28.025 | 28.069 | 28.025 | 28.073 |  |
+| e2e.headwater-ed25519.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 66.826 | 66.753 | 66.687 | 66.753 | 66.687 | 66.826 |  |
+| e2e.headwater-ed25519.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1719.5666666666666 | 1724.9333333333334 | 1723.6 | 1723.6 | 1719.5666666666666 | 1724.9333333333334 |  |
+| e2e.headwater-p256.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 49.056 | 48.977 | 49.66 | 49.056 | 48.977 | 49.66 |  |
+| e2e.headwater-p256.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 98.869 | 98.575 | 98.665 | 98.665 | 98.575 | 98.869 |  |
+| e2e.headwater-p256.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1071.5 | 1069.8 | 1067.7 | 1069.8 | 1067.7 | 1071.5 |  |
 
 ## Measurement 5: lane sweep
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 End-to-end throughput per party against the number of lanes, with the re-anchors observed during it.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | lane_sweep.headwater-p256.1.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.1.tps_per_party | 22.444444444444443 | 19.22222222222222 | 20.288888888888888 | 20.288888888888888 | 19.22222222222222 | 22.444444444444443 | yes |
+| lane_sweep.headwater-p256.1.tps_per_party | 160.0 | 160.0 | 160.0 | 160.0 | 160.0 | 160.0 |  |
 | lane_sweep.headwater-p256.16.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.16.tps_per_party | 17.155555555555555 | 15.5 | 16.48888888888889 | 16.48888888888889 | 15.5 | 17.155555555555555 | yes |
+| lane_sweep.headwater-p256.16.tps_per_party | 53.56666666666666 | 53.44444444444445 | 53.94444444444445 | 53.56666666666666 | 53.44444444444445 | 53.94444444444445 |  |
 | lane_sweep.headwater-p256.2.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.2.tps_per_party | 22.099999999999998 | 20.444444444444446 | 18.677777777777777 | 20.444444444444446 | 18.677777777777777 | 22.099999999999998 | yes |
+| lane_sweep.headwater-p256.2.tps_per_party | 288.72222222222223 | 288.0111111111111 | 289.65555555555557 | 288.72222222222223 | 288.0111111111111 | 289.65555555555557 |  |
 | lane_sweep.headwater-p256.4.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.4.tps_per_party | 20.977777777777778 | 20.2 | 15.844444444444443 | 20.2 | 15.844444444444443 | 20.977777777777778 | yes |
+| lane_sweep.headwater-p256.4.tps_per_party | 181.13333333333333 | 181.13333333333333 | 180.46666666666667 | 181.13333333333333 | 180.46666666666667 | 181.13333333333333 |  |
 | lane_sweep.headwater-p256.8.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.8.tps_per_party | 20.3 | 14.799999999999999 | 15.4 | 15.4 | 14.799999999999999 | 20.3 | yes |
+| lane_sweep.headwater-p256.8.tps_per_party | 98.96666666666665 | 98.42222222222222 | 98.78888888888889 | 98.78888888888889 | 98.42222222222222 | 98.96666666666665 |  |
 
 ## Measurement 6: single-use key derivation
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 Keys derived per second, per lane algorithm.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| derivation.ed25519.keys_per_second | 41713.13127119908 | 40506.94391703841 | 45041.844030751025 | 41713.13127119908 | 40506.94391703841 | 45041.844030751025 | yes |
-| derivation.p256.keys_per_second | 10281.196058419731 | 9836.502572491334 | 10577.26616885807 | 10281.196058419731 | 9836.502572491334 | 10577.26616885807 |  |
+| derivation.ed25519.keys_per_second | 124063.44967081439 | 124222.95899411303 | 120872.76177640654 | 124063.44967081439 | 120872.76177640654 | 124222.95899411303 |  |
+| derivation.p256.keys_per_second | 22706.19637135591 | 22395.660036415837 | 22597.0869548357 | 22597.0869548357 | 22395.660036415837 | 22706.19637135591 |  |
 
 ## Measurement 7: delegation cost
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 Bytes and verify time of one delegation, per root algorithm.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | delegations.ml-dsa-65.delegation_bytes | 3457 | 3457 | 3457 | 3457 | 3457 | 3457 |  |
-| delegations.ml-dsa-65.verify_median_ns | 259357 | 299578 | 270457 | 270457 | 259357 | 299578 | yes |
-| delegations.ml-dsa-65.verify_p99_ns | 411191 | 451052 | 589716 | 451052 | 411191 | 589716 | yes |
+| delegations.ml-dsa-65.verify_median_ns | 96292 | 96791 | 99333 | 96791 | 96292 | 99333 |  |
+| delegations.ml-dsa-65.verify_p99_ns | 105750 | 110791 | 113542 | 110791 | 105750 | 113542 |  |
 | delegations.slh-dsa-sha2-128s.delegation_bytes | 8004 | 8004 | 8004 | 8004 | 8004 | 8004 |  |
-| delegations.slh-dsa-sha2-128s.verify_median_ns | 163454 | 160764 | 162825 | 162825 | 160764 | 163454 |  |
-| delegations.slh-dsa-sha2-128s.verify_p99_ns | 185045 | 185375 | 209465 | 185375 | 185045 | 209465 | yes |
+| delegations.slh-dsa-sha2-128s.verify_median_ns | 132125 | 131875 | 131958 | 131958 | 131875 | 132125 |  |
+| delegations.slh-dsa-sha2-128s.verify_p99_ns | 162625 | 158084 | 162458 | 162458 | 158084 | 162625 |  |
 
 ## Measurement 8: storage arithmetic
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 Bytes per day at the target rate, computed from measurement 1; arithmetic, not measured.
 
@@ -181,7 +181,7 @@ Bytes per day at the target rate, computed from measurement 1; arithmetic, not m
 
 ## Measurement 9: Merkle-variant arithmetic
 
-*Machine: AMD Ryzen 5 3400G with Radeon Vega Graphics; 8 cores; commit 38125f9.*
+*Machine: unknown; 8 cores; commit f16885a.*
 
 Extra bytes per delegation for a Merkle variant, one hash per level of the tree; arithmetic, the variant is not built.
 

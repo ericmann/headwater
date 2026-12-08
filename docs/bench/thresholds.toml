@@ -5,10 +5,10 @@
 [full]
 "derivation.ed25519.keys_per_second" = 41713.13127119908
 "derivation.p256.keys_per_second" = 10281.196058419731
-"e2e.direct-ecdsa.tps" = 69.73333333333333
-"e2e.direct-mldsa44.tps" = 61.53333333333333
-"e2e.headwater-ed25519.tps" = 174.8
-"e2e.headwater-p256.tps" = 293.03333333333336
+"e2e.direct-ecdsa.tps" = 1073.4666666666667
+"e2e.direct-mldsa44.tps" = 1277.5333333333333
+"e2e.headwater-ed25519.tps" = 1723.6
+"e2e.headwater-p256.tps" = 1069.8
 "inprocess.direct-ecdsa.apply_per_second" = 2724.2168221930674
 "inprocess.direct-mldsa44.apply_per_second" = 4926.647633584993
 "inprocess.headwater-ed25519.apply_per_second" = 10374.290117607212
