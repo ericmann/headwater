@@ -33,7 +33,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-15 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Participant: one node per followed domain
 - [x] P2-02 Participant API: domain selection, domains, links, registration relay
-- [ ] P2-03 Reassignment orchestrator and journal
+- [x] P2-03 Reassignment orchestrator and journal
 - [ ] P2-04 Orchestrator routes, resume on start and the pause switch
 - [ ] P2-05 hw CLI: --domain, domains, links, reassignments, register --relay
 - [ ] P2-06 hw CLI: link and governance quantum-day --domains
@@ -226,4 +226,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-02 — 593d339
 
 Routes GET /v1/domains, /v1/links?domain=, /v1/parties/{id}/registration ({registration}), POST /v1/registrations?domain= ({party_id, submission_id}). on_node(state, &query, f); 400 body {error, domains}.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-03 — fc7c812
+
+Domains::{start_reassignment(contract, from, to, party), step_reassignments, resume_reassignments, retry_reassignment(local_id), reclaim_reassignment(rid, party), journal()}; hw_participant::{Journal, JournalEntry, ReassignState, Sent, ReassignError}; journal at <data>/reassign.journal, Journal::states(local_id) gives the history.
+An Assign rejected E_QUANTUM_DAY is not re-signed by the lane code.
 Manual check: none; covered by ./scripts/preflight.sh
