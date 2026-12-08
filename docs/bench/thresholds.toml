@@ -18,6 +18,10 @@
 "lane_sweep.headwater-p256.2.tps_per_party" = 20.444444444444446
 "lane_sweep.headwater-p256.4.tps_per_party" = 20.2
 "lane_sweep.headwater-p256.8.tps_per_party" = 15.4
+"reassign.coop-main.round_trips_per_second" = 16.02464694090533
+"domains.1.tps" = 1045.3333333333333
+"domains.2.tps" = 2051.166666666667
+"domains.3.tps" = 2718.3
 
 [machine]
 commit = "38125f9"
@@ -42,6 +46,9 @@ memory_bytes = 33568694272
 "inprocess.headwater-p256.apply_per_second" = 2258.406460722732
 "lane_sweep.headwater-p256.1.tps_per_party" = 88.22222222222223
 "lane_sweep.headwater-p256.2.tps_per_party" = 84.33333333333333
+"reassign.coop-main.round_trips_per_second" = 16.386767587344217
+"domains.1.tps" = 1402.3333333333333
+"domains.2.tps" = 2592.0
 
 [sizes]
 "delegations.ml-dsa-65.delegation_bytes" = 3457
@@ -123,3 +130,7 @@ memory_bytes = 33568694272
 "primitives.slh-dsa-sha2-128s.sign.p99_ns" = 183505385
 "primitives.slh-dsa-sha2-128s.verify.median_ns" = 157724
 "primitives.slh-dsa-sha2-128s.verify.p99_ns" = 194605
+"accumulating.2-of-3.wall_ms" = 1.443333
+"accumulating.5-of-7.wall_ms" = 2.5244590000000002
+"reassign.coop-main.p50_ms" = 293.18
+"reassign.coop-main.p99_ms" = 561.576042
