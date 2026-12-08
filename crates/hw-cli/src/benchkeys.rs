@@ -11,6 +11,7 @@
 //! sizes.<mode>.authorization_bytes | core_bytes | envelope_bytes
 //! reassign_sizes.<lane>.<record>_bytes | evidence_<entries>_bytes
 //! reassign_sizes.<lane>.assign_attestation_share_ppm
+//! reassign.<route>.round_trips_per_second | p50_ms | p99_ms
 //! schemes.<identifier>.pk_bytes | sig_bytes
 //! primitives.<scheme>.<sign|verify>.median_ns | p99_ns
 //! inprocess.<mode>.apply_per_second
@@ -35,7 +36,7 @@ struct Section {
     values: &'static [&'static str],
 }
 
-const SECTIONS: [Section; 11] = [
+const SECTIONS: [Section; 12] = [
     Section {
         name: "sizes",
         ids: &["mode"],
@@ -54,6 +55,11 @@ const SECTIONS: [Section; 11] = [
             "reclaim_bytes",
             "assign_attestation_share_ppm",
         ],
+    },
+    Section {
+        name: "reassign",
+        ids: &["route"],
+        values: &["round_trips_per_second", "p50_ms", "p99_ms"],
     },
     Section {
         name: "schemes",

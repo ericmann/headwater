@@ -187,6 +187,44 @@ pub fn render(results: &Results) -> String {
         },
     );
 
+    section(
+        &mut out,
+        results,
+        "Reassignment round trips",
+        Some(
+            "Moves of one contract from `coop` to `main` through compose, at the batch interval shown. Latency is from the request that submits the unassign until the assign is seen accepted, read from the benchmark's wall clock.",
+        ),
+        results.reassign.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "route",
+                    "contracts",
+                    "in flight",
+                    "batch interval (ms)",
+                    "round trips per second",
+                    "p50 (ms)",
+                    "p99 (ms)",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.route.clone(),
+                        r.count.to_string(),
+                        r.in_flight.to_string(),
+                        r.batch_interval_ms.to_string(),
+                        r.round_trips_per_second.to_string(),
+                        r.p50_ms.to_string(),
+                        r.p99_ms.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
     out.push('\n');
     line(&mut out, "### Key and signature sizes per scheme");
     out.push('\n');
@@ -459,7 +497,7 @@ pub fn render(results: &Results) -> String {
 
 /// The measurement sections of the side-by-side report: heading, note and the key prefixes
 /// (as `hw_cli::benchkeys` names them) whose values belong in it.
-const SIDE_SECTIONS: [(&str, &str, &[&str]); 10] = [
+const SIDE_SECTIONS: [(&str, &str, &[&str]); 11] = [
     (
         "Measurement 1: bytes per transaction",
         "Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.",
@@ -469,6 +507,11 @@ const SIDE_SECTIONS: [(&str, &str, &[&str]); 10] = [
         "Reassignment record sizes",
         "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm, and the share of the assign that is the source's attestation in parts per million.",
         &["reassign_sizes."],
+    ),
+    (
+        "Reassignment round trips",
+        "Moves from `coop` to `main` per second, and the wall-clock latency from unassign submitted to assign accepted.",
+        &["reassign."],
     ),
     (
         "Measurement 2: sign and verify time per scheme",

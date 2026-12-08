@@ -14,6 +14,7 @@ pub mod machine;
 pub mod median;
 pub mod model;
 pub mod primitives;
+pub mod reassign;
 pub mod reassign_sizes;
 pub mod report;
 pub mod sizes;
@@ -145,5 +146,22 @@ pub fn run_e2e_measurements(
             results.lane_sweep = Some(e2e::run_lane_sweep(rig, config, timing)?);
         }
     }
+    Ok(results)
+}
+
+/// Reassignment round trips against a running network, merged into `existing`. A quick
+/// run moves a share of `bench.reassign_count`.
+pub fn run_reassign(
+    existing: Results,
+    config: &Config,
+    quick: bool,
+    rig: &mut dyn reassign::ReassignRig,
+) -> Result<Results, String> {
+    let count = sweeps::reassign_count(config.bench.reassign_count, quick);
+    let mut results = existing;
+    results.machine = machine::describe();
+    results.config = snapshot(config);
+    results.quick = quick;
+    results.reassign = Some(vec![reassign::measure(rig, config, count)?]);
     Ok(results)
 }

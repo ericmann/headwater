@@ -70,3 +70,18 @@ pub const DIGEST_SWEEP_RUNS: usize = 21;
 pub const DIGEST_SWEEP_PROBE: u64 = 2_000;
 /// The same, for a quick run.
 pub const DIGEST_SWEEP_PROBE_QUICK: u64 = 100;
+
+/// Reassignments the driver keeps under way at once.
+pub const REASSIGN_IN_FLIGHT: usize = 8;
+/// Pause between looks at the reassignment journal, in milliseconds.
+pub const REASSIGN_POLL_MS: u64 = 5;
+/// A quick run moves this fraction of `bench.reassign_count`.
+pub const REASSIGN_QUICK_DIVISOR: u64 = 10;
+
+pub fn reassign_count(configured: u64, quick: bool) -> u64 {
+    if quick {
+        (configured / REASSIGN_QUICK_DIVISOR).max(1)
+    } else {
+        configured
+    }
+}

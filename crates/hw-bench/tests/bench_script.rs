@@ -235,3 +235,48 @@ fn every_end_to_end_mode_gets_its_own_ledger() {
         assert!(log[i - 1].contains(" up -d --wait"), "{log:?}");
     }
 }
+
+#[test]
+fn network_profile_is_started_only_for_the_reassign_step() {
+    let c = checkout();
+    let out = c.run(&["--quick"], &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = c.log();
+    let profiled: Vec<usize> = (0..log.len())
+        .filter(|i| log[*i].contains("--profile network"))
+        .collect();
+    // Up, the measurement and down, one after the other, and a last `down` on the way
+    // out, which removes the volumes the report's container mounted again.
+    assert_eq!(profiled.len(), 4, "{log:?}");
+    assert_eq!(
+        profiled[..3],
+        (profiled[0]..profiled[0] + 3).collect::<Vec<_>>()
+    );
+    assert_eq!(profiled[3], log.len() - 1);
+    assert!(log[profiled[3]].ends_with("down -v"));
+    assert!(log[profiled[0]].ends_with("up -d --wait participant-net"));
+    assert!(log[profiled[1]].contains("hw-bench reassign --quick"));
+    assert!(log[profiled[1]].contains("--no-deps"));
+    assert!(log[profiled[2]].ends_with("down -v"));
+    // The one-domain topology is gone first, and every other measurement ran before.
+    assert!(log[profiled[0] - 1].ends_with("down -v"), "{log:?}");
+    let last_e2e = log
+        .iter()
+        .rposition(|l| l.contains("hw-bench e2e"))
+        .unwrap();
+    assert!(last_e2e < profiled[0]);
+
+    // A failed measurement still takes the network down, with its profile.
+    let c = checkout();
+    let out = c.run(&["--quick"], &[("FAKE_FAIL_STEP", "reassign")]);
+    assert!(!out.status.success());
+    let last = c.log().pop().unwrap();
+    assert!(
+        last.contains("--profile network") && last.ends_with("down -v"),
+        "{last}"
+    );
+}

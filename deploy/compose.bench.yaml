@@ -21,6 +21,26 @@ services:
     environment:
       HW_BENCH_ALLOW_CLASSICAL_STATIC: "true"
 
+  # The two domains of the reassignment measurement and one participant following both,
+  # taken from compose.network.yaml and started only for that step (profile `network`).
+  sequencer-coop:
+    extends:
+      file: compose.network.yaml
+      service: sequencer-coop
+    profiles: [network]
+
+  sequencer-main:
+    extends:
+      file: compose.network.yaml
+      service: sequencer-main
+    profiles: [network]
+
+  participant-net:
+    extends:
+      file: compose.network.yaml
+      service: participant-a
+    profiles: [network]
+
   # Run with: docker compose -f compose.yaml -f compose.bench.yaml run --rm bench hw-bench <step>
   bench:
     image: ${HW_IMAGE:-headwater:local}
@@ -36,6 +56,8 @@ services:
       HW_PARTICIPANT_B_URL: http://participant-b:7100
       HW_PARTICIPANT_C_URL: http://participant-c:7100
       HW_SEQUENCER_URL: http://sequencer:7000
+      HW_NETWORK: coop=http://sequencer-coop:7000,main=http://sequencer-main:7000
+      HW_GOVERNANCE_DIR: /governance
       HW_ALGS_ROOT: ${HW_ALGS_ROOT:-}
       HW_ALGS_LANE: ${HW_ALGS_LANE:-}
       HW_ALGS_STATIC_LANE: ${HW_ALGS_STATIC_LANE:-}
@@ -65,6 +87,14 @@ services:
       HW_SIM_PARTIES: ${HW_SIM_PARTIES:-}
       HW_SIM_FAULT_RATE_PPM: ${HW_SIM_FAULT_RATE_PPM:-}
       HW_SIM_SOAK_SEEDS: ${HW_SIM_SOAK_SEEDS:-}
+      HW_LINK_INBOUND: ${HW_LINK_INBOUND:-}
+      HW_REASSIGN_WAIT_MS: ${HW_REASSIGN_WAIT_MS:-}
+      HW_BENCH_DOMAIN_SWEEP: ${HW_BENCH_DOMAIN_SWEEP:-}
+      HW_BENCH_REASSIGN_COUNT: ${HW_BENCH_REASSIGN_COUNT:-}
+      HW_SIM_DOMAINS: ${HW_SIM_DOMAINS:-}
+    volumes:
+      - governance-coop:/governance/coop
+      - governance-main:/governance/main
     depends_on:
       participant-a:
         condition: service_healthy
@@ -72,3 +102,11 @@ services:
         condition: service_healthy
       participant-c:
         condition: service_healthy
+
+volumes:
+  sequencer-coop-data:
+  sequencer-main-data:
+  governance-coop:
+  governance-main:
+  participant-a-data:
+  escrow:

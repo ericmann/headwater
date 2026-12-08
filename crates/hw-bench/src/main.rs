@@ -8,11 +8,12 @@ use hw_bench::check::check;
 use hw_bench::e2e::{HttpFeed, Rig};
 use hw_bench::median::{Median, reduce};
 use hw_bench::model::Results;
+use hw_bench::reassign::HttpRig;
 use hw_bench::report::{render, render_side_by_side};
 use hw_bench::thresholds::{Thresholds, rewrite_only};
 use hw_bench::{
     E2eSelection, config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess,
-    run_static, write_results,
+    run_reassign, run_static, write_results,
 };
 use hw_bench::{digest_sweep, sweeps};
 use hw_cli::client::HttpParticipant;
@@ -60,6 +61,15 @@ enum Cmd {
         /// Run the lane sweep only.
         #[arg(long)]
         lane_sweep: bool,
+    },
+    /// Reassignment round trips over the running network topology.
+    Reassign {
+        /// A share of `bench.reassign_count`.
+        #[arg(long)]
+        quick: bool,
+        /// Directory holding `results.json`; written or updated.
+        #[arg(long)]
+        out: PathBuf,
     },
     /// Render `RESULTS.md` from one results file, or from several runs and their median.
     Report {
@@ -192,6 +202,22 @@ fn run(cli: &Cli) -> Result<(), String> {
             };
             let results =
                 run_e2e_measurements(load_results(out)?, &config, *quick, &selection, &mut rig)?;
+            write_results(out, &results)?;
+            println!("wrote {}", results_path(out).display());
+            Ok(())
+        }
+        Cmd::Reassign { quick, out } => {
+            let config = config_from_env()?;
+            let mut rig = HttpRig::new(
+                &envnames::var_or(
+                    envnames::PARTICIPANT_A_URL,
+                    envnames::DEFAULT_PARTICIPANT_A_URL,
+                ),
+                &envnames::var_or(envnames::NETWORK, envnames::DEFAULT_NETWORK),
+                envnames::var_or(envnames::GOVERNANCE_DIR, envnames::DEFAULT_GOVERNANCE_DIR).into(),
+                &config,
+            )?;
+            let results = run_reassign(load_results(out)?, &config, *quick, &mut rig)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());
             Ok(())

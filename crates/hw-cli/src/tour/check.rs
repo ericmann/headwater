@@ -118,6 +118,7 @@ pub fn bench_key_in_grammar(key: &str) -> bool {
                 "assign_attestation_share_ppm",
             ],
         ),
+        "reassign" => (1, &["round_trips_per_second", "p50_ms", "p99_ms"]),
         "schemes" => (1, &["pk_bytes", "sig_bytes"]),
         "primitives" => (2, &["median_ns", "p99_ns"]),
         "inprocess" => (1, &["apply_per_second"]),

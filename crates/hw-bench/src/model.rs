@@ -81,6 +81,21 @@ pub struct ReassignSizeRow {
     pub assign_attestation_share_ppm: u64,
 }
 
+/// Reassignment round trips over one route (SPEC 6.7). Times are wall-clock.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReassignRow {
+    pub route: String,
+    /// Contracts moved.
+    pub count: u64,
+    /// How many moves the driver kept under way at once.
+    pub in_flight: u64,
+    pub batch_interval_ms: u64,
+    pub round_trips_per_second: f64,
+    /// From the request that submits the unassign to the assign seen accepted.
+    pub p50_ms: f64,
+    pub p99_ms: f64,
+}
+
 /// Key and signature sizes of one scheme, measured from a real key and signature.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchemeRow {
@@ -235,6 +250,8 @@ pub struct Results {
     pub merkle: Option<Vec<MerkleRow>>,
     #[serde(default)]
     pub reassign_sizes: Option<Vec<ReassignSizeRow>>,
+    #[serde(default)]
+    pub reassign: Option<Vec<ReassignRow>>,
 }
 
 impl Results {
