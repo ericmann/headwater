@@ -26,7 +26,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-08 hw-sim: a world of several domains
 - [x] P1-09 hw-sim: model and oracle for links and reassignment
 - [x] P1-10 hw-sim: link, reassignment and relay workload
-- [ ] P1-11 hw-sim: swap and renew workload, reassignment faults
+- [x] P1-11 hw-sim: swap and renew workload, reassignment faults
 - [ ] P1-12 hw-sim: invariants I9 to I12 and sabotage tests
 - [ ] P1-13 hw-sim: multi-domain seeds, soak and simulation docs
 - [ ] P1-14 Mutation pass over the 0.3 ledger code
@@ -189,4 +189,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-10 — 2746577
 
 StepKind::LOCAL(17)/NETWORK(7)/ALL(24); workload::{Network, Move, Forgery}; Generator::next_step_in; World::attest_forgery; Runner keeps moves (rid -> Move) and links_sent. 3-domain runs hold I1-I8 incl. faults and soak. A 2000-step soak seed is slow (500 steps ~28 s release single thread).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-11 — bd568cb
+
+SwapCreate/Settle/Renew (NETWORK kinds, now 10); faults::AssignFault (six) with FaultPlan::roll_assign; model handles Swap and Renew. Interpretation: delayed/re-signed network commands get a "delayed" fault record and are only held to at-most-once. Accepted assigns are rare in the workload (~5 per 300 steps over 3 domains).
 Manual check: none; covered by ./scripts/preflight.sh
