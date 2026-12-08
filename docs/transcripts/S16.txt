@@ -1,0 +1,56 @@
+[S16] t=<t0> Iou.Create by CU for M on coop
+[S16] t=<t0> outcome=Accepted batch=<batch>
+[S16] t=<t1> Unassign by M on coop, toward main
+[S16] t=<t1> outcome=Accepted batch=<batch>
+[S16] expect held: the contract leaves coop (expected Accepted, got Accepted)
+[S16] t=<t2> Iou.Transfer by M on coop
+[S16] t=<t2> outcome=E_CONTRACT_NOT_ACTIVE batch=<batch>
+[S16] assert S16-E1 held: the contract is spent at its source (expected E_CONTRACT_NOT_ACTIVE, got E_CONTRACT_NOT_ACTIVE)
+[S16] t=<t3> Assign by M with the amount changed to 1000
+[S16] t=<t3> outcome=E_BAD_EVIDENCE batch=<batch>
+[S16] assert S16-E2 held: a changed contract (expected E_BAD_EVIDENCE, got E_BAD_EVIDENCE)
+[S16] t=<t4> Assign by M with a byte of the attestation flipped
+[S16] t=<t4> outcome=E_BAD_EVIDENCE batch=<batch>
+[S16] t=<t5> Assign by M with a node of the Merkle path flipped
+[S16] t=<t5> outcome=E_BAD_EVIDENCE batch=<batch>
+[S16] assert S16-E3 held: a bundle with one byte changed
+[S16] t=<t6> a second Iou.Create by CU for M on coop
+[S16] t=<t6> outcome=Accepted batch=<batch>
+[S16] t=<t7> Unassign by CU of the second Iou
+[S16] t=<t7> outcome=E_AUTHORIZATION batch=<batch>
+[S16] expect held: coop rejects that unassign
+[S16] t=<t8> Assign by M with the evidence of the rejected unassign
+[S16] t=<t8> outcome=E_BAD_EVIDENCE batch=<batch>
+[S16] assert S16-E4 held: a rejected unassign (expected E_BAD_EVIDENCE, got E_BAD_EVIDENCE)
+[S16] t=<t9> Assign by M with evidence attested by a new key under coop's domain id
+[S16] t=<t9> outcome=E_BAD_EVIDENCE batch=<batch>
+[S16] assert S16-E5 held: another ordering key (expected E_BAD_EVIDENCE, got E_BAD_EVIDENCE)
+[S16] t=<t10> Assign by K, no stakeholder, with the genuine evidence
+[S16] t=<t10> outcome=E_AUTHORIZATION batch=<batch>
+[S16] assert S16-E6 held: a stranger delivers it (expected E_AUTHORIZATION, got E_AUTHORIZATION)
+[S16] t=<t11> Assign by M with the genuine evidence
+[S16] t=<t11> outcome=Accepted batch=<batch>
+[S16] assert S16-E7 held: the genuine assign (expected Accepted, got Accepted)
+[S16] t=<t12> the same Assign again
+[S16] t=<t12> outcome=E_REPLAY batch=<batch>
+[S16] assert S16-E8 held: a second delivery is refused and main holds the contract once
+[S16] t=<t13> Unassign by CU, the issuer, of M's other Iou on coop
+[S16] t=<t13> outcome=E_AUTHORIZATION batch=<batch>
+[S16] assert S16-E9 held: the issuer is not a reassigner (expected E_AUTHORIZATION, got E_AUTHORIZATION)
+[S16] t=<t14> Treasury.Propose by M on coop
+[S16] t=<t14> outcome=Accepted batch=<batch>
+[S16] t=<t15> Unassign by M of the open Proposal
+[S16] t=<t15> outcome=E_NOT_REASSIGNABLE batch=<batch>
+[S16] assert S16-E10 held: a proposal does not move (expected E_NOT_REASSIGNABLE, got E_NOT_REASSIGNABLE)
+[S16] t=<t16> Iou.Create by CU2, unknown to main, for M on coop
+[S16] t=<t16> outcome=Accepted batch=<batch>
+[S16] t=<t17> Unassign by M toward main
+[S16] t=<t17> outcome=Accepted batch=<batch>
+[S16] t=<t18> Assign by M before CU2 is registered on main
+[S16] t=<t18> outcome=E_UNKNOWN_PARTY batch=<batch>
+[S16] t=<t19> the same Assign after the registration is relayed
+[S16] t=<t19> outcome=Accepted batch=<batch>
+[S16] assert S16-E11 held: an unknown issuer holds the contract back until it is registered
+[S16] measured elapsed_secs=<dur>
+[S16] expect held: the scenario finished within its time budget
+[S16] PASS a reassignment cannot be forged, replayed or bent

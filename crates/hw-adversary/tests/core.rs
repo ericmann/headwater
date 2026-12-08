@@ -343,3 +343,40 @@ fn cross_domain_reuse_signs_with_the_recovered_key() {
     let digest = authorization_digest(auth, &victim, &sid, 99, &command);
     assert!(scheme.verify(&keys.pk, &digest, &auth.sig));
 }
+
+#[test]
+fn reattested_evidence_fails_under_the_genuine_key() {
+    let genuine_key = MlDsa65Attestor::from_seed(&[1; 32]);
+    let genesis = Genesis {
+        domain_label: "e".into(),
+        ordering_alg: AlgId::OrderingMlDsa65.to_u8(),
+        ordering_pk: genuine_key.public_key(),
+        seal_x25519_pk: [2; 32],
+        seal_mlkem_pk: vec![3],
+        governance: vec![vec![4]],
+        threshold: 1,
+        created_at: 1,
+    };
+    let mut state = genesis_state(&genesis, &Config::default());
+    let envelope = Envelope::Submission(new_submission(
+        state.domain,
+        SubmissionId([5; 16]),
+        u64::MAX,
+        Command::Create {
+            template: "Iou".into(),
+            args: Vec::new(),
+        },
+        Vec::new(),
+    ));
+    let batch = build_batch(&mut state, None, vec![(10, envelope)], &genuine_key);
+    let bundle = evidence(&batch, 0);
+    assert_eq!(verify_evidence(&bundle, &genesis.ordering_pk), Ok(()));
+
+    let forged = forge::reattest_with_fresh_key(&bundle, &[9; 32]);
+    assert_eq!(forged.header, bundle.header, "it still names the domain");
+    assert_ne!(forged.attestation, bundle.attestation);
+    assert!(verify_evidence(&forged, &genesis.ordering_pk).is_err());
+    // Under the adversary's own key it would verify: only the link's key matters.
+    let theirs = MlDsa65Attestor::from_seed(&[9; 32]).public_key();
+    assert_eq!(verify_evidence(&forged, &theirs), Ok(()));
+}

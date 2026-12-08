@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The forgeries scenario S11 asks for. Each one is signed with the recovered
-//! classical key and is valid as a signature; only the protocol refuses it.
+//! The forgeries the scenarios ask for (S11, S13, S16). Each carries signatures that are
+//! valid as signatures; only the protocol refuses it.
 
 use crate::escrow::Recovered;
+use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::lane_scheme;
+use hw_crypto::traits::Attestor;
 use hw_ledger::build::{first_commitment, new_submission};
-use hw_ledger::hashes::{command_hash, delegation_hash, tx_hash};
+use hw_ledger::hashes::{batch_hash, command_hash, delegation_hash, tx_hash};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Entry, Evidence};
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
@@ -164,4 +166,12 @@ pub fn forged_evidence(
         header: genuine.header.clone(),
         attestation: genuine.attestation.clone(),
     }
+}
+
+/// A genuine bundle re-attested by a key the adversary made: the same entry, path and
+/// header, still naming the source domain, signed by somebody who is not its operator.
+pub fn reattest_with_fresh_key(genuine: &Evidence, seed: &[u8; 32]) -> Evidence {
+    let mut forged = genuine.clone();
+    forged.attestation = MlDsa65Attestor::from_seed(seed).attest(&batch_hash(&forged.header));
+    forged
 }

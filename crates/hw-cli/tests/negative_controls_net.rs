@@ -231,3 +231,130 @@ fn negative_s15_e5() {
     );
     assert_control("S15", "S15-E5", rules);
 }
+
+/// Rules that report `becomes` for the `n`-th entry (from 0) of `domain` that `pick`
+/// chooses.
+fn rewritten_nth(domain: Domain, n: usize, pick: fn(&Entry) -> bool, becomes: Outcome) -> NetRules {
+    let mut rules = NetRules::default();
+    rules.batches.push(Box::new(move |d, batches| {
+        if d != domain {
+            return;
+        }
+        if let Some(entry) = batches
+            .iter_mut()
+            .flat_map(|b| b.entries.iter_mut())
+            .filter(|e| pick(e))
+            .nth(n)
+        {
+            entry.outcome = becomes.to_u8();
+        }
+    }));
+    rules
+}
+
+fn bad_evidence(entry: &Entry) -> bool {
+    rejected(entry, Reject::BadEvidence)
+}
+
+fn is_assign(entry: &Entry) -> bool {
+    matches!(&entry.envelope, Envelope::Submission(s)
+        if matches!(s.command, Command::Assign { .. }))
+}
+
+#[test]
+fn negative_s16_e1() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::ContractNotActive),
+        Outcome::Accepted,
+    );
+    assert_control("S16", "S16-E1", rules);
+}
+
+#[test]
+fn negative_s16_e2() {
+    let rules = rewritten_nth(Domain::Main, 0, bad_evidence, Outcome::Accepted);
+    assert_control("S16", "S16-E2", rules);
+}
+
+#[test]
+fn negative_s16_e3() {
+    let rules = rewritten_nth(Domain::Main, 2, bad_evidence, Outcome::Accepted);
+    assert_control("S16", "S16-E3", rules);
+}
+
+#[test]
+fn negative_s16_e4() {
+    let rules = rewritten_nth(Domain::Main, 3, bad_evidence, Outcome::Accepted);
+    assert_control("S16", "S16-E4", rules);
+}
+
+#[test]
+fn negative_s16_e5() {
+    let rules = rewritten_nth(Domain::Main, 4, bad_evidence, Outcome::Accepted);
+    assert_control("S16", "S16-E5", rules);
+}
+
+#[test]
+fn negative_s16_e6() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| rejected(e, Reject::Authorization),
+        Outcome::Accepted,
+    );
+    assert_control("S16", "S16-E6", rules);
+}
+
+#[test]
+fn negative_s16_e7() {
+    let accepted = |e: &Entry| is_assign(e) && e.outcome() == Some(Outcome::Accepted);
+    let rules = rewritten_nth(
+        Domain::Main,
+        0,
+        accepted,
+        Outcome::Rejected(Reject::BadEvidence),
+    );
+    assert_control("S16", "S16-E7", rules);
+}
+
+#[test]
+fn negative_s16_e8() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| rejected(e, Reject::Replay),
+        Outcome::Accepted,
+    );
+    assert_control("S16", "S16-E8", rules);
+}
+
+#[test]
+fn negative_s16_e9() {
+    // The first such rejection is the unassign whose evidence E4 uses; this is the second.
+    let rules = rewritten_nth(
+        Domain::Coop,
+        1,
+        |e| rejected(e, Reject::Authorization),
+        Outcome::Accepted,
+    );
+    assert_control("S16", "S16-E9", rules);
+}
+
+#[test]
+fn negative_s16_e10() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::NotReassignable),
+        Outcome::Accepted,
+    );
+    assert_control("S16", "S16-E10", rules);
+}
+
+#[test]
+fn negative_s16_e11() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| rejected(e, Reject::UnknownParty),
+        Outcome::Accepted,
+    );
+    assert_control("S16", "S16-E11", rules);
+}

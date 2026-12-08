@@ -16,7 +16,7 @@ fn repo_file(rel: &str) -> PathBuf {
 
 /// Scenarios `docs/scenarios.md` describes that no code runs yet. The task that registers
 /// one removes it from this list.
-const NOT_YET_BUILT: &[&str] = &["S16", "S17", "S18", "S19", "S21"];
+const NOT_YET_BUILT: &[&str] = &["S17", "S18", "S19", "S21"];
 
 /// `(scenario number, count of "- Expect:" lines)` in document order.
 fn expect_counts() -> Vec<(usize, usize)> {

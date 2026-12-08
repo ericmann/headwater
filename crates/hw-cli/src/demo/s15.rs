@@ -44,7 +44,6 @@ pub fn scenario() -> Scenario {
 
 /// Who and what S15 starts with.
 pub(super) struct Setup {
-    #[allow(dead_code)] // read by the scenarios that start from this setup
     pub cu: PartyId,
     pub m: PartyId,
     pub k: PartyId,
