@@ -39,7 +39,7 @@ const SPEC_TABLE: [(&str, &str); 37] = [
     ("link.inbound", "any"),
     ("reassign.wait_ms", "5000"),
     ("bench.domain_sweep", "1,2,3"),
-    ("bench.reassign_count", "200"),
+    ("bench.reassign_count", "400"),
     ("sim.domains", "3"),
 ];
 

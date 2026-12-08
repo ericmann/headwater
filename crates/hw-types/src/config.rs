@@ -192,7 +192,7 @@ pub struct Bench {
     pub floor_ratio_ppm: u32,
     /// Domain counts for the scaling measurement.
     pub domain_sweep: Vec<u32>,
-    /// Round trips per reassignment measurement. ASSUMPTION: tuned in P3-05.
+    /// Round trips per reassignment measurement. Tuned: docs/tuning/reassign-count.md.
     pub reassign_count: u64,
 }
 
@@ -207,7 +207,7 @@ impl Default for Bench {
             allow_classical_static: false,
             floor_ratio_ppm: 250000,
             domain_sweep: vec![1, 2, 3],
-            reassign_count: 200,
+            reassign_count: 400,
         }
     }
 }

@@ -95,7 +95,7 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 | `link.inbound` | `any` | The inbound policy a domain link is written with when none is given: `any` or `pq-only` |
 | `reassign.wait_ms` | `5000` | How long a participant waits for an unassign to appear in a batch before it reports the reassignment as pending, in milliseconds |
 | `bench.domain_sweep` | `1,2,3` | The domain counts of the scaling measurement |
-| `bench.reassign_count` | `200` | The round trips of one reassignment measurement |
+| `bench.reassign_count` | `400` | The round trips of one reassignment measurement |
 | `sim.domains` | `3` | The domains of a simulated network |
 
 Two debug switches share the `HW_` prefix and are not keys: `HW_DEBUG_QUEUE` makes the sequencer's pre-ordering queue readable and writable (`1` in `deploy/scenarios/S12.env` and nowhere else), and `HW_DEBUG_DROP` makes a participant drop a submission it signed, which scenario S7 uses.
