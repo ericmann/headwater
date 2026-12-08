@@ -11,7 +11,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
 - [x] P0-05 Types for domains and reassignment
 - [x] P0-06 Proposal.Renew
-- [ ] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
+- [x] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
 - [ ] P0-08 End-to-end parity: find the cause
 - [ ] P0-09 End-to-end parity: one load generator for every mode
 - [ ] P0-10 End-to-end parity: evidence run and re-baseline
@@ -112,4 +112,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-06 — 5a551b2
 
 hw_contracts::proposal::RenewArg{member,expires_at}; choice "Renew". The guide (07-contracts) does not mention it yet.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-07 — a10da8b
+
+S20 registered, golden blessed, in compose and in process. s10.rs helpers (Members, act, assemble, exercise, lane_uses, only) are now pub(super). honest-transcript constraint: avoid `&Outcome::Accepted` between two string literals on one line (use a const ACCEPTED). guide.rs check_ids still rejects S13+ in guide pages.
 Manual check: none; covered by ./scripts/preflight.sh
