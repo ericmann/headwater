@@ -96,6 +96,10 @@ impl Template for Iou {
         Ok(Some(decode_args::<IouArgs>(args)?.amount))
     }
 
+    fn reassigners(&self, args: &[u8]) -> Result<BTreeSet<PartyId>, Reject> {
+        Ok(BTreeSet::from([decode_args::<IouArgs>(args)?.owner]))
+    }
+
     fn check_create(&self, args: &[u8]) -> Result<(), Reject> {
         decode_args::<IouArgs>(args).map(|_| ())
     }

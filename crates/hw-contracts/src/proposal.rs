@@ -179,6 +179,11 @@ impl Template for Proposal {
         }
     }
 
+    fn reassigners(&self, args: &[u8]) -> Result<BTreeSet<PartyId>, Reject> {
+        decode_args::<ProposalArgs>(args)?;
+        Ok(BTreeSet::new())
+    }
+
     fn check_create(&self, args: &[u8]) -> Result<(), Reject> {
         decode_args::<ProposalArgs>(args).map(|_| ())
     }

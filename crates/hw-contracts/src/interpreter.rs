@@ -50,6 +50,11 @@ impl Ctx<'_> {
         }
     }
 
+    /// The contract, if it is active in this transaction. Reading authorizes nothing.
+    pub fn fetch(&self, id: &ContractId) -> Option<Contract> {
+        self.active(id).cloned()
+    }
+
     /// Create a contract; every signatory must be in the current authority set.
     pub fn create(&mut self, template: &str, args: &[u8]) -> Result<ContractId, Reject> {
         let t = self.registry.get(template).ok_or(Reject::UnknownTemplate)?;
