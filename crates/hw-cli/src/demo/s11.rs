@@ -7,7 +7,7 @@
 use super::env::{DemoEnv, Who};
 use super::s08::transfer_command;
 use super::transcript::Transcript;
-use super::{Scenario, iou_create, new_party, submit_and_read};
+use super::{Run, Scenario, Topology, iou_create, new_party, submit_and_read};
 use crate::client::CommandRequest;
 use hw_contracts::iou::IouArgs;
 use hw_ledger::evidence::verify_evidence;
@@ -42,7 +42,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 

@@ -8,7 +8,7 @@ use super::env::{DemoEnv, Who, entries, submission_entry};
 use super::s08::{submit_when_ready, wait_until};
 use super::s10::{Members, act, assemble, exercise, lane_uses, only};
 use super::transcript::{IdKind, Transcript};
-use super::{Scenario, new_party};
+use super::{Run, Scenario, Topology, new_party};
 use crate::client::{CommandRequest, ContractView};
 use hw_contracts::iou::IouArgs;
 use hw_contracts::proposal::{Action, MemberArg, ProposalArgs, RenewArg};
@@ -49,7 +49,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 

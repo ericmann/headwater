@@ -495,15 +495,20 @@ pub enum CliError {
     /// The contract has left its source and has not arrived: SPEC 6.2's exit status 3.
     /// What happened was already printed.
     InTransit(String),
+    /// The command line asks for something that cannot be done: exit status 2, as for
+    /// a command line that does not parse.
+    Misused(String),
 }
 
 /// The exit status of a reassignment whose contract is in transit.
 const IN_TRANSIT_STATUS: i32 = 3;
+const MISUSED_STATUS: i32 = 2;
 
 impl CliError {
     pub fn exit_status(&self) -> i32 {
         match self {
             CliError::InTransit(_) => IN_TRANSIT_STATUS,
+            CliError::Misused(_) => MISUSED_STATUS,
             _ => 1,
         }
     }
@@ -517,7 +522,7 @@ impl fmt::Display for CliError {
             CliError::Rejected(o) => write!(f, "the ledger rejected the command: {o}"),
             CliError::TimedOut => f.write_str("timed out waiting for the outcome"),
             CliError::Evidence(e) => write!(f, "evidence does not verify: {e}"),
-            CliError::InTransit(m) => f.write_str(m),
+            CliError::InTransit(m) | CliError::Misused(m) => f.write_str(m),
         }
     }
 }

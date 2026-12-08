@@ -2,9 +2,9 @@
 
 //! S1: register, delegate, transact (`docs/scenarios.md`).
 
-use super::Scenario;
 use super::env::{DemoEnv, Located, Who, find_entry, registration_entry, submission_entry};
 use super::transcript::{IdKind, Transcript};
+use super::{Run, Scenario, Topology};
 use crate::client::CommandRequest;
 use hw_contracts::iou::IouArgs;
 use hw_participant::LaneRequest;
@@ -33,7 +33,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 

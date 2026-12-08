@@ -17,7 +17,7 @@ fn readme_lists_every_registered_scenario() {
     let text = readme();
     let registered = list();
     assert!(registered.len() >= 12);
-    for (id, title) in registered {
+    for (id, title, _) in registered {
         let line = text
             .lines()
             .find(|l| l.starts_with(&format!("- **{id}: ")))

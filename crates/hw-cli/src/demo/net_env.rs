@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a network scenario needs: three domains and three participants
+//! (`docs/scenarios.md`, the network preamble). Participant a follows `coop` and
+//! `main`, b `bank` and `main`, c `main`.
+
+use super::adversary_api::AdversaryApi;
+use super::env::Who;
+use crate::client::ParticipantApi;
+use crate::governance::domain_link_record;
+use hw_crypto::traits::KeyPair;
+use hw_ledger::hashes::domain_id;
+use hw_types::batch::Batch;
+use hw_types::canon::to_bytes;
+use hw_types::config::Config;
+use hw_types::genesis::Genesis;
+use hw_types::records::{DomainLink, Envelope, Inbound};
+use hw_types::reject::{Outcome, Reject};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Domain {
+    Coop,
+    Bank,
+    Main,
+}
+
+impl Domain {
+    pub const ALL: [Domain; 3] = [Domain::Coop, Domain::Bank, Domain::Main];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Domain::Coop => "coop",
+            Domain::Bank => "bank",
+            Domain::Main => "main",
+        }
+    }
+
+    /// The domains participant `who` follows.
+    pub fn followed_by(who: Who) -> &'static [Domain] {
+        match who {
+            Who::A => &[Domain::Coop, Domain::Main],
+            Who::B => &[Domain::Bank, Domain::Main],
+            Who::C => &[Domain::Main],
+        }
+    }
+}
+
+pub trait NetEnv {
+    fn participant(&mut self, who: Who) -> &mut dyn ParticipantApi;
+    /// Order everything queued on every domain, bring every participant up to date and
+    /// let the reassignment orchestrators act.
+    fn settle(&mut self);
+    /// Let `ms` of the environment's own time pass.
+    fn wait_ms(&mut self, ms: u64);
+    /// The current time on one domain, in microseconds.
+    fn now_micros(&mut self, domain: Domain) -> u64;
+    /// One domain's batches with height at or above `from`.
+    fn batches(&mut self, domain: Domain, from: u64) -> Vec<Batch>;
+    fn genesis(&mut self, domain: Domain) -> Genesis;
+    /// Send canonical envelope bytes straight to a domain's sequencer, unsealed.
+    fn submit_raw(&mut self, domain: Domain, bytes: &[u8]) -> Result<(), String>;
+    /// The private key for a public key a participant escrowed, if any.
+    fn escrow_secret(&mut self, pk: &[u8]) -> Option<Vec<u8>>;
+    fn config(&self) -> &Config;
+    /// The member keys of one domain's governance.
+    fn governance_keys(&mut self, domain: Domain) -> Vec<KeyPair>;
+    /// Schedule a quantum day on one domain, approved by `signers` of its members, and
+    /// return the outcome its ledger gave it.
+    fn schedule_quantum_day(&mut self, domain: Domain, effective: u64, signers: &[u32]) -> Outcome;
+    /// The simulated quantum adversary, when this environment has one.
+    fn adversary(&mut self) -> Option<&mut dyn AdversaryApi>;
+
+    /// Where one domain's feed sequenced exactly these envelope bytes: `(record time,
+    /// outcome, height)`. The last such entry wins.
+    fn outcome_of(&mut self, domain: Domain, envelope: &[u8]) -> Option<(u64, Outcome, u64)> {
+        let mut found = None;
+        for batch in self.batches(domain, 1) {
+            let height = batch.header.height;
+            for entry in &batch.entries {
+                if to_bytes(&entry.envelope) == envelope
+                    && let Some(outcome) = entry.outcome()
+                {
+                    found = Some((entry.record_time, outcome, height));
+                }
+            }
+        }
+        found
+    }
+
+    /// Submit a link record to `domain` and return the outcome. One that is never
+    /// sequenced reads as a malformed record.
+    fn submit_link(&mut self, domain: Domain, link: &DomainLink) -> Outcome {
+        let unsequenced = Outcome::Rejected(Reject::Malformed);
+        let bytes = to_bytes(&Envelope::DomainLink(link.clone()));
+        if self.submit_raw(domain, &bytes).is_err() {
+            return unsequenced;
+        }
+        self.settle();
+        self.outcome_of(domain, &bytes)
+            .map_or(unsequenced, |(_, outcome, _)| outcome)
+    }
+}
+
+/// The links of the network preamble: `coop` and `main`, and `bank` and `main`, in both
+/// directions, each accepting anything.
+pub fn establish_links(env: &mut dyn NetEnv) -> Result<(), String> {
+    let pairs = [
+        (Domain::Coop, Domain::Main),
+        (Domain::Main, Domain::Coop),
+        (Domain::Bank, Domain::Main),
+        (Domain::Main, Domain::Bank),
+    ];
+    for (nonce, (from, to)) in (1u8..).zip(pairs) {
+        let own = domain_id(&env.genesis(from));
+        let peer = env.genesis(to);
+        let signers: Vec<u32> = (0..env.config().governance.threshold).collect();
+        let keys = env.governance_keys(from);
+        let record =
+            domain_link_record(own, peer, Inbound::Any, true, [nonce; 16], &keys, &signers)
+                .map_err(|e| e.to_string())?;
+        let Envelope::DomainLink(link) = record else {
+            return Err("not a link record".into());
+        };
+        let outcome = env.submit_link(from, &link);
+        if !outcome.is_accepted() {
+            return Err(format!(
+                "the link of {} to {} was refused: {outcome}",
+                from.label(),
+                to.label()
+            ));
+        }
+    }
+    Ok(())
+}

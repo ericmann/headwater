@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use hw_cli::demo::env::DemoEnv;
+use hw_cli::demo::net_env::NetEnv;
 use hw_cli::demo::transcript::Transcript;
-use hw_cli::demo::{Mode, Scenario, list, run_scenarios, run_selected};
+use hw_cli::demo::{
+    Mode, Run, Scenario, SelectError, Topology, list, registered, run_scenarios, run_selected,
+    select,
+};
 use std::process::Command;
 
 fn pass_scenario(_: &mut dyn DemoEnv, t: &mut Transcript) {
@@ -49,7 +53,8 @@ fn sc(
         title: "a test scenario",
         settings,
         assertions: &[],
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 
@@ -160,7 +165,7 @@ fn transcript_file_is_written_per_scenario() {
 
 #[test]
 fn list_prints_registered_ids() {
-    let ids: Vec<&str> = list().iter().map(|(id, _)| *id).collect();
+    let ids: Vec<&str> = list().iter().map(|(id, _, _)| *id).collect();
     assert!(ids.contains(&"S1") && ids.contains(&"S2"));
     let out = Command::new(env!("CARGO_BIN_EXE_hw"))
         .args(["demo", "--list"])
@@ -191,5 +196,88 @@ fn over_budget_scenario_fails() {
     assert_eq!(
         last_line(dir.path(), "T1"),
         "[T1] FAIL the scenario finished within its time budget"
+    );
+}
+
+fn never_in_process(_: &mut dyn NetEnv, _: &mut Transcript) {
+    panic!("a compose-only scenario ran in process");
+}
+
+fn compose_only(id: &'static str) -> Scenario {
+    Scenario {
+        id,
+        title: "needs compose",
+        settings: "",
+        assertions: &[],
+        topology: Topology::ComposeOnly,
+        run: Run::Network(never_in_process),
+    }
+}
+
+#[test]
+fn list_prints_the_topology_column() {
+    let out = Command::new(env!("CARGO_BIN_EXE_hw"))
+        .args(["demo", "--list"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(lines.len(), registered().len());
+    for (cells, sc) in lines.iter().zip(registered()) {
+        assert_eq!(*cells, [sc.id, sc.title, sc.topology.name()]);
+    }
+    assert_eq!(Topology::Single.name(), "single");
+    assert_eq!(Topology::Network.name(), "network");
+    assert_eq!(Topology::ComposeOnly.name(), "compose-only");
+}
+
+#[test]
+fn compose_only_scenarios_are_skipped_in_process_with_a_note() {
+    let table = [sc("T1", "", pass_scenario), compose_only("T2")];
+    let chosen = select(&table, &["all".into()], Mode::InProcess).unwrap();
+    assert_eq!(chosen.len(), 2);
+    let summary = run_scenarios(&chosen, None).unwrap();
+    assert_eq!((summary.run, summary.passed), (1, 1));
+    assert_eq!(summary.skipped, ["T2"]);
+    assert_eq!(
+        SelectError::ComposeOnly("T2".into()).to_string(),
+        "T2 runs over compose only"
+    );
+    // A run of nothing but skipped scenarios has not passed.
+    let summary = run_scenarios(&[compose_only("T2")], None).unwrap();
+    assert!(!summary.all_passed());
+}
+
+#[test]
+fn naming_a_compose_only_scenario_in_process_is_a_usage_error() {
+    let table = [compose_only("T2")];
+    let named = ["t2".to_string()];
+    assert_eq!(
+        select(&table, &named, Mode::InProcess).err(),
+        Some(SelectError::ComposeOnly("T2".into()))
+    );
+    assert!(select(&table, &named, Mode::Network).is_ok());
+    // Exit status 2, as for any command line that asks for the impossible.
+    let error = hw_cli::commands::CliError::Misused("T2 runs over compose only".into());
+    assert_eq!(error.exit_status(), 2);
+}
+
+#[test]
+fn single_topology_scenarios_are_unchanged() {
+    for sc in registered() {
+        let single = matches!(sc.run, Run::Single(_));
+        assert_eq!(single, sc.topology == Topology::Single, "{}", sc.id);
+    }
+    let ids: Vec<&str> = registered()
+        .iter()
+        .filter(|s| s.topology == Topology::Single)
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S20"
+        ]
     );
 }

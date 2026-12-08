@@ -6,7 +6,7 @@
 use super::env::{DemoEnv, Who, submission_entry};
 use super::s08::{NOTICE_MARGIN_MS, effective_after_notice, submit_when_ready, wait_until};
 use super::transcript::{IdKind, Transcript};
-use super::{Scenario, new_party};
+use super::{Run, Scenario, Topology, new_party};
 use crate::client::{
     ApiError, CommandRequest, ContractView, Health, LaneListing, ParticipantApi, SubmissionView,
 };
@@ -73,7 +73,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 
