@@ -27,6 +27,7 @@ pub mod s13;
 pub mod s14;
 pub mod s15;
 pub mod s16;
+pub mod s18;
 pub mod s20;
 pub mod transcript;
 
@@ -114,6 +115,7 @@ pub fn registered() -> Vec<Scenario> {
         s14::scenario(),
         s15::scenario(),
         s16::scenario(),
+        s18::scenario(),
         s20::scenario(),
     ]
 }

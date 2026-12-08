@@ -17,6 +17,8 @@ fn repo_root() -> PathBuf {
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
+        // A throwaway commit: the host's signing setup is no part of this test.
+        .args(["-c", "commit.gpgsign=false"])
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")

@@ -7,9 +7,12 @@
 mod common;
 
 use common::net::{NetRules, run_net_tampered};
+use hw_cli::client::ContractView;
 use hw_cli::demo::env::Who;
 use hw_cli::demo::net_env::Domain;
+use hw_contracts::iou::IouArgs;
 use hw_types::batch::Entry;
+use hw_types::ids::{ContractId, PartyId};
 use hw_types::records::{Command, Envelope};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
@@ -357,4 +360,96 @@ fn negative_s16_e11() {
         Outcome::Accepted,
     );
     assert_control("S16", "S16-E11", rules);
+}
+
+fn accepted_assign(entry: &Entry) -> bool {
+    is_assign(entry) && entry.outcome() == Some(Outcome::Accepted)
+}
+
+fn is_settle(entry: &Entry) -> bool {
+    matches!(&entry.envelope, Envelope::Submission(s)
+        if matches!(&s.command, Command::Exercise { choice, .. } if choice == "Settle"))
+}
+
+#[test]
+fn negative_s18_e1() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::UnknownDomain),
+        Outcome::Accepted,
+    );
+    assert_control("S18", "S18-E1", rules);
+}
+
+#[test]
+fn negative_s18_e2() {
+    let rules = rewritten_nth(
+        Domain::Main,
+        0,
+        accepted_assign,
+        Outcome::Rejected(Reject::BadEvidence),
+    );
+    assert_control("S18", "S18-E2", rules);
+}
+
+#[test]
+fn negative_s18_e3() {
+    let rules = rewritten_nth(
+        Domain::Main,
+        0,
+        is_settle,
+        Outcome::Rejected(Reject::ChoiceFailed),
+    );
+    assert_control("S18", "S18-E3", rules);
+}
+
+#[test]
+fn negative_s18_e4() {
+    let rules = rewritten_nth(
+        Domain::Coop,
+        0,
+        accepted_assign,
+        Outcome::Rejected(Reject::BadEvidence),
+    );
+    assert_control("S18", "S18-E4", rules);
+}
+
+#[test]
+fn negative_s18_e5() {
+    // `bank` is made to show an Iou nobody issued.
+    let mut rules = NetRules::default();
+    rules.contracts.push(Box::new(|_, domain, list| {
+        if domain != "bank" {
+            return;
+        }
+        if let Some(mut extra) = list.first().cloned() {
+            extra.id = ContractId([9; 32]);
+            list.push(extra);
+        } else {
+            list.push(ContractView {
+                id: ContractId([9; 32]),
+                template: "Iou".into(),
+                args: IouArgs {
+                    issuer: PartyId([1; 32]),
+                    owner: PartyId([1; 32]),
+                    amount: 1,
+                }
+                .to_bytes(),
+                signatories: Vec::new(),
+                observers: Vec::new(),
+                created_at: 0,
+            });
+        }
+    }));
+    assert_control("S18", "S18-E5", rules);
+}
+
+#[test]
+fn negative_s18_e6() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| is_settle(e) && rejected(e, Reject::ChoiceFailed),
+        Outcome::Accepted,
+    );
+    assert_control("S18", "S18-E6", rules);
 }
