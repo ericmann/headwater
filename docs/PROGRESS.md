@@ -22,7 +22,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-04 Unassign (PROTO §15.1) and the reassignment state
 - [x] P1-05 Assign (PROTO §15.2)
 - [x] P1-06 Reclaim (PROTO §15.3), apply properties and the record-size check
-- [ ] P1-07 Participant: shared keystore and registration relay
+- [x] P1-07 Participant: shared keystore and registration relay
 - [ ] P1-08 hw-sim: a world of several domains
 - [ ] P1-09 hw-sim: model and oracle for links and reassignment
 - [ ] P1-10 hw-sim: link, reassignment and relay workload
@@ -169,4 +169,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-06 — 60ccf32
 
 Reclaim done; build::reclaim_command. Largest Reclaim envelope (ml-dsa-44 lanes, one-entry batches) 15045 bytes <= 65536: default unchanged (P3-07 records it).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-07 — 93004c3
+
+Keystore is Clone (Arc), stores registration-<party>.bin, counts root signatures; root()/lane() return owned. NodeParts{keystore,domain_dir,data_dir}; Participant::open / open_with_applier; registration_bytes, relay_registration.
 Manual check: none; covered by ./scripts/preflight.sh
