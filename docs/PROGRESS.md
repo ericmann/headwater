@@ -62,7 +62,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-07 Tuning: limits.max_record_bytes
 - [x] P3-08 Evidence run and baselines for the 0.3 measurements
 - [x] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
-- [ ] P3-10 README and API reference for the network
+- [x] P3-10 README and API reference for the network
 - [ ] P3-11 Phase 3 end: preflight with the benchmark, push
 - [ ] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
 - [ ] P4-02 Guide page: domains and links {stream: guide}
@@ -382,4 +382,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 CLAIMS.md C-39..C-85 added (C-39 reassignment, replaces C-36; limitations C-54..C-57). kind `superseded by C-nn` accepted by claims.rs. Storyboard limits sentence now "There is no payload confidentiality inside a domain."
 Guide pages 10, 14 and guide/README still state "no cross-domain reassignment"/C-36: to fix in Phase 4.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-10 — ee805a7
+
+README gained "The network of domains" (topology, S18, hand walk-through verified against compose; claims C-39..41, C-59, C-63, C-65, C-81, C-83, C-85). api.md: reassign/reclaim statuses corrected (no 429 on reassign).
 Manual check: none; covered by ./scripts/preflight.sh
