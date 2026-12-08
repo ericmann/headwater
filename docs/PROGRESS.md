@@ -67,14 +67,14 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
 - [x] P4-02 Guide page: domains and links {stream: guide}
 - [x] P4-03 Guide page: reassignment {stream: guide}
-- [ ] P4-04 Guide page: quantum day across domains {stream: guide}
+- [~] P4-04 Guide page: quantum day across domains {stream: guide}
 - [ ] P4-05 Guide page: accumulating authorization {stream: guide}
 - [ ] P4-06 Guide page: running the network {stream: guide}
 - [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
 - [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
-- [~] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
+- [x] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
 - [ ] P4-12 Spike: Daml-LF report {stream: daml-spike}
 - [ ] P4-13 Figures: Mermaid sources and their parse check
 - [ ] P4-14 scripts/figures.sh
@@ -420,4 +420,14 @@ Manual check: owner reads docs/spikes/daml-lf.md
 Wrote 18-reassignment.md in full (hashes, maps, three commands step by step with tests, undecided rejections, safety, in transit, journal stateDiagram, resume, exit status). guide.rs and check-docs pass.
 Interpretation: build-only behaviour is labelled as such (E_UNKNOWN_TEMPLATE between steps 2 and 3; classical Static lane refused at step 6).
 For the reviewer: the orchestrator never resends an assign rejected with a code other than E_UNKNOWN_PARTY (e.g. E_UNKNOWN_DOMAIN after a relink, S21), and asking for the same move again fails NotActive; the user must submit an Assign command by hand. The page says so; no code changed.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-11 — 91eefa7
+
+Reader in spikes/daml-lf/reader (own workspace; protox 0.10.0, prost 0.14.6, zip 9.9.0; no protoc), vendored protos + LICENSE at daml de513339; reader-output.txt and comparison.md committed.
+LF 2.2 main package (27 of 30 packages are 2.1). Uses interned_expr/tapp although the .proto comments say 2.dev only; prost recursion limit disabled.
+Reached: 24/41 expr forms, 6/15 update, 8/8 patterns, 16/66 builtins, 2/6 literals, 309 values. Stdlib: 26 expr, 5 update, 66 builtins, 2877 values, 4 exceptions.
+Compiler adds an Archive choice to every template. All 30 archive hashes checked by a one-off script, not by the reader.
+Interpretation: per-choice kinds follow the template package's own helper values; library values are counted only in the closure.
+Corrected P4-10's package count in the report (30, not 29).
 Manual check: none; covered by ./scripts/preflight.sh
