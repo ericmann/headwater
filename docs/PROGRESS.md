@@ -57,7 +57,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-02 Reassignment round-trip benchmark
 - [x] P3-03 Domain scaling benchmark
 - [x] P3-04 Accumulating authorization benchmark
-- [ ] P3-05 Tuning: bench.reassign_count
+- [x] P3-05 Tuning: bench.reassign_count
 - [ ] P3-06 Tuning: reassign.wait_ms
 - [ ] P3-07 Tuning: limits.max_record_bytes
 - [ ] P3-08 Evidence run and baselines for the 0.3 measurements
@@ -351,4 +351,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P3-04 — d8d28f7
 
 accumulating.<k>-of-<n>.{envelope_bytes,create_bytes,wall_ms}, part of the static step. Round bytes: 2-of-3 1449, 5-of-7 2499; create 1059 / 2023; quick wall 1.5 / 2.2 ms (Apple host).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-05 — 554b881
+
+bench.reassign_count 200 -> 400 (SPEC section 5 table now disagrees). Median wall s / p99 ms range: 200 (before) 14.7 / 533-572; 100 8.3 / 526-575; 400 27.4 / 561-571. Rate 15.5-16.7 round trips/s at every value; no failed run. Even 400 is under half a minute on this host.
+docs/tuning/reassign-count.md.
 Manual check: none; covered by ./scripts/preflight.sh
