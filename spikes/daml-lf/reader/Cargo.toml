@@ -1,0 +1,19 @@
+# Spike: its own workspace, built by no verify command and no image.
+[workspace]
+
+[package]
+name = "daml-lf-reader"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+prost = { version = "0.14", features = ["no-recursion-limit"] }
+prost-types = "0.14"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+prost = "0.14"
+prost-build = "0.14"
+protox = "0.10"
