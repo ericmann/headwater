@@ -41,7 +41,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-08 Network scenarios: topology, NetEnv and the runner
 - [x] P2-09 The in-process network environment
 - [x] P2-10 deploy/compose.network.yaml and demo.sh topology selection
-- [ ] P2-11 The network environment over HTTP
+- [x] P2-11 The network environment over HTTP
 - [ ] P2-12 Scenario S13: one identity, three domains
 - [ ] P2-13 Scenario S14: links are a governance decision
 - [ ] P2-14 Scenario S15: a contract moves to the shared domain
@@ -267,4 +267,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-10 — 5395faf
 
 deploy/compose.network.yaml (sequencer-coop/bank/main, participant-a/b/c, demo with HW_NETWORK and /governance/<label>); demo.sh picks the compose file from the list's third column. Network stack brought up by hand and torn down: healthy, links Accepted.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-11 — d24cc5c
+
+demo::net_http_env::NetHttpEnv (from_process_env; envnames::DEFAULT_NETWORK); the runner uses it for network and compose-only scenarios outside --in-process.
 Manual check: none; covered by ./scripts/preflight.sh
