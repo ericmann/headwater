@@ -1,6 +1,6 @@
 # Guide
 
-This is the reference documentation for the ledger in this repository. It covers the whole design on one page, gives the order in which to read the other pages, and maps where each part lives in the repository. It summarizes `PROTO §1` to `PROTO §13`; `docs/protocol.md` stays the only normative text.
+This is the reference documentation for the ledger in this repository. It covers the whole design on one page, gives the order in which to read the other pages, and maps where each part lives in the repository. It summarizes `PROTO §1` to `PROTO §16`; `docs/protocol.md` stays the only normative text.
 
 ## Reading order
 
@@ -20,9 +20,14 @@ This is the reference documentation for the ledger in this repository. It covers
 14. [Paper map](14-white-paper-map.md): the outline of the planned paper that the repository supports.
 15. [Prior art](15-prior-art.md): each element of the design against its closest prior work.
 16. [Design rationale](16-design-rationale.md): the decisions a reader would otherwise question.
-17. [Glossary](glossary.md): every term of art, one definition each.
+17. [Domains and links](17-domains-and-links.md): what a domain is and how one accepts another.
+18. [Reassignment](18-reassignment.md): moving a contract between domains, refusal and reclaim.
+19. [The quantum day across domains](19-quantum-day-across-domains.md): domains that cut over at different times.
+20. [Accumulating authorization](20-accumulating-authorization.md): many parties, one transaction each.
+21. [Running the network](21-running-the-network.md): the three-domain stack and its commands.
+22. [Glossary](glossary.md): every term of art, one definition each.
 
-Pages 2 to 9 are the specification in prose. Pages 10 to 13 are for operating and judging the code. Read the glossary whenever a term is unfamiliar.
+Pages 2 to 9 are the specification of one domain in prose, and pages 17 to 20 of the network. Pages 10 to 13 and 21 are for operating and judging the code. Read the glossary whenever a term is unfamiliar.
 
 ## The design on one page
 
@@ -34,7 +39,9 @@ Whether a submission is valid is decided by one function, `hw_ledger::apply`, ag
 
 Contracts name parties and never keys, so nothing in a contract changes when keys change (page 7). Multi-party control is a contract that counts k distinct individual authorizations; there is no threshold signature. The one scheduled event that changes how parties sign is the quantum day: governance members sign a record that fixes an effective time, after which classical submissions are rejected and parties authorize on `Static` lanes with a post-quantum key (page 8).
 
-What the design does not give is listed plainly: one ordering operator with no fault tolerance, no root key rotation, no payload confidentiality, no cross-domain reassignment and no formal proof (page 10). The simulated adversary shows the gap that matters most: a dishonest ordering operator can still race an honest submission (page 9).
+What the design does not give is listed plainly: one ordering operator with no fault tolerance, no root key rotation, no payload confidentiality inside a domain, no way to check a peer domain's history and no formal proof (page 10). The simulated adversary shows the gap that matters most: a dishonest ordering operator can still race an honest submission (page 9).
+
+Domains can be federated: independently governed, and synchronized only through the links their operators choose. A contract moves between two linked domains by reassignment, proved by the source's post-quantum attestation and by nothing classical (pages 17 to 19).
 
 ## Where things live
 
@@ -42,7 +49,7 @@ What the design does not give is listed plainly: one ordering operator with no f
 |---|---|
 | The normative protocol | `docs/protocol.md` |
 | What was asked for and how it was built | `docs/SPEC.md`, `docs/PLAN.md` |
-| The scenarios S1 to S12 and what each expects | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
+| The scenarios S1 to S21 and what each expects | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
 | The HTTP APIs | `docs/api.md` |
 | The claims ledger and the measurements behind it | `docs/CLAIMS.md`, `docs/bench/` |
 | Types, the canonical encoding and every config key | `crates/hw-types/` |

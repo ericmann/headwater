@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 mod routes_reader;
 
-/// The seventeen files of SPEC 6.11's table.
-const PAGES: [&str; 17] = [
+/// The seventeen files of 0.2 SPEC 6.11's table and the five of SPEC 6.10.
+const PAGES: [&str; 22] = [
     "README.md",
     "01-problem.md",
     "02-actors.md",
@@ -31,12 +31,17 @@ const PAGES: [&str; 17] = [
     "14-white-paper-map.md",
     "15-prior-art.md",
     "16-design-rationale.md",
+    "17-domains-and-links.md",
+    "18-reassignment.md",
+    "19-quantum-day-across-domains.md",
+    "20-accumulating-authorization.md",
+    "21-running-the-network.md",
 ];
 const GLOSSARY: &str = "glossary.md";
 const PAPER_MAP: &str = "14-white-paper-map.md";
 
 /// The flows a sequence diagram must exist for (the guide page protocol).
-const FLOWS: [&str; 15] = [
+const FLOWS: [&str; 20] = [
     "party-registration",
     "chain-delegation",
     "submission-end-to-end",
@@ -52,10 +57,15 @@ const FLOWS: [&str; 15] = [
     "ordering-race-forgery-first",
     "ordering-race-honest-first",
     "participant-restart-catch-up",
+    "link-establishment",
+    "reassignment",
+    "reassignment-refused-reclaim",
+    "cross-domain-settlement",
+    "accumulating-authorization-round",
 ];
 
 /// The lifeline names a sequence diagram may use, as `02-actors.md` lists them.
-const DIAGRAM_NAMES: [&str; 13] = [
+const DIAGRAM_NAMES: [&str; 23] = [
     "Party A",
     "Party B",
     "Party C",
@@ -69,6 +79,16 @@ const DIAGRAM_NAMES: [&str; 13] = [
     "Evidence verifier",
     "Adversary",
     "Operator",
+    "Party M",
+    "Party CU",
+    "Party BK",
+    "Party K",
+    "Sequencer coop",
+    "Sequencer bank",
+    "Sequencer main",
+    "Coop governance",
+    "Bank governance",
+    "Main governance",
 ];
 
 fn root() -> PathBuf {
@@ -392,7 +412,7 @@ fn check_ids(text: &str, claims: &[String], assertions: &[&str]) -> Result<(), S
         }
         let rest = &t[1 + digits.len()..];
         let n: u32 = digits.parse().unwrap();
-        if !(1..=12).contains(&n) {
+        if !(1..=21).contains(&n) {
             return Err(format!("{t}: there is no scenario S{n}"));
         }
         if let Some(k) = rest.strip_prefix("-E") {
@@ -569,7 +589,8 @@ fn scenario_claim_and_assertion_ids_in_the_guide_exist() {
     assert!(!claims.is_empty() && !assertions.is_empty());
     each_page(|_, t| check_ids(t, &claims, &assertions));
     assert!(check_ids("S1, S12, S8-E4 and C-01", &claims, &assertions).is_ok());
-    assert!(check_ids("S13", &claims, &assertions).is_err());
+    assert!(check_ids("S13 and S21", &claims, &assertions).is_ok());
+    assert!(check_ids("S22", &claims, &assertions).is_err());
     assert!(check_ids("S0", &claims, &assertions).is_err());
     assert!(check_ids("S8-E99", &claims, &assertions).is_err());
     assert!(check_ids("C-99", &claims, &assertions).is_err());
@@ -589,7 +610,7 @@ fn flow_markers_are_known_and_precede_a_sequence_diagram() {
     assert!(check_flow_markers(&ok.replace("party-registration", "made-up")).is_err());
     assert!(check_flow_markers(&ok.replace("sequenceDiagram", "flowchart LR")).is_err());
     assert!(check_flow_markers("<!-- flow: party-registration -->\n\nText only.\n").is_err());
-    assert_eq!(FLOWS.len(), 15);
+    assert_eq!(FLOWS.len(), 20);
 }
 
 #[test]
@@ -766,7 +787,7 @@ fn every_listed_page_exists() {
         let path = root().join("docs/guide").join(name);
         assert!(path.is_file(), "docs/guide/{name} is missing");
     }
-    assert_eq!(PAGES.len(), 17);
+    assert_eq!(PAGES.len(), 22);
 }
 
 #[test]
@@ -918,44 +939,12 @@ fn proto_citations(text: &str) -> Vec<String> {
     out
 }
 
-/// The protocol headings no guide page explains yet: PROTO §14 to §16. The guide tasks
-/// remove them from this list as their pages land.
-const PENDING_GUIDE_SECTIONS: &[&str] = &[
-    "14", "14.1", "14.2", "14.3", "15", "15.1", "15.2", "15.3", "15.4", "15.5", "16",
-];
-
-#[test]
-fn pending_guide_sections_are_still_uncited() {
-    let numbers = protocol_numbers();
-    let cited = proto_citations(&all_guide_text());
-    let rows = code_map_rows();
-    for n in PENDING_GUIDE_SECTIONS {
-        assert!(
-            numbers.iter().any(|x| x == n),
-            "{n} is not a protocol heading"
-        );
-        assert!(
-            !cited.iter().any(|x| x == n),
-            "PROTO §{n} is cited: remove it from PENDING_GUIDE_SECTIONS"
-        );
-        assert!(
-            !rows
-                .iter()
-                .any(|r| r[0].split_whitespace().next() == Some(n)),
-            "PROTO §{n} has a code-map row: remove it from PENDING_GUIDE_SECTIONS"
-        );
-    }
-}
-
 #[test]
 fn every_protocol_heading_is_cited() {
     let numbers = protocol_numbers();
     assert!(numbers.len() >= 20, "{numbers:?}");
     let cited = proto_citations(&all_guide_text());
-    for n in numbers
-        .iter()
-        .filter(|n| !PENDING_GUIDE_SECTIONS.contains(&n.as_str()))
-    {
+    for n in &numbers {
         assert!(cited.contains(n), "no guide page cites `PROTO §{n}`");
     }
     assert_eq!(
@@ -1367,10 +1356,7 @@ fn code_map_rows() -> Vec<Vec<String>> {
 #[test]
 fn code_map_names_a_real_file_and_function_for_every_protocol_heading() {
     let rows = code_map_rows();
-    for n in protocol_numbers()
-        .into_iter()
-        .filter(|n| !PENDING_GUIDE_SECTIONS.contains(&n.as_str()))
-    {
+    for n in protocol_numbers() {
         assert!(
             rows.iter()
                 .any(|r| r[0].split_whitespace().next() == Some(n.as_str())),

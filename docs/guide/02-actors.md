@@ -8,9 +8,9 @@ A **party** is an identity: its root key. It is not a process. Everything a part
 
 A **participant** is the process that holds the root keys and the lane seeds of the parties it serves, signs for them, submits to the ordering service and replays every batch. In the demonstration stack there are three, named `a`, `b` and `c`, one party each (Party A, Party B and Party C), and the treasury party T lives on participant a. Its HTTP interface is in `docs/api.md`.
 
-The **ordering service**, also called the sequencer, is the one process that assigns record time. It orders the envelopes it receives, builds batches, runs the ledger over them to decide each outcome, signs each batch header with its ML-DSA-65 key and serves the batches. There is exactly one.
+The **ordering service**, also called the sequencer, is the one process that assigns record time. It orders the envelopes it receives, builds batches, runs the ledger over them to decide each outcome, signs each batch header with its ML-DSA-65 key and serves the batches. There is exactly one in each domain.
 
-A **governance member** holds one ML-DSA-65 key whose public half is listed in the genesis record. It signs quantum-day approvals and nothing else. In the demonstration stack the member keys live in the volume of the demo service, not in any participant.
+A **governance member** holds one ML-DSA-65 key whose public half is listed in the genesis record. It signs quantum-day approvals and domain-link approvals for its own domain, and nothing else. In the demonstration stack the member keys live in the volume of the demo service, not in any participant.
 
 A **treasury member** is an ordinary party that a `Treasury` contract names as a member. It authorizes `Propose`, `Approve`, `Execute` and `Expire` choices with its own lanes. The treasury party is one more ordinary party that stands for the treasury as an issuer and signs once, when the treasury is created.
 
@@ -30,6 +30,18 @@ The **operator** is the person who runs the stack and the `hw` command line. The
 | Evidence verifier | The ordering public key | Nothing | One evidence bundle | Having the right ordering public key |
 | Simulated adversary | The escrow file's lines for keys it has already observed; nothing else | Forged submissions, delegations and evidence, with recovered classical keys only | Public batches, and whatever the tap or the debug queue shows it | Nothing: it is the model of the attacker |
 | Operator | The commands and scripts | Nothing on the ledger | Whatever the participant's HTTP interface returns | Starting the right processes |
+
+## The network
+
+A network is a set of domains, each with its own ordering service, its own governance members and its own record time (`PROTO §14.1`). A party is the same on every domain; a participant follows the domains its parties act on and keeps one keystore for all of them. The compose network of `deploy/compose.network.yaml` has three:
+
+| Domain | Ordering service | Governance | Followed by |
+|---|---|---|---|
+| `coop`, a **tributary domain** | Sequencer coop | Coop governance | participant a |
+| `bank`, a **tributary domain** | Sequencer bank | Bank governance | participant b |
+| `main`, the **shared domain** | Sequencer main | Main governance | participants a, b and c |
+
+In the network scenarios Party CU and Party M are served by participant a, and Party BK and Party K by participant b. Each domain's governance members also approve that domain's links, and no other domain's. Linking a peer is trusting its ordering service for the contracts it sends (`PROTO §14.3`).
 
 ## Trust table
 
@@ -94,3 +106,13 @@ A sequence diagram in this guide uses these names, spelled exactly like this, an
 | `Evidence verifier` | Anyone checking an evidence bundle offline |
 | `Adversary` | The simulated adversary |
 | `Operator` | The person running the stack and the `hw` commands |
+| `Party M` | A credit-union member, served by participant a |
+| `Party CU` | The credit union, an issuer, served by participant a |
+| `Party BK` | The bank, an issuer, served by participant b |
+| `Party K` | A bank customer, served by participant b |
+| `Sequencer coop` | The ordering service of the `coop` domain |
+| `Sequencer bank` | The ordering service of the `bank` domain |
+| `Sequencer main` | The ordering service of the `main` domain |
+| `Coop governance` | The governance members of the `coop` domain |
+| `Bank governance` | The governance members of the `bank` domain |
+| `Main governance` | The governance members of the `main` domain |

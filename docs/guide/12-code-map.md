@@ -1,6 +1,6 @@
 # Code map
 
-This page maps the repository to the protocol: each of the ten crates with what it is responsible for, its entry points and what it may import, the dependency graph of the crates, and a table that gives, for every numbered section of `docs/protocol.md` (`PROTO §1` to `PROTO §13`), the file and the function that implement it. It explains no protocol rule; the rules are in `docs/protocol.md`, and the pages of this guide say how to read them.
+This page maps the repository to the protocol: each of the ten crates with what it is responsible for, its entry points and what it may import, the dependency graph of the crates, and a table that gives, for every numbered section of `docs/protocol.md` (`PROTO §1` to `PROTO §16`), the file and the function that implement it. It explains no protocol rule; the rules are in `docs/protocol.md`, and the pages of this guide say how to read them.
 
 ## Crates
 
@@ -10,7 +10,7 @@ The workspace is `crates/*`. Dependencies go one way: `hw-types` is imported by 
 |---|---|---|---|
 | `crates/hw-types/` | The vocabulary: identifiers, algorithm ids, domain-separation tags, the canonical encoding, every record, batch and genesis structure, the rejection codes and the configuration | `canon::Writer`, `canon::Reader`, `alg::AlgId`, `tags::ALL`, `reject::Reject`, `reject::Outcome`, `records::Envelope`, `batch::Batch`, `genesis::Genesis`, `config::Config` | no workspace crate |
 | `crates/hw-crypto/` | The only crate that names a cryptographic library: hashing, the root, lane and seal schemes behind traits, the single-use key derivation | `hash::h`, `registry::root_scheme`, `registry::lane_scheme`, `registry::seal`, `lane_key::derive_lane_key`, `lane_key::commit`, `random` | `hw-types` |
-| `crates/hw-contracts/` | The template trait, the registry and the authority-set interpreter, and the built-in templates `Iou`, `Treasury` and `Proposal` | `template::Template`, `template::Choice`, `registry::Registry`, `interpreter::interpret` | `hw-types` |
+| `crates/hw-contracts/` | The template trait, the registry and the authority-set interpreter, and the built-in templates `Iou`, `Treasury`, `Proposal` and `Swap` | `template::Template`, `template::Choice`, `registry::Registry`, `interpreter::interpret` | `hw-types` |
 | `crates/hw-ledger/` | The pure ledger: state, every validity rule, batches, the Merkle tree, evidence and the client-side signing helpers. It reads no clock and no randomness | `apply::apply`, `batch::build_batch`, `batch::verify_and_replay`, `evidence::verify_evidence`, `digest::state_digest`, `build` | `hw-types`, `hw-crypto`, `hw-contracts` |
 | `crates/hw-sequencer/` | The ordering service as a library and a binary: it queues envelopes, assigns record time, builds and attests batches, logs them and serves them over HTTP. It decides no validity | `core::Sequencer`, `boot::load_config`, `clock`, `log::BatchLog`, `http` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger` |
 | `crates/hw-participant/` | The only process that holds root keys and lane seeds: it signs, submits, replays every batch and runs the holder rule. A library and a binary | `node::Participant`, `lanes`, `keystore::Keystore`, `link::SequencerLink`, `escrow::EscrowSink`, `api::router` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-sequencer` |
@@ -87,6 +87,18 @@ Each row names the file and one function in it that carries the section. Several
 | 11 Sealed submissions | `crates/hw-crypto/src/hybrid_seal.rs` | `seal` |
 | 12 Genesis | `crates/hw-ledger/src/hashes.rs` | `domain_id` |
 | 13 What this profile leaves out | `crates/hw-cli/tests/readme.rs` | `readme_states_every_protocol_section_13_limitation` |
+| 14 Domains and links | `crates/hw-ledger/src/links.rs` | `apply_domain_link` |
+| 14.1 A network is a set of linked domains | `crates/hw-ledger/src/hashes.rs` | `domain_id` |
+| 14.2 Domain links | `crates/hw-ledger/src/links.rs` | `check` |
+| 14.3 What a link means | `crates/hw-ledger/src/reassign.rs` | `proven_unassign` |
+| 15 Reassignment | `crates/hw-ledger/src/reassign.rs` | `interpret` |
+| 15 The reassignment orchestrator | `crates/hw-participant/src/reassign/mod.rs` | `step_reassignments` |
+| 15.1 Unassign, on the source | `crates/hw-ledger/src/reassign.rs` | `unassign` |
+| 15.2 Assign, on the target | `crates/hw-ledger/src/reassign.rs` | `assign` |
+| 15.3 Reclaim, on the source | `crates/hw-ledger/src/reassign.rs` | `reclaim` |
+| 15.4 Why this is safe | `crates/hw-ledger/src/reassign.rs` | `proves_refusal` |
+| 15.5 In transit | `crates/hw-participant/src/reassign/mod.rs` | `resume_reassignments` |
+| 16 Quantum day across domains | `crates/hw-ledger/src/reassign.rs` | `post_quantum_here` |
 
 Section 13 has no code of its own. The test named in the last row checks that every limitation of `PROTO §13` is stated in the README.
 

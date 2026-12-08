@@ -2,6 +2,13 @@
 
 Every term of art that this guide or `docs/protocol.md` uses, one definition each, in alphabetical order. The definitions repeat nothing the protocol does not say; the section in brackets is where to read the rule.
 
+### accumulating authorization
+
+Authorization collected over several transactions, one party at a time, by a contract that counts them, until it has enough to act; no signature is combined (`PROTO §10`).
+
+### assign
+
+The command that makes an unassigned contract active on the target domain, carrying the evidence bundle of the unassign (`PROTO §15.2`).
 
 ### attestation
 
@@ -75,6 +82,10 @@ A mismatch between what a batch says and what a participant computes by replayin
 
 One ledger instance. Its id is `H("hw/domain/v1", canonical Genesis)`; every delegation and submission names it so that nothing signed for one domain is valid in another (`PROTO §12`).
 
+### domain link
+
+One domain's governance record about a peer: its genesis, whether the link is active and which moves are accepted from it. It is one-directional (`PROTO §14.2`).
+
 ### domain-separation tag
 
 The ASCII string that starts every hash input, so that a hash computed for one purpose can never equal a hash computed for another. `H(tag, data)` is SHA3-256 of the length-prefixed tag followed by the data (`PROTO §1`).
@@ -126,6 +137,18 @@ The holder of one of the ML-DSA-65 keys listed in genesis. A quantum-day record 
 ### holder rule
 
 The participant's obligation, on a commitment mismatch for its own lane or a submission not sequenced in time, to stop using the lane and issue a superseding delegation (`PROTO §6.2`).
+
+### in transit
+
+The state of a contract between an accepted unassign and its assign: active on no domain (`PROTO §15.5`).
+
+### inbound policy
+
+What a domain link accepts from its peer: `Any`, or `PqOnly`, under which a classically authorized move is refused (`PROTO §14.2`).
+
+### journal
+
+The participant's own record of the reassignments it started, written before each submission the next step depends on, so that a restart can finish them. It is not part of the protocol.
 
 ### lane
 
@@ -183,6 +206,10 @@ An identity, which is its root key. Its id is `H("hw/party-id/v1", u8(root_alg) 
 
 The record that creates a party: the root algorithm, the root public key, a label and the root's signature over them (`PROTO §4.1`).
 
+### peer
+
+The other domain a domain link names, identified by the hash of its genesis (`PROTO §14.2`).
+
 ### pipelining
 
 Keeping several submissions in flight on one lane, up to `lane.pipeline_depth`. Submission `i+1` reveals its key before the ledger has opened its commitment (`PROTO §6.2`).
@@ -198,6 +225,18 @@ A scheduled record time from which classical lanes stop being valid. It is set b
 ### re-anchor
 
 Issuing a new delegation that supersedes a lane, which is what the holder rule does. The new lane starts from a fresh commitment (`PROTO §6.2`).
+
+### reassigners
+
+The parties a template names whose authority is needed to unassign one of its contracts. A template with none cannot be moved (`PROTO §15.1`).
+
+### reassignment
+
+The movement of a contract from one domain to a linked one: an unassign on the source, then an assign on the target. The contract keeps its id (`PROTO §15`).
+
+### reclaim
+
+The command that makes a refused contract active on its source again, carrying the evidence of the target's refusal (`PROTO §15.3`).
 
 ### record time
 
@@ -226,6 +265,10 @@ An envelope encrypted to the ordering service with a hybrid X25519 and ML-KEM-76
 ### sequencer
 
 Another name for the ordering service, used in the code and in the routes (`hw-sequencer`).
+
+### shared domain
+
+A domain that several groups link their own domains to. It differs from any other only in who operates and joins it (`PROTO §14.1`).
 
 ### signatory
 
@@ -278,6 +321,14 @@ A party named in the `members` list of a `Treasury` contract. Members propose, a
 ### treasury party
 
 The ordinary party that stands for a treasury as the issuer of what the treasury creates. It signs once, as one authorization on the submission that creates the `Treasury` (`PROTO §10`).
+
+### tributary domain
+
+A domain operated by one group for its own members (`PROTO §14.1`).
+
+### unassign
+
+The command that takes a contract out of the source domain's contract store, toward a named target (`PROTO §15.1`).
 
 ### window check
 
