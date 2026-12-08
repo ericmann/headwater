@@ -67,7 +67,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
 - [x] P4-02 Guide page: domains and links {stream: guide}
 - [x] P4-03 Guide page: reassignment {stream: guide}
-- [~] P4-04 Guide page: quantum day across domains {stream: guide}
+- [x] P4-04 Guide page: quantum day across domains {stream: guide}
 - [ ] P4-05 Guide page: accumulating authorization {stream: guide}
 - [ ] P4-06 Guide page: running the network {stream: guide}
 - [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
@@ -75,7 +75,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
 - [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
 - [x] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
-- [ ] P4-12 Spike: Daml-LF report {stream: daml-spike}
+- [~] P4-12 Spike: Daml-LF report {stream: daml-spike}
 - [ ] P4-13 Figures: Mermaid sources and their parse check
 - [ ] P4-14 scripts/figures.sh
 - [ ] P4-15 Phase 4 end: fresh clone and the CI dispatch
@@ -430,4 +430,10 @@ Reached: 24/41 expr forms, 6/15 update, 8/8 patterns, 16/66 builtins, 2/6 litera
 Compiler adds an Archive choice to every template. All 30 archive hashes checked by a one-off script, not by the reader.
 Interpretation: per-choice kinds follow the template package's own helper values; library values are counted only in the closure.
 Corrected P4-10's package count in the report (30, not 29).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-04 — 4fe8889
+
+Wrote 19-quantum-day-across-domains.md in full (own day per domain, no cross-domain clock comparison, step 6 and the rule 11 exemption, reclaim and move from Static, PqOnly, `hw governance quantum-day --domains` incl. that it is not atomic). guide.rs and check-docs pass.
+Interpretation: the S19 diagram has no flow marker (not a required flow).
 Manual check: none; covered by ./scripts/preflight.sh
