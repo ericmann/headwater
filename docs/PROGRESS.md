@@ -5,7 +5,7 @@ Started: 2026-12-08T01:43:50.291Z
 
 ## Tasks
 
-- [ ] P0-01 Green baseline against the amended documents and this host
+- [x] P0-01 Green baseline against the amended documents and this host
 - [ ] P0-02 Workspace version 0.3.0 and the 0.3.0 changelog entry
 - [ ] P0-03 bless-transcripts.sh takes ids, copies from a run, and refuses legacy ids
 - [ ] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
@@ -83,3 +83,8 @@ Started: 2026-12-08T01:43:50.291Z
 ## Log
 
 (one entry per task, appended by implement)
+
+### P0-01 — 435ffca
+
+Five baseline failures fixed; full verify incl. demo.sh all and quick bench green. coverage.rs NOT_YET_BUILT lists S13-S21 and guide.rs PENDING_GUIDE_SECTIONS lists PROTO 14-16: tasks adding those must shrink the lists. guide.rs check_ids still restricts scenario numbers to 1..=12; claims.rs still requires the C-36 "no cross-domain reassignment" phrase. thresholds.toml unchanged (check passed; this host measures far above the baselines). Docker Desktop was started by the run. kukulu_run_start reported basePush failed (SSH agent signing).
+Manual check: none; covered by ./scripts/preflight.sh
