@@ -29,7 +29,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-11 hw-sim: swap and renew workload, reassignment faults
 - [x] P1-12 hw-sim: invariants I9 to I12 and sabotage tests
 - [x] P1-13 hw-sim: multi-domain seeds, soak and simulation docs
-- [ ] P1-14 Mutation pass over the 0.3 ledger code
+- [x] P1-14 Mutation pass over the 0.3 ledger code
 - [ ] P1-15 Phase 1 end: quick preflight and soak, push
 - [ ] P2-01 Participant: one node per followed domain
 - [ ] P2-02 Participant API: domain selection, domains, links, registration relay
@@ -205,4 +205,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 MULTI_DOMAIN_SEEDS (32) in tests/common; soak alternates by index and prints the split; soak 10 seeds (5 multi-domain) 0 failed. fixed_seeds test now ~140 s.
 Interpretation: alternation is by position, not seed parity.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-14 — a25286d
+
+MUTANTS_SCOPE=reassign: 125 mutants, 105 caught, 12 survived (all now killed by 3 new tests), 8 unviable, 9m38s; mutants.sh --check: 36 caught. cargo-mutants 27.1.0 was installed on this machine by this task.
 Manual check: none; covered by ./scripts/preflight.sh
