@@ -9,6 +9,7 @@
 #   FAKE_HW_HEIGHT_A/B/C     one participant's height
 #   FAKE_HW_DIGEST_A/B/C     one participant's state digest (default: 64 hex "d")
 #   FAKE_HW_NO_IOU_C         when set, C has no contracts (a smoke.sh check)
+#   FAKE_HW_DOMAINS_A/B/C    the labels `hw domains` lists for a participant
 #   FAKE_HW_ISSUE_STATUS     exit status of `iou ... --no-wait` (default 0)
 #   FAKE_HW_OUTCOME          what `hw submission` prints first (default Accepted)
 #   FAKE_HW_BATCH_HEIGHTS    the heights `hw batches` lists (default 1 to the height)
@@ -56,6 +57,17 @@ number_of() {
 }
 
 case "${1:-}" in
+  domains)
+    case "$who" in
+      A) labels="coop main" ;;
+      B) labels="bank main" ;;
+      *) labels="main" ;;
+    esac
+    lv="FAKE_HW_DOMAINS_$who"
+    for label in ${!lv-$labels}; do
+      echo "label=$label domain_id=$(hex 1 64) height=0 state_digest=$(hex d 64)"
+    done
+    ;;
   party)
     label=""
     for i in "${!args[@]}"; do
