@@ -38,7 +38,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-05 hw CLI: --domain, domains, links, reassignments, register --relay
 - [x] P2-06 hw CLI: link and governance quantum-day --domains
 - [x] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
-- [ ] P2-08 Network scenarios: topology, NetEnv and the runner
+- [x] P2-08 Network scenarios: topology, NetEnv and the runner
 - [ ] P2-09 The in-process network environment
 - [ ] P2-10 deploy/compose.network.yaml and demo.sh topology selection
 - [ ] P2-11 The network environment over HTTP
@@ -252,4 +252,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-07 — eda323e
 
 hw reassign (exit 0/3/1; CliError::InTransit, CliError::exit_status) and hw reclaim; network::{Move, reassign, reclaim}. evidence verify --ordering-pk existed already.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-08 — 6b6eb73
+
+demo::{Topology, Run, select, SelectError, run_scenarios_with, NetFactory, settings_of}; demo::net_env::{Domain (ALL, label, followed_by), NetEnv, establish_links}. A new scenario sets topology and run: Run::Network(run).
 Manual check: none; covered by ./scripts/preflight.sh
