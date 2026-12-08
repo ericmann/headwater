@@ -10,7 +10,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-03 bless-transcripts.sh takes ids, copies from a run, and refuses legacy ids
 - [x] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
 - [x] P0-05 Types for domains and reassignment
-- [ ] P0-06 Proposal.Renew
+- [x] P0-06 Proposal.Renew
 - [ ] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
 - [ ] P0-08 End-to-end parity: find the cause
 - [ ] P0-09 End-to-end parity: one load generator for every mode
@@ -107,4 +107,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-05 — 12442d3
 
 Command::{Unassign,Assign{contract,evidence:Box<Evidence>},Reclaim{evidence:Box<Evidence>}}, Envelope::DomainLink, records::{DomainLink,Inbound}, ids::ReassignmentId, hashes::{domain_link_hash,contract_digest,reassignment_id}. Interpretation: decoder bounds evidence nesting at 4 (canon::MAX_NESTING, CanonError::TooDeep, Reader::nested); CanonError::BadBool. Interim until Phase 1: apply answers DomainLink E_MALFORMED; interpret and command_scope answer the three commands E_MALFORMED; sim model ignores them. Guide pages must not write "PROTO §14/15/16" while PENDING_GUIDE_SECTIONS lists them. Never run the whole workspace test by hand: it exceeds the foreground limit; use kukulu_verify.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-06 — 5a551b2
+
+hw_contracts::proposal::RenewArg{member,expires_at}; choice "Renew". The guide (07-contracts) does not mention it yet.
 Manual check: none; covered by ./scripts/preflight.sh
