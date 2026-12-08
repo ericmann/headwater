@@ -45,7 +45,10 @@ fn changelog_entries_each_carry_one_breaking_line() {
     assert!(!e.is_empty());
     for (name, body) in e {
         let first = body.iter().find(|l| !l.trim().is_empty()).unwrap();
-        assert_eq!(first, "Breaking: no", "entry {name}");
+        assert!(
+            first == "Breaking: no" || first == "Breaking: yes",
+            "entry {name}: {first:?}"
+        );
         let n = body.iter().filter(|l| l.starts_with("Breaking:")).count();
         assert_eq!(n, 1, "entry {name}");
     }
@@ -57,8 +60,15 @@ fn changelog_has_an_entry_for_0_1_0() {
 }
 
 #[test]
-fn changelog_has_no_breaking_changes_heading() {
-    assert!(!changelog().contains("### Breaking changes"));
+fn breaking_changes_heading_only_under_a_breaking_yes_entry() {
+    for (name, body) in entries(&changelog()) {
+        if body.iter().any(|l| l == "### Breaking changes") {
+            assert!(
+                body.iter().any(|l| l == "Breaking: yes"),
+                "entry {name} has a Breaking changes heading and is not breaking"
+            );
+        }
+    }
 }
 
 fn lock_pairs() -> Vec<(String, String)> {

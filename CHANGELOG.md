@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0]
+
+Breaking: yes
+
+- Protocol flight: domains, links and reassignment (PROTO §14 to §16); 0.1 records and rules unchanged byte for byte
+
+### Breaking changes
+
+- The participant data directory gains one subdirectory per domain; a 0.2 directory is still read.
+- The participant API and `hw` gain a domain dimension (`?domain=`, `--domain`).
+
 ## [0.2.0]
 
 Breaking: no

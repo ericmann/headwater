@@ -707,7 +707,7 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hw-adversary"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "hw-contracts",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "hw-bench"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "hw-cli",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "hw-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "clap",
@@ -763,14 +763,14 @@ dependencies = [
 
 [[package]]
 name = "hw-contracts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hw-types",
 ]
 
 [[package]]
 name = "hw-crypto"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "hw-ledger"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hw-contracts",
  "hw-crypto",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "hw-participant"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "hw-contracts",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "hw-sequencer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "hw-contracts",
@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "hw-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "hw-contracts",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "hw-types"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde",
