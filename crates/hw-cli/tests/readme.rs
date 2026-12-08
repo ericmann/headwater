@@ -10,22 +10,16 @@ fn readme() -> String {
 }
 
 #[test]
-fn readme_lists_all_twelve_scenarios() {
+fn readme_lists_every_registered_scenario() {
     let text = readme();
     let registered = list();
-    assert_eq!(registered.len(), 12);
-    for n in 1..=12 {
-        let id = format!("S{n}");
+    assert!(registered.len() >= 12);
+    for (id, title) in registered {
         let line = text
             .lines()
             .find(|l| l.starts_with(&format!("- **{id}: ")))
             .unwrap_or_else(|| panic!("no one-line entry for {id}"));
         // The entry carries the scenario's own title.
-        let title = registered
-            .iter()
-            .find(|(i, _)| *i == id)
-            .map(|(_, t)| *t)
-            .unwrap_or_else(|| panic!("{id} is not registered"));
         let lead = title.split(':').next().unwrap().to_lowercase();
         assert!(
             line.to_lowercase().contains(&lead),
@@ -37,22 +31,34 @@ fn readme_lists_all_twelve_scenarios() {
 }
 
 /// Each PROTO section 13 item and the README phrase that states it.
-const LIMITATIONS: [(&str, &str); 5] = [
+const LIMITATIONS: [(&str, &str); 8] = [
     (
-        "a single ordering operator with no fault tolerance",
-        "single ordering operator with no fault tolerance",
+        "a single ordering operator per domain with no fault tolerance",
+        "single ordering operator per domain with no fault tolerance",
     ),
     (
         "no root rotation or recovery",
         "no root key rotation or recovery",
     ),
     (
-        "no payload confidentiality (every participant sees every contract)",
+        "no payload confidentiality (every participant of a domain sees every contract on it)",
         "no payload confidentiality",
     ),
     (
-        "no cross-domain reassignment",
-        "no cross-domain reassignment",
+        "no way to verify a peer domain's history beyond its ordering attestation (section 14.3)",
+        "no way to verify a peer domain's history",
+    ),
+    (
+        "no recovery for a contract left in transit by an unlinked or unavailable target (section 15.5)",
+        "no recovery for a contract left in transit",
+    ),
+    (
+        "no rotation of a domain's ordering key",
+        "no rotation of a domain's ordering key",
+    ),
+    (
+        "no pruning of reassignment bookkeeping",
+        "no pruning of reassignment bookkeeping",
     ),
     ("no formal security proof", "no formal security proof"),
 ];
@@ -88,7 +94,7 @@ fn limitations_section() -> String {
 #[test]
 fn readme_limitation_table_covers_protocol_section_13_exactly() {
     let items = protocol_section_13_items();
-    assert_eq!(items.len(), 5, "{items:?}");
+    assert_eq!(items.len(), 8, "{items:?}");
     let keys: Vec<String> = LIMITATIONS.iter().map(|(k, _)| k.to_string()).collect();
     assert_eq!(keys, items);
 }

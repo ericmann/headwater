@@ -56,10 +56,13 @@ steps). Its last line is a verdict; the expected one is below.
 
 Stated so nobody reads this as more than it is (the protocol's section 13, in substance):
 
-- A single ordering operator with no fault tolerance. It is trusted for liveness and, as S12 shows, not defended against for key theft.
+- A single ordering operator per domain with no fault tolerance. It is trusted for liveness and, as S12 shows, not defended against for key theft.
 - No root key rotation or recovery.
-- No payload confidentiality: every participant sees every contract. Sealed submissions are the only encryption.
-- No cross-domain reassignment: there is one domain.
+- No payload confidentiality: every participant of a domain sees every contract on it. Sealed submissions are the only encryption.
+- No way to verify a peer domain's history beyond its ordering attestation (the protocol's section 14.3).
+- No recovery for a contract left in transit by an unlinked or unavailable target (the protocol's section 15.5).
+- No rotation of a domain's ordering key.
+- No pruning of reassignment bookkeeping.
 - No formal security proof.
 
 Two more limits come from what the scenarios show:

@@ -918,12 +918,44 @@ fn proto_citations(text: &str) -> Vec<String> {
     out
 }
 
+/// The protocol headings no guide page explains yet: PROTO §14 to §16. The guide tasks
+/// remove them from this list as their pages land.
+const PENDING_GUIDE_SECTIONS: &[&str] = &[
+    "14", "14.1", "14.2", "14.3", "15", "15.1", "15.2", "15.3", "15.4", "15.5", "16",
+];
+
+#[test]
+fn pending_guide_sections_are_still_uncited() {
+    let numbers = protocol_numbers();
+    let cited = proto_citations(&all_guide_text());
+    let rows = code_map_rows();
+    for n in PENDING_GUIDE_SECTIONS {
+        assert!(
+            numbers.iter().any(|x| x == n),
+            "{n} is not a protocol heading"
+        );
+        assert!(
+            !cited.iter().any(|x| x == n),
+            "PROTO §{n} is cited: remove it from PENDING_GUIDE_SECTIONS"
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|r| r[0].split_whitespace().next() == Some(n)),
+            "PROTO §{n} has a code-map row: remove it from PENDING_GUIDE_SECTIONS"
+        );
+    }
+}
+
 #[test]
 fn every_protocol_heading_is_cited() {
     let numbers = protocol_numbers();
     assert!(numbers.len() >= 20, "{numbers:?}");
     let cited = proto_citations(&all_guide_text());
-    for n in &numbers {
+    for n in numbers
+        .iter()
+        .filter(|n| !PENDING_GUIDE_SECTIONS.contains(&n.as_str()))
+    {
         assert!(cited.contains(n), "no guide page cites `PROTO §{n}`");
     }
     assert_eq!(
@@ -1325,13 +1357,20 @@ fn every_submission_rule_has_an_entry_naming_a_real_test() {
     );
 }
 
-#[test]
-fn code_map_names_a_real_file_and_function_for_every_protocol_heading() {
-    let rows = table_after(
+fn code_map_rows() -> Vec<Vec<String>> {
+    table_after(
         &read("docs/guide/12-code-map.md"),
         "## Where each protocol section is implemented",
-    );
-    for n in protocol_numbers() {
+    )
+}
+
+#[test]
+fn code_map_names_a_real_file_and_function_for_every_protocol_heading() {
+    let rows = code_map_rows();
+    for n in protocol_numbers()
+        .into_iter()
+        .filter(|n| !PENDING_GUIDE_SECTIONS.contains(&n.as_str()))
+    {
         assert!(
             rows.iter()
                 .any(|r| r[0].split_whitespace().next() == Some(n.as_str())),

@@ -219,7 +219,7 @@ fn shows_carry_the_actual_transcript_lines() {
         .find(|s| s["kind"] == "file")
         .unwrap();
     assert!(file["heading"].as_str().unwrap().starts_with("13."));
-    assert!(file["text"].as_str().unwrap().contains("cross-domain"));
+    assert!(file["text"].as_str().unwrap().contains("fault tolerance"));
 }
 
 fn fails_naming(f: &Fixture, scene_id: &str, reference: &str) {
