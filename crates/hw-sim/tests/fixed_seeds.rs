@@ -17,6 +17,7 @@ fn run_all() -> Vec<RunResult> {
         steps: TEST_STEPS,
         parties: config.sim.parties as usize,
         fault_rate_ppm: config.sim.fault_rate_ppm,
+        domains: 1,
     };
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism()

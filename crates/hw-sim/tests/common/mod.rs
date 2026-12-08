@@ -32,6 +32,7 @@ pub fn run_seeds(applier: Arc<dyn Applier>, stop_at_first: bool) -> Vec<RunResul
         steps: TEST_STEPS,
         parties: config.sim.parties as usize,
         fault_rate_ppm: config.sim.fault_rate_ppm,
+        domains: 1,
     };
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);

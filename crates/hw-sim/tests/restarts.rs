@@ -18,6 +18,7 @@ fn go(seed: u64, steps: u64, rate: u32) -> RunResult {
             steps,
             parties: 4,
             fault_rate_ppm: rate,
+            domains: 1,
         },
         &Config::default(),
         Arc::new(Canonical),

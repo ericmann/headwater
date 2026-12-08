@@ -27,6 +27,7 @@ fn go(seed: u64, steps: u64) -> RunResult {
             steps,
             parties: 4,
             fault_rate_ppm: 0,
+            domains: 1,
         },
         &Config::default(),
         Arc::new(Canonical),
@@ -235,6 +236,7 @@ fn submission_entry(id: SubmissionId, outcome: Outcome) -> Entry {
 fn intent(step_no: u64, expect: Expect, ids: Vec<SubmissionId>) -> Intent {
     Intent {
         step_no,
+        domain: 0,
         kind: StepKind::IssueIou,
         step: Step::IssueIou {
             issuer: PartyId([1; 32]),

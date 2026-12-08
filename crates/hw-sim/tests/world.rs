@@ -3,6 +3,7 @@
 use hw_ledger::Canonical;
 use hw_ledger::hashes::domain_id;
 use hw_sequencer::log::read_batches;
+use hw_sim::world::{START_MICROS, YEAR_MICROS};
 use hw_sim::{SimRng, World};
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
@@ -129,4 +130,55 @@ fn sequencer_log_holds_every_batch() {
     assert_eq!(logged.len(), 2);
     assert_eq!(logged, w.batches());
     assert!(w.log_path().starts_with(dir.path().join("sequencer")));
+}
+
+fn three(seed: u64, dir: &std::path::Path) -> World {
+    World::with_domains(seed, Config::default(), 2, 3, Arc::new(Canonical), dir).unwrap()
+}
+
+#[test]
+fn three_domains_have_distinct_ids_labels_and_clocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = three(11, dir.path());
+    assert_eq!(w.domains(), 3);
+    let ids: std::collections::BTreeSet<_> = (0..3).map(|d| domain_id(w.genesis_of(d))).collect();
+    assert_eq!(ids.len(), 3);
+    for d in 0..3 {
+        assert_eq!(w.genesis_of(d).domain_label, format!("d{d}"));
+        assert_eq!(
+            w.node_in(0, d).now_micros(),
+            START_MICROS + d as u64 * YEAR_MICROS
+        );
+    }
+    // A one-domain world keeps the configured label.
+    let one = tempfile::tempdir().unwrap();
+    assert_eq!(world(11, 1, one.path()).genesis().domain_label, "headwater");
+}
+
+#[test]
+fn nodes_share_one_keystore_across_domains() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = three(12, dir.path());
+    let party = w.node_in(0, 1).create_party("A").unwrap();
+    for d in 0..3 {
+        assert!(w.node_in(0, d).keystore().root(&party).is_some(), "{d}");
+        assert!(w.node_in(1, d).keystore().root(&party).is_none(), "{d}");
+    }
+    // The registration went to the domain it was made on.
+    for d in 0..3 {
+        w.tick_in(d).unwrap();
+    }
+    w.sync_all().unwrap();
+    for d in 0..3 {
+        assert_eq!(
+            w.node_in(0, d).state().parties.contains_key(&party),
+            d == 1,
+            "{d}"
+        );
+    }
+    // And a restarted node reads it back once for every domain.
+    w.restart_participant(0).unwrap();
+    for d in 0..3 {
+        assert!(w.node_in(0, d).keystore().root(&party).is_some(), "{d}");
+    }
 }

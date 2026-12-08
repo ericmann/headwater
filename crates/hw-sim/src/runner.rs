@@ -57,6 +57,8 @@ pub struct Params {
     pub steps: u64,
     pub parties: usize,
     pub fault_rate_ppm: u32,
+    /// Domains in the world; each step acts on one of them.
+    pub domains: usize,
 }
 
 impl Params {
@@ -65,6 +67,7 @@ impl Params {
             steps: config.sim.steps,
             parties: config.sim.parties as usize,
             fault_rate_ppm: config.sim.fault_rate_ppm,
+            domains: config.sim.domains as usize,
         }
     }
 }
@@ -73,6 +76,8 @@ impl Params {
 #[derive(Clone, Debug)]
 pub struct Intent {
     pub step_no: u64,
+    /// The domain the step acts on.
+    pub domain: usize,
     pub kind: StepKind,
     pub step: Step,
     pub expect: Expect,
@@ -101,12 +106,21 @@ pub struct Violation {
     pub detail: String,
 }
 
+/// One domain's genesis and the batches its sequencer built.
+#[derive(Clone, Debug)]
+pub struct DomainLog {
+    pub genesis: Genesis,
+    pub batches: Vec<Batch>,
+}
+
 #[derive(Clone, Debug)]
 pub struct RunResult {
     pub seed: u64,
     pub params: Params,
     pub intents: Vec<Intent>,
+    /// Every domain's batches, one domain after another.
     pub batches: Vec<Batch>,
+    pub logs: Vec<DomainLog>,
     pub faults: Vec<FaultRecord>,
     pub violations: Vec<Violation>,
     /// What the run was built from, for replaying its log.
@@ -160,26 +174,33 @@ struct Retry {
     step: Step,
 }
 
-struct Runner {
-    config: Config,
-    world: World,
+/// What the runner tracks for one domain.
+struct Net {
     model: Model,
     dir: Directory,
     generator: Generator,
+    book: IndexBook,
+    observed: u64,
+    seq_restart_pending: bool,
+}
+
+struct Runner {
+    config: Config,
+    world: World,
+    nets: Vec<Net>,
+    /// The domain of the step in hand.
+    at: usize,
     work: SimRng,
     timing: SimRng,
     signing: SimRng,
     checks: SimRng,
     plan: FaultPlan,
-    book: IndexBook,
     current_step: Option<u64>,
     applier: Arc<dyn Applier>,
-    observed: u64,
     intents: Vec<Intent>,
     retries: Vec<Retry>,
     resubmission_seen: BTreeSet<usize>,
     activity: bool,
-    seq_restart_pending: bool,
     resub_map: std::collections::BTreeMap<SubmissionId, SubmissionId>,
     sequenced: std::collections::BTreeMap<SubmissionId, u8>,
     owner_of: std::collections::BTreeMap<SubmissionId, usize>,
@@ -212,13 +233,23 @@ pub fn run(
         params: params.clone(),
         intents: Vec::new(),
         batches: Vec::new(),
+        logs: Vec::new(),
         faults: Vec::new(),
         violations: Vec::new(),
         genesis: None,
         resubmitted: std::collections::BTreeMap::new(),
         config: config.clone(),
     };
-    let world = match World::new(seed, config.clone(), params.parties, applier.clone(), dir) {
+    let domains = params.domains.max(1);
+    let built = World::with_domains(
+        seed,
+        config.clone(),
+        params.parties,
+        domains,
+        applier.clone(),
+        dir,
+    );
+    let mut world = match built {
         Ok(w) => w,
         Err(e) => {
             result.violations.push(Violation {
@@ -232,11 +263,27 @@ pub fn run(
     };
     let world_config = world.config().clone();
     let mut work = SimRng::new(seed, WORKLOAD_STREAM);
-    let generator = Generator::new(&mut work, &world_config);
+    let guard = GUARD_INTERVALS
+        .saturating_mul(world_config.batch.interval_ms)
+        .saturating_mul(MICROS_PER_MS);
+    let nets = (0..domains)
+        .map(|d| {
+            let mut dir = Directory::new(params.parties);
+            dir.set_now(world.node_in(0, d).now_micros());
+            dir.set_guard(guard);
+            Net {
+                model: Model::new(),
+                dir,
+                generator: Generator::new(&mut work, &world_config),
+                book: IndexBook::new(),
+                observed: 0,
+                seq_restart_pending: false,
+            }
+        })
+        .collect();
     let mut runner = Runner {
-        dir: Directory::new(params.parties),
-        model: Model::new(),
-        generator,
+        nets,
+        at: 0,
         work,
         timing: SimRng::new(seed, TIMING_STREAM),
         signing: SimRng::new(seed, SIGNING_STREAM),
@@ -244,18 +291,15 @@ pub fn run(
         plan: FaultPlan::new(
             seed,
             params.fault_rate_ppm,
-            params.parties,
+            params.parties * domains,
             world_config.lane.pipeline_depth,
         ),
-        book: IndexBook::new(),
         current_step: None,
         applier,
-        observed: 0,
         intents: Vec::new(),
         retries: Vec::new(),
         resubmission_seen: BTreeSet::new(),
         activity: false,
-        seq_restart_pending: false,
         resub_map: std::collections::BTreeMap::new(),
         sequenced: std::collections::BTreeMap::new(),
         owner_of: std::collections::BTreeMap::new(),
@@ -265,18 +309,18 @@ pub fn run(
         config: world_config,
         world,
     };
-    runner.dir.set_now(runner.world.node(0).now_micros());
-    runner.dir.set_guard(
-        GUARD_INTERVALS
-            .saturating_mul(runner.config.batch.interval_ms)
-            .saturating_mul(MICROS_PER_MS),
-    );
     runner.execute_all(params.steps);
     result.genesis = Some(runner.world.genesis().clone());
     result.config = runner.config.clone();
-    result.batches = runner.world.batches();
+    result.logs = (0..domains)
+        .map(|d| DomainLog {
+            genesis: runner.world.genesis_of(d).clone(),
+            batches: runner.world.batches_of(d),
+        })
+        .collect();
+    result.batches = result.logs.iter().flat_map(|l| l.batches.clone()).collect();
     if runner.violations.is_empty() {
-        runner.final_checks(&result.batches);
+        runner.final_checks(&result.logs);
     }
     result.resubmitted = runner.resub_map.clone();
     result.intents = runner.intents;
@@ -288,16 +332,24 @@ pub fn run(
 impl Runner {
     fn execute_all(&mut self, steps: u64) {
         for step_no in 1..=steps {
-            let Some(step) = self
+            // One domain draws nothing here, so its runs are as they were.
+            self.at = if self.nets.len() > 1 {
+                self.work.below(self.nets.len() as u64) as usize
+            } else {
+                0
+            };
+            let net = &mut self.nets[self.at];
+            let Some(step) = net
                 .generator
-                .next_step(&mut self.work, &self.model, &self.dir)
+                .next_step(&mut self.work, &net.model, &net.dir)
             else {
                 break;
             };
             let intent = Intent {
                 step_no,
+                domain: self.at,
                 kind: step.kind(),
-                expect: expect(&self.model, &step),
+                expect: expect(&net.model, &step),
                 step: step.clone(),
                 submissions: Vec::new(),
                 refused_at_intake: None,
@@ -379,7 +431,7 @@ impl Runner {
         if let Step::MalformedBytes { bytes } = step {
             let refused = self
                 .world
-                .sequencer()
+                .sequencer_of(self.at)
                 .lock()
                 .map_err(|_| Fail::Error("sequencer lock poisoned".to_string()))?
                 .submit_bytes(bytes, false)
@@ -411,21 +463,27 @@ impl Runner {
     /// Deliver what is due, then roll this step's faults and put them in place.
     fn start_step(&mut self, step_no: u64) -> Result<(), Fail> {
         self.world.release_due(step_no, false)?;
+        let domains = self.nets.len();
+        let step_domain = self.at;
         for planned in self.plan.roll() {
+            // The plan picks one of the world's links: a node and a domain.
+            let node = planned.participant / domains;
+            self.at = planned.participant % domains;
             match planned.fault {
                 Fault::RestartParticipant => {
-                    self.restart_participant(planned.participant, step_no)?;
+                    self.restart_participant(node, step_no)?;
                     continue;
                 }
                 Fault::RestartSequencer => {
-                    self.seq_restart_pending = true;
+                    self.nets[self.at].seq_restart_pending = true;
                     continue;
                 }
                 _ => {}
             }
-            self.world.inject(planned.participant, planned.fault)?;
-            let _ = self.log_applied(planned.participant, step_no, &[])?;
+            self.world.inject_in(node, self.at, planned.fault)?;
+            let _ = self.log_applied(node, step_no, &[])?;
         }
+        self.at = step_domain;
         Ok(())
     }
 
@@ -457,57 +515,62 @@ impl Runner {
     /// Write a fault against a step whose command was in flight when something restarted,
     /// and keep the workload away from what it names.
     fn record_lost(&mut self, intent: usize, kind: &str, detail: String) {
-        let step = self.intents[intent].step.clone();
         self.faults.push(FaultRecord {
             step_no: self.intents[intent].step_no,
             kind: kind.to_string(),
             detail,
         });
-        self.taint_after(&step);
+        self.taint_intent(intent);
     }
 
     /// Discard participant `node`'s memory. What it had in flight and not yet seen decided
     /// is gone; those steps are entered in the fault log, and the workload no longer relies
     /// on the lanes of its parties.
     fn restart_participant(&mut self, node: usize, step_no: u64) -> Result<(), Fail> {
-        let hosted: BTreeSet<PartyId> = self
-            .dir
-            .hosted()
-            .filter(|(_, n)| **n == node)
-            .map(|(p, _)| *p)
-            .collect();
         let mut lost = 0;
-        for index in 0..self.intents.len() {
-            let Some(party) = Self::acting_party(&self.intents[index].step) else {
-                continue;
-            };
-            if !hosted.contains(&party)
-                || self.intents[index].submissions.is_empty()
-                || self.resolved(index)
-            {
-                continue;
+        for d in 0..self.nets.len() {
+            let hosted: BTreeSet<PartyId> = self.nets[d]
+                .dir
+                .hosted()
+                .filter(|(_, n)| **n == node)
+                .map(|(p, _)| *p)
+                .collect();
+            for index in 0..self.intents.len() {
+                if self.intents[index].domain != d {
+                    continue;
+                }
+                let Some(party) = Self::acting_party(&self.intents[index].step) else {
+                    continue;
+                };
+                if !hosted.contains(&party)
+                    || self.intents[index].submissions.is_empty()
+                    || self.resolved(index)
+                {
+                    continue;
+                }
+                lost += 1;
+                self.record_lost(
+                    index,
+                    "restart-participant",
+                    format!("participant {node} restarted with the command in flight"),
+                );
             }
-            lost += 1;
-            self.record_lost(
-                index,
-                "restart-participant",
-                format!("participant {node} restarted with the command in flight"),
-            );
-        }
-        // The new participant does not remember which lanes were pinned, and it supersedes
-        // every open Chain lane: the directory forgets what it knew about them.
-        let pinned: Vec<_> = self
-            .model
-            .lanes()
-            .iter()
-            .filter(|(id, l)| self.dir.is_pinned(id) && hosted.contains(&l.party))
-            .map(|(id, _)| *id)
-            .collect();
-        for lane in pinned {
-            self.dir.taint_lane(lane);
-        }
-        for party in &hosted {
-            self.dir.taint_party(*party);
+            // The new participant does not remember which lanes were pinned, and it
+            // supersedes every open Chain lane: the directory forgets what it knew.
+            let net = &mut self.nets[d];
+            let pinned: Vec<_> = net
+                .model
+                .lanes()
+                .iter()
+                .filter(|(id, l)| net.dir.is_pinned(id) && hosted.contains(&l.party))
+                .map(|(id, _)| *id)
+                .collect();
+            for lane in pinned {
+                net.dir.taint_lane(lane);
+            }
+            for party in &hosted {
+                net.dir.taint_party(*party);
+            }
         }
         self.world.restart_participant(node)?;
         self.faults.push(FaultRecord {
@@ -522,14 +585,14 @@ impl Runner {
     /// but commands (a lost registration or delegation would leave a participant believing
     /// in a party or lane the ledger never heard of; that is a different failure).
     fn maybe_restart_sequencer(&mut self, step_no: u64) -> Result<(), Fail> {
-        if !self.seq_restart_pending {
+        if !self.nets[self.at].seq_restart_pending {
             return Ok(());
         }
-        let queued = self.world.queued();
+        let queued = self.world.queued_of(self.at);
         if queued.iter().any(|e| !matches!(e, Envelope::Submission(_))) {
             return Ok(());
         }
-        self.seq_restart_pending = false;
+        self.nets[self.at].seq_restart_pending = false;
         for envelope in &queued {
             let Envelope::Submission(sub) = envelope else {
                 continue;
@@ -546,7 +609,7 @@ impl Runner {
                 );
             }
         }
-        let lost = self.world.restart_sequencer()?;
+        let lost = self.world.restart_sequencer_of(self.at)?;
         self.faults.push(FaultRecord {
             step_no,
             kind: Fault::RestartSequencer.name().to_string(),
@@ -563,7 +626,7 @@ impl Runner {
         step_no: u64,
         ids: &[SubmissionId],
     ) -> Result<Vec<Fault>, Fail> {
-        let applied = self.world.take_applied(node)?;
+        let applied = self.world.take_applied_in(node, self.at)?;
         for fault in &applied {
             let touched: Vec<String> = ids
                 .iter()
@@ -585,24 +648,34 @@ impl Runner {
         self.intents[index].submissions.extend(ids);
     }
 
+    /// `taint_after` for the step of an intent, on that intent's domain.
+    fn taint_intent(&mut self, index: usize) {
+        let step = self.intents[index].step.clone();
+        let here = self.at;
+        self.at = self.intents[index].domain;
+        self.taint_after(&step);
+        self.at = here;
+    }
+
     /// A command that was dropped or held can still arrive, or be sent again, later: the
     /// workload stops depending on the exact state of what it names.
     fn taint_after(&mut self, step: &Step) {
+        let dir = &mut self.nets[self.at].dir;
         if let Some(party) = Self::acting_party(step) {
-            self.dir.taint_party(party);
+            dir.taint_party(party);
         }
         match step {
             Step::Transfer { contract, .. }
             | Step::Redeem { contract, .. }
-            | Step::WrongParty { contract, .. } => self.dir.taint_contract(*contract),
-            Step::Propose { treasury, .. } => self.dir.taint_contract(*treasury),
+            | Step::WrongParty { contract, .. } => dir.taint_contract(*contract),
+            Step::Propose { treasury, .. } => dir.taint_contract(*treasury),
             Step::Approve { proposal, .. } | Step::Execute { proposal, .. } => {
-                self.dir.taint_contract(*proposal)
+                dir.taint_contract(*proposal)
             }
             Step::ExpiredWindow { lane, .. }
             | Step::RevokedLane { lane, .. }
             | Step::ClassicalAfterCutover { lane, .. }
-            | Step::SpentKey { lane, .. } => self.dir.taint_lane(*lane),
+            | Step::SpentKey { lane, .. } => dir.taint_lane(*lane),
             _ => {}
         }
     }
@@ -610,9 +683,11 @@ impl Runner {
     /// `execute`, with the acting participant's link open to faults, and every fault it
     /// carries out logged against the step.
     fn run_step(&mut self, intent: usize, step: &Step) -> Result<Vec<SubmissionId>, Failure> {
-        let node = Self::acting_party(step).and_then(|p| self.dir.host_of(&p));
+        let node = Self::acting_party(step).and_then(|p| self.nets[self.at].dir.host_of(&p));
         if let Some(n) = node {
-            self.world.set_gate(n, true).map_err(Failure::Other)?;
+            self.world
+                .set_gate_in(n, self.at, true)
+                .map_err(Failure::Other)?;
         }
         // Every participant that signs for the step: one with a withheld feed signs on what it
         // has seen, which is behind the ledger, and may pick a lane that has since been
@@ -622,10 +697,10 @@ impl Runner {
             signers.extend(members.iter().copied());
         }
         for party in signers {
-            if let Some(n) = self.dir.host_of(&party)
-                && self.world.feed_held(n)
+            if let Some(n) = self.nets[self.at].dir.host_of(&party)
+                && self.world.feed_held_in(n, self.at)
             {
-                self.dir.taint_party(party);
+                self.nets[self.at].dir.taint_party(party);
                 self.faults.push(FaultRecord {
                     step_no: self.intents[intent].step_no,
                     kind: "feed-delayed-step".to_string(),
@@ -635,7 +710,9 @@ impl Runner {
         }
         let result = self.execute(step);
         if let Some(n) = node {
-            self.world.set_gate(n, false).map_err(Failure::Other)?;
+            self.world
+                .set_gate_in(n, self.at, false)
+                .map_err(Failure::Other)?;
             let step_no = self.intents[intent].step_no;
             let ids = result.as_ref().map(|v| v.clone()).unwrap_or_default();
             let applied = self.log_applied(n, step_no, &ids).map_err(|f| match f {
@@ -659,7 +736,7 @@ impl Runner {
     }
 
     fn max_sequencing_time(&mut self) -> u64 {
-        self.world.node(0).now_micros().saturating_add(
+        self.world.node_in(0, self.at).now_micros().saturating_add(
             self.config
                 .submit
                 .max_sequencing_ms
@@ -668,7 +745,8 @@ impl Runner {
     }
 
     fn host(&self, party: &PartyId) -> Result<usize, Failure> {
-        self.dir
+        self.nets[self.at]
+            .dir
             .host_of(party)
             .ok_or_else(|| Failure::Other("the party is not hosted".into()))
     }
@@ -680,10 +758,13 @@ impl Runner {
         lane: Option<DelegationId>,
     ) -> Result<Vec<SubmissionId>, Failure> {
         let node = self.host(party)?;
-        let sid = self
-            .world
-            .node(node)
-            .submit_command(*party, command, Vec::new(), None, lane)?;
+        let sid = self.world.node_in(node, self.at).submit_command(
+            *party,
+            command,
+            Vec::new(),
+            None,
+            lane,
+        )?;
         Ok(vec![sid])
     }
 
@@ -716,10 +797,10 @@ impl Runner {
                 let label = format!("p{}", self.parties_made);
                 let id = self
                     .world
-                    .node(*node)
+                    .node_in(*node, self.at)
                     .create_party(&label)
                     .map_err(|e| Failure::Other(e.to_string()))?;
-                self.dir.assign(id, *node);
+                self.nets[self.at].dir.assign(id, *node);
                 Ok(Vec::new())
             }
             Step::CreateLanes {
@@ -729,7 +810,7 @@ impl Runner {
                 pinned_ttl_ms,
             } => {
                 let node = self.host(party)?;
-                let now = self.world.node(node).now_micros();
+                let now = self.world.node_in(node, self.at).now_micros();
                 let request = LaneRequest {
                     count: *count,
                     kind: Some(match kind {
@@ -740,10 +821,13 @@ impl Runner {
                         .map(|ttl| now.saturating_add(ttl.saturating_mul(MICROS_PER_MS))),
                     ..LaneRequest::default()
                 };
-                let lanes = self.world.node(node).create_lanes(*party, request)?;
+                let lanes = self
+                    .world
+                    .node_in(node, self.at)
+                    .create_lanes(*party, request)?;
                 if pinned_ttl_ms.is_some() {
                     for lane in lanes {
-                        self.dir.mark_pinned(lane);
+                        self.nets[self.at].dir.mark_pinned(lane);
                     }
                 }
                 Ok(Vec::new())
@@ -822,7 +906,7 @@ impl Runner {
             ),
             Step::RevokeLane { party, lane } => {
                 let node = self.host(party)?;
-                self.world.node(node).revoke(*party, *lane)?;
+                self.world.node_in(node, self.at).revoke(*party, *lane)?;
                 Ok(Vec::new())
             }
             Step::ScheduleQuantumDay { effective, .. } => {
@@ -875,15 +959,15 @@ impl Runner {
             let node = self.host(party)?;
             auths.push(
                 self.world
-                    .node(node)
+                    .node_in(node, self.at)
                     .authorize(*party, sid, max_seq, &command)?,
             );
         }
         let lead = self.host(treasury_party)?;
-        let domain = self.world.node(lead).state().domain;
+        let domain = self.world.node_in(lead, self.at).state().domain;
         let submission = new_submission(domain, sid, max_seq, command, auths);
         self.world
-            .node(lead)
+            .node_in(lead, self.at)
             .submit_envelope(&Envelope::Submission(submission))
             .map_err(|e| Failure::Other(e.to_string()))?;
         Ok(vec![sid])
@@ -899,7 +983,7 @@ impl Runner {
         let node = self.host(party)?;
         let stored = self
             .world
-            .node(node)
+            .node_in(node, self.at)
             .keystore()
             .lane(lane)
             .ok_or_else(|| Failure::Other("the lane seed is not in the keystore".into()))?;
@@ -914,7 +998,7 @@ impl Runner {
         let command = Self::iou_create(*party, *party, PROBE_AMOUNT);
         let sid = self.fresh_submission_id();
         let max_seq = self.max_sequencing_time();
-        let domain = self.world.node(node).state().domain;
+        let domain = self.world.node_in(node, self.at).state().domain;
         let auth = signer.authorize_at(
             index,
             commitment_at(alg, &seed, index + 1),
@@ -925,7 +1009,7 @@ impl Runner {
         );
         let submission = new_submission(domain, sid, max_seq, command, vec![auth]);
         self.world
-            .node(node)
+            .node_in(node, self.at)
             .submit_envelope(&Envelope::Submission(submission))
             .map_err(|e| Failure::Other(e.to_string()))?;
         Ok(vec![sid])
@@ -933,14 +1017,14 @@ impl Runner {
 
     /// A quantum-day record signed by `governance.threshold` of the world's members.
     fn schedule_quantum_day(&mut self, effective: u64) -> Result<(), Failure> {
-        let domain = domain_id(self.world.genesis());
+        let domain = domain_id(self.world.genesis_of(self.at));
         let affected = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
         let mut nonce = [0u8; 16];
         self.signing.fill(&mut nonce);
         let threshold = self.config.governance.threshold as usize;
         let approvals = self
             .world
-            .governance()
+            .governance_of(self.at)
             .iter()
             .enumerate()
             .take(threshold)
@@ -950,7 +1034,7 @@ impl Runner {
             .collect();
         let record = new_quantum_day(domain, effective, affected, nonce, approvals);
         self.world
-            .sequencer()
+            .sequencer_of(self.at)
             .lock()
             .map_err(|_| Failure::Other("sequencer lock poisoned".into()))?
             .submit_bytes(&to_bytes(&Envelope::QuantumDay(record)), false)
@@ -958,22 +1042,37 @@ impl Runner {
         Ok(())
     }
 
-    /// Let a seeded amount of time pass, order what is queued, let every participant
-    /// catch up, and feed the new entries to the model.
+    /// Let a seeded amount of time pass, order what is queued on every domain, let every
+    /// participant catch up, and feed the new entries to the models.
     fn settle(&mut self) -> Result<(), Fail> {
         let ms = self
             .timing
             .below(self.config.batch.interval_ms.saturating_add(1));
         self.world.advance_ms(ms);
-        if let Some(step_no) = self.current_step {
-            self.maybe_restart_sequencer(step_no)?;
+        for d in 0..self.nets.len() {
+            self.at = d;
+            if let Some(step_no) = self.current_step {
+                self.maybe_restart_sequencer(step_no)?;
+            }
+            self.world.tick_in(d)?;
         }
-        self.world.tick()?;
-        self.world.sync_all().map_err(sync_fail)?;
-        self.dir.set_now(self.world.node(0).now_micros());
-        self.taint_resubmitted();
-        self.observe_new_batches()?;
+        self.catch_up()?;
         self.pump_retries();
+        Ok(())
+    }
+
+    /// Sync every participant, then bring every domain's model and checks up to date.
+    fn catch_up(&mut self) -> Result<(), Fail> {
+        self.world.sync_all().map_err(sync_fail)?;
+        for d in 0..self.nets.len() {
+            let now = self.world.node_in(0, d).now_micros();
+            self.nets[d].dir.set_now(now);
+        }
+        self.taint_resubmitted();
+        for d in 0..self.nets.len() {
+            self.at = d;
+            self.observe_new_batches()?;
+        }
         Ok(())
     }
 
@@ -986,10 +1085,12 @@ impl Runner {
             if self.resub_map.contains_key(&id) {
                 continue;
             }
-            for n in 0..self.world.parties() {
-                if let Some(next) = self.world.node(n).resubmitted_as(&id) {
-                    self.resub_map.insert(id, next);
-                    break;
+            'found: for d in 0..self.nets.len() {
+                for n in 0..self.world.parties() {
+                    if let Some(next) = self.world.node_in(n, d).resubmitted_as(&id) {
+                        self.resub_map.insert(id, next);
+                        break 'found;
+                    }
                 }
             }
         }
@@ -1003,26 +1104,29 @@ impl Runner {
                 .any(|id| self.resub_map.contains_key(id));
             if moved {
                 self.resubmission_seen.insert(index);
-                let step = self.intents[index].step.clone();
-                self.taint_after(&step);
+                self.taint_intent(index);
             }
         }
     }
 
+    /// A violation found on the current domain, which a world of several names.
     fn violation_at(&self, mut v: Violation) -> Fail {
         v.step = self.current_step;
+        if self.nets.len() > 1 {
+            v.detail = format!("domain d{}: {}", self.at, v.detail);
+        }
         Fail::Violation(v)
     }
 
-    /// Feed every new batch to the model, then check I2, I5 and I6 per batch and I1 and I3
-    /// on the participants once they have caught up.
+    /// Feed every new batch of the current domain to its model, then check I2, I5 and I6
+    /// per batch and I1 and I3 on the participants once they have caught up.
     fn observe_new_batches(&mut self) -> Result<(), Fail> {
         let fresh: Vec<Batch> = self
             .world
-            .sequencer()
+            .sequencer_of(self.at)
             .lock()
             .map_err(|_| Fail::Error("sequencer lock poisoned".to_string()))?
-            .batches_from(self.observed + 1);
+            .batches_from(self.nets[self.at].observed + 1);
         for batch in fresh {
             for entry in &batch.entries {
                 if !matches!(entry.envelope, Envelope::PartyRegistration(_)) {
@@ -1031,7 +1135,8 @@ impl Runner {
                 let outcome = entry
                     .outcome()
                     .unwrap_or(Outcome::Rejected(hw_types::reject::Reject::Malformed));
-                self.model
+                self.nets[self.at]
+                    .model
                     .observe(entry.record_time, &entry.envelope, outcome);
                 if let Envelope::Submission(sub) = &entry.envelope {
                     self.sequenced
@@ -1044,22 +1149,22 @@ impl Runner {
                     && let Envelope::Submission(sub) = &entry.envelope
                     && let Some(index) = self.owner_of.get(&sub.submission_id).copied()
                 {
-                    let step = self.intents[index].step.clone();
-                    self.taint_after(&step);
+                    self.taint_intent(index);
                 }
             }
-            self.observed = batch.header.height;
             let height = batch.header.height;
-            if let Some(v) = self.book.check(&self.model, height, &batch.entries) {
+            let net = &mut self.nets[self.at];
+            net.observed = height;
+            if let Some(v) = net.book.check(&net.model, height, &batch.entries) {
                 return Err(self.violation_at(v));
             }
-            if let Some(v) = check_i5(&self.model, height, &batch.entries) {
+            if let Some(v) = check_i5(&self.nets[self.at].model, height, &batch.entries) {
                 return Err(self.violation_at(v));
             }
             if !batch.entries.is_empty() {
                 let index = self.checks.below(batch.entries.len() as u64) as u32;
                 let flip = self.checks.next_u64();
-                let pk = self.world.genesis().ordering_pk.clone();
+                let pk = self.world.genesis_of(self.at).ordering_pk.clone();
                 if let Some(v) = check_i6(&batch, index, flip, &pk) {
                     return Err(self.violation_at(v));
                 }
@@ -1068,14 +1173,15 @@ impl Runner {
         self.check_nodes()
     }
 
-    /// I1 and I3 over every participant that has replayed the whole log.
+    /// I1 and I3 over every participant of the current domain that has replayed its
+    /// whole log.
     fn check_nodes(&mut self) -> Result<(), Fail> {
-        let batches = self.world.batches();
+        let batches = self.world.batches_of(self.at);
         let headers: Vec<[u8; 32]> = batches.iter().map(|b| b.header.state_digest).collect();
         let head = batches.len() as u64;
         let mut views = Vec::new();
         for i in 0..self.world.parties() {
-            let node = self.world.node(i);
+            let node = self.world.node_in(i, self.at);
             let (height, digest) = node.health();
             views.push(NodeView {
                 index: i,
@@ -1089,21 +1195,31 @@ impl Runner {
             return Err(self.violation_at(v));
         }
         for view in views.iter().filter(|v| v.height == head) {
-            if let Some(v) = check_i3(&self.model, view) {
+            if let Some(v) = check_i3(&self.nets[self.at].model, view) {
                 return Err(self.violation_at(v));
             }
         }
         Ok(())
     }
 
-    /// I4 and I7, after the drain.
-    fn final_checks(&mut self, batches: &[Batch]) {
-        let genesis = self.world.genesis().clone();
-        if let Some(v) = check_i4(&genesis, &self.config, &*self.applier, batches) {
-            self.violations.push(v);
-            return;
+    /// I4 for each domain and I7 over all of them, after the drain.
+    fn final_checks(&mut self, logs: &[DomainLog]) {
+        for (d, log) in logs.iter().enumerate() {
+            self.at = d;
+            if let Some(mut v) = check_i4(&log.genesis, &self.config, &*self.applier, &log.batches)
+            {
+                if logs.len() > 1 {
+                    v.detail = format!("domain d{d}: {}", v.detail);
+                }
+                self.violations.push(v);
+                return;
+            }
         }
-        let entries: Vec<_> = batches.iter().flat_map(|b| b.entries.clone()).collect();
+        let entries: Vec<_> = logs
+            .iter()
+            .flat_map(|l| l.batches.iter())
+            .flat_map(|b| b.entries.clone())
+            .collect();
         // Follow chains of resubmissions to their end.
         for _ in 0..self.intents.len().max(1) {
             let before = self.resub_map.len();
@@ -1122,6 +1238,7 @@ impl Runner {
     fn pump_retries(&mut self) {
         let queue = std::mem::take(&mut self.retries);
         for retry in queue {
+            self.at = self.intents[retry.intent].domain;
             match self.run_step(retry.intent, &retry.step) {
                 Ok(ids) => self.record_submissions(retry.intent, ids),
                 Err(Failure::Busy) => self.retries.push(retry),
@@ -1130,32 +1247,44 @@ impl Runner {
         }
     }
 
-    /// Commands still on their way: in flight on a lane, or waiting in the sequencer.
+    /// Envelopes waiting in any domain's sequencer.
+    fn queued(&self) -> usize {
+        (0..self.nets.len())
+            .map(|d| self.world.queued_of(d).len())
+            .sum()
+    }
+
+    /// Commands still on their way: in flight on a lane, or waiting in a sequencer.
     fn pending_commands(&mut self) -> usize {
-        let hosted: BTreeSet<(PartyId, usize)> = self.dir.hosted().map(|(p, n)| (*p, *n)).collect();
         let mut in_flight = 0;
-        for (party, node) in hosted {
-            in_flight += self
-                .world
-                .node(node)
-                .lanes(&party)
-                .lanes
-                .iter()
-                .map(|l| l.in_flight)
-                .sum::<usize>();
+        for d in 0..self.nets.len() {
+            let hosted: BTreeSet<(PartyId, usize)> =
+                self.nets[d].dir.hosted().map(|(p, n)| (*p, *n)).collect();
+            for (party, node) in hosted {
+                in_flight += self
+                    .world
+                    .node_in(node, d)
+                    .lanes(&party)
+                    .lanes
+                    .iter()
+                    .map(|l| l.in_flight)
+                    .sum::<usize>();
+            }
         }
-        let queued = self
-            .world
-            .sequencer()
-            .lock()
-            .map(|s| s.queue_snapshot().len())
-            .unwrap_or(0);
-        in_flight + queued + self.retries.len()
+        in_flight + self.queued() + self.retries.len()
+    }
+
+    /// Order what is queued on every domain.
+    fn tick_all(&mut self) -> Result<(), Fail> {
+        for d in 0..self.nets.len() {
+            self.world.tick_in(d)?;
+        }
+        Ok(())
     }
 
     /// Move time past `submit.max_sequencing_ms` and sequence a throwaway registration per
-    /// round, so record time moves and every in-flight submission is either sequenced or
-    /// seen to be stale, until nothing is pending or a bound is reached.
+    /// domain per round, so record time moves and every in-flight submission is either
+    /// sequenced or seen to be stale, until nothing is pending or a bound is reached.
     fn drain(&mut self) -> Result<(), Fail> {
         let interval = self.config.batch.interval_ms.max(1);
         let window = self.config.submit.max_sequencing_ms;
@@ -1163,21 +1292,12 @@ impl Runner {
         // What is already queued is ordered before time jumps, so that the jump does not
         // make a fresh resubmission stale.
         for _ in 0..self.config.lane.pipeline_depth {
-            let queued = self
-                .world
-                .sequencer()
-                .lock()
-                .map(|s| s.queue_snapshot().len())
-                .unwrap_or(0);
-            if queued == 0 {
+            if self.queued() == 0 {
                 break;
             }
             self.world.advance_ms(interval);
-            self.world.tick()?;
-            self.world.sync_all().map_err(sync_fail)?;
-            self.dir.set_now(self.world.node(0).now_micros());
-            self.taint_resubmitted();
-            self.observe_new_batches()?;
+            self.tick_all()?;
+            self.catch_up()?;
         }
         self.world.advance_ms(window.saturating_add(interval));
         let rounds = window
@@ -1188,18 +1308,17 @@ impl Runner {
         let mut quiet = 0;
         for _ in 0..rounds {
             self.activity = false;
-            self.parties_made += 1;
-            let label = format!("drain{}", self.parties_made);
-            self.world
-                .node(0)
-                .create_party(&label)
-                .map_err(|e| Fail::Error(e.to_string()))?;
+            for d in 0..self.nets.len() {
+                self.parties_made += 1;
+                let label = format!("drain{}", self.parties_made);
+                self.world
+                    .node_in(0, d)
+                    .create_party(&label)
+                    .map_err(|e| Fail::Error(e.to_string()))?;
+            }
             self.world.advance_ms(interval);
-            self.world.tick()?;
-            self.world.sync_all().map_err(sync_fail)?;
-            self.dir.set_now(self.world.node(0).now_micros());
-            self.taint_resubmitted();
-            self.observe_new_batches()?;
+            self.tick_all()?;
+            self.catch_up()?;
             self.pump_retries();
             if self.pending_commands() == 0 && !self.world.faults_pending() && !self.activity {
                 quiet += 1;
