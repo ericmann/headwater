@@ -155,7 +155,7 @@ The adversary's forwarding tap, which declares no routes of its own:
 
 ### `hw`
 
-The `hw` binary is the operator's command line. A command that talks to a participant takes `--participant <url>`, and one that talks to the ordering service takes `--sequencer <url>` or reads `HW_SEQUENCER_URL`.
+The `hw` binary is the operator's command line. A command that talks to a participant takes `--participant <url>`, and one that talks to the ordering service takes `--sequencer <url>` or reads `HW_SEQUENCER_URL`. A participant may follow several domains; a command that reads or changes one domain then takes `--domain <label or hex id>`.
 
 | Command | What it does |
 |---|---|
@@ -177,6 +177,11 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 | `hw batches` | Lists the ordering service's batches from `--from`, one line each |
 | `hw submission` | Prints what a participant knows about a submission id |
 | `hw status` | Prints a participant's height and state digest, or with `--sequencer` the ordering service's height |
+| `hw domains` | Lists the domains a participant follows: label, domain id, height and state digest |
+| `hw links` | Lists the links a domain records |
+| `hw reassignments` | Lists what has left a domain, what it decided about what arrived, and the participant's reassignment journal |
+| `hw party registration` | Writes a party's registration envelope to `--out` |
+| `hw register` | Relays a registration envelope, `--relay <file>`, to a domain |
 | `hw demo` | Runs scenarios by id or `all`, over HTTP or with `--in-process`; `--list` prints the registered ids; `--transcripts` names the output directory (default `out/transcripts`) |
 | `hw tour build` | Resolves the storyboard against one run into `tour.json` |
 | `hw tour check` | Checks the storyboard against the claims ledger and the protocol without a run |

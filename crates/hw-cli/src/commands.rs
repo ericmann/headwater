@@ -7,7 +7,7 @@
 use crate::client::{ApiError, CommandRequest, HttpParticipant, ParticipantApi, SubmissionView};
 use crate::demo::env::DemoEnv;
 use crate::demo::http_env::HttpEnv;
-use crate::{envnames, governance, multiparty};
+use crate::{envnames, governance, multiparty, network};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_ledger::evidence::{EvidenceError, verify_evidence};
@@ -89,6 +89,9 @@ pub enum Cmd {
     Contracts {
         #[arg(long)]
         participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
         /// Only this template.
         #[arg(long)]
         template: Option<String>,
@@ -108,8 +111,43 @@ pub enum Cmd {
     Submission {
         #[arg(long)]
         participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
         /// The 16-byte submission id, as 32 hex characters.
         id: String,
+    },
+    /// The domains a participant follows, one line each
+    Domains {
+        #[arg(long)]
+        participant: String,
+    },
+    /// The links a domain records, one line each
+    Links {
+        #[arg(long)]
+        participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
+    },
+    /// What has left a domain, what it decided about what arrived, and the journal
+    Reassignments {
+        #[arg(long)]
+        participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
+    },
+    /// Relay a party's registration to a domain
+    Register {
+        #[arg(long)]
+        participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
+        /// A file written by `hw party registration`.
+        #[arg(long)]
+        relay: PathBuf,
     },
     /// Height and state digest of a participant
     Status {
@@ -122,6 +160,9 @@ pub enum Cmd {
         /// Print the sequencer's height instead.
         #[arg(long)]
         sequencer: Option<String>,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
     },
 }
 
@@ -164,6 +205,9 @@ pub enum TreasuryCmd {
         /// The treasury party's participant.
         #[arg(long)]
         participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
         #[arg(long)]
         treasury_party: String,
         /// `<id>@<participant url>`, one per member.
@@ -178,6 +222,9 @@ pub enum TreasuryCmd {
         /// The member's participant.
         #[arg(long)]
         participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
         #[arg(long)]
         treasury: String,
         #[arg(long)]
@@ -198,6 +245,9 @@ pub enum TreasuryCmd {
 pub struct ProposalTarget {
     #[arg(long)]
     pub participant: String,
+    /// The domain, by label or hex id, when the participant follows several.
+    #[arg(long)]
+    pub domain: Option<String>,
     #[arg(long)]
     pub proposal: String,
     #[arg(long)]
@@ -244,9 +294,21 @@ pub enum QuantumDayCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum PartyCmd {
+    /// Write a party's registration envelope, to relay to another domain.
+    Registration {
+        #[arg(long)]
+        participant: String,
+        #[arg(long)]
+        party: String,
+        #[arg(long)]
+        out: PathBuf,
+    },
     Create {
         #[arg(long)]
         participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
         #[arg(long)]
         label: String,
     },
@@ -263,6 +325,9 @@ pub enum LaneCmd {
     Create {
         #[arg(long)]
         participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
         #[arg(long)]
         party: String,
         #[arg(long, value_enum, default_value = "chain")]
@@ -277,6 +342,9 @@ pub enum LaneCmd {
 pub struct Target {
     #[arg(long)]
     pub participant: String,
+    /// The domain, by label or hex id, when the participant follows several.
+    #[arg(long)]
+    pub domain: Option<String>,
     /// Print `submission=<id>` and return without waiting for the outcome.
     #[arg(long)]
     pub no_wait: bool,
@@ -320,6 +388,9 @@ pub enum EvidenceCmd {
         submission_id: String,
         #[arg(long)]
         participant: String,
+        /// The domain, by label or hex id, when the participant follows several.
+        #[arg(long)]
+        domain: Option<String>,
         #[arg(short = 'o', long)]
         output: PathBuf,
     },
@@ -749,10 +820,12 @@ pub fn evidence_verify(
 /// How long one HTTP call may take: the scenario budget.
 pub use hw_sequencer::boot::http_timeout;
 
-/// A participant client whose timeout comes from configuration.
-fn http_participant(url: &str) -> Result<HttpParticipant, CliError> {
+/// A participant client whose timeout comes from configuration, scoped to `domain`.
+fn http_participant(url: &str, domain: &Option<String>) -> Result<HttpParticipant, CliError> {
     let config = load_config().map_err(CliError::Usage)?;
-    Ok(HttpParticipant::new(url, http_timeout(&config)))
+    let mut client = HttpParticipant::new(url, http_timeout(&config));
+    client.select_domain(domain.as_deref())?;
+    Ok(client)
 }
 
 /// Poll budget and pause for the HTTP commands, from configuration.
@@ -829,6 +902,7 @@ fn run_treasury(cmd: &TreasuryCmd, out: &mut dyn Write) -> Result<(), CliError> 
     match cmd {
         TreasuryCmd::Create {
             participant,
+            domain,
             treasury_party,
             member,
             threshold,
@@ -839,12 +913,11 @@ fn run_treasury(cmd: &TreasuryCmd, out: &mut dyn Write) -> Result<(), CliError> 
                 .iter()
                 .map(|m| multiparty::parse_member(m))
                 .collect::<Result<Vec<_>, _>>()?;
-            let wait = http_timeout(&config);
-            let mut lead = HttpParticipant::new(participant, wait);
-            let mut nodes: Vec<HttpParticipant> = parsed
+            let mut lead = http_participant(participant, domain)?;
+            let mut nodes = parsed
                 .iter()
-                .map(|(_, url)| HttpParticipant::new(url, wait))
-                .collect();
+                .map(|(_, url)| http_participant(url, domain))
+                .collect::<Result<Vec<HttpParticipant>, _>>()?;
             let mut co: Vec<(&mut dyn ParticipantApi, PartyId)> = nodes
                 .iter_mut()
                 .zip(&parsed)
@@ -866,12 +939,13 @@ fn run_treasury(cmd: &TreasuryCmd, out: &mut dyn Write) -> Result<(), CliError> 
         }
         TreasuryCmd::Propose {
             participant,
+            domain,
             treasury,
             member,
             issue_iou,
             expires_at,
         } => multiparty::treasury_propose(
-            &mut http_participant(participant)?,
+            &mut http_participant(participant, domain)?,
             party(member, "member")?,
             ContractId(hex_id::<32>(treasury, "treasury")?),
             multiparty::parse_issue_iou(issue_iou)?,
@@ -893,7 +967,7 @@ fn proposal_cmd(
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
     multiparty::proposal_choice(
-        &mut http_participant(&t.participant)?,
+        &mut http_participant(&t.participant, &t.domain)?,
         party(&t.member, "member")?,
         ContractId(hex_id::<32>(&t.proposal, "proposal")?),
         choice,
@@ -1001,12 +1075,48 @@ pub fn tour_build(
 pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
     match &cli.command {
         Cmd::Party {
-            cmd: PartyCmd::Create { participant, label },
-        } => party_create(&mut http_participant(participant)?, label, out).map(|_| ()),
+            cmd:
+                PartyCmd::Create {
+                    participant,
+                    domain,
+                    label,
+                },
+        } => party_create(&mut http_participant(participant, domain)?, label, out).map(|_| ()),
+        Cmd::Party {
+            cmd:
+                PartyCmd::Registration {
+                    participant,
+                    party: p,
+                    out: path,
+                },
+        } => network::registration_export(
+            &mut http_participant(participant, &None)?,
+            party(p, "party")?,
+            path,
+            out,
+        ),
+        Cmd::Domains { participant } => {
+            network::domains(&mut http_participant(participant, &None)?, out)
+        }
+        Cmd::Links {
+            participant,
+            domain,
+        } => network::links(&mut http_participant(participant, domain)?, out),
+        Cmd::Reassignments {
+            participant,
+            domain,
+        } => network::reassignments(&mut http_participant(participant, domain)?, out),
+        Cmd::Register {
+            participant,
+            domain,
+            relay,
+        } => network::registration_relay(&mut http_participant(participant, domain)?, relay, out)
+            .map(|_| ()),
         Cmd::Lane {
             cmd:
                 LaneCmd::Create {
                     participant,
+                    domain,
                     party: p,
                     kind,
                     count,
@@ -1021,7 +1131,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 KindArg::Static => LaneKind::Static,
             };
             lane_create(
-                &mut http_participant(participant)?,
+                &mut http_participant(participant, domain)?,
                 party(p, "party")?,
                 kind,
                 count,
@@ -1042,7 +1152,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     owner,
                     amount,
                 } if target.no_wait => submit_no_wait(
-                    &mut http_participant(&target.participant)?,
+                    &mut http_participant(&target.participant, &target.domain)?,
                     &issue_request(party(issuer, "issuer")?, party(owner, "owner")?, *amount),
                     out,
                 )
@@ -1053,7 +1163,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     contract,
                     to,
                 } if target.no_wait => submit_no_wait(
-                    &mut http_participant(&target.participant)?,
+                    &mut http_participant(&target.participant, &target.domain)?,
                     &transfer_request(
                         party(owner, "owner")?,
                         ContractId(hex_id::<32>(contract, "contract")?),
@@ -1067,7 +1177,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     owner,
                     contract,
                 } if target.no_wait => submit_no_wait(
-                    &mut http_participant(&target.participant)?,
+                    &mut http_participant(&target.participant, &target.domain)?,
                     &redeem_request(
                         party(owner, "owner")?,
                         ContractId(hex_id::<32>(contract, "contract")?),
@@ -1081,7 +1191,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     owner,
                     amount,
                 } => iou_issue(
-                    &mut http_participant(&target.participant)?,
+                    &mut http_participant(&target.participant, &target.domain)?,
                     party(issuer, "issuer")?,
                     party(owner, "owner")?,
                     *amount,
@@ -1095,7 +1205,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     contract,
                     to,
                 } => iou_transfer(
-                    &mut http_participant(&target.participant)?,
+                    &mut http_participant(&target.participant, &target.domain)?,
                     party(owner, "owner")?,
                     ContractId(hex_id::<32>(contract, "contract")?),
                     party(to, "to")?,
@@ -1108,7 +1218,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     owner,
                     contract,
                 } => iou_redeem(
-                    &mut http_participant(&target.participant)?,
+                    &mut http_participant(&target.participant, &target.domain)?,
                     party(owner, "owner")?,
                     ContractId(hex_id::<32>(contract, "contract")?),
                     &mut waiting,
@@ -1121,9 +1231,10 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
             EvidenceCmd::Fetch {
                 submission_id,
                 participant,
+                domain,
                 output,
             } => evidence_fetch(
-                &mut http_participant(participant)?,
+                &mut http_participant(participant, domain)?,
                 SubmissionId(hex_id::<16>(submission_id, "submission id")?),
                 output,
                 out,
@@ -1196,25 +1307,31 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
         } => crate::demo::cli(ids, transcripts, *in_process, *list, out),
         Cmd::Contracts {
             participant,
+            domain,
             template,
             party: p,
         } => contracts_list(
-            &mut http_participant(participant)?,
+            &mut http_participant(participant, domain)?,
             template.as_deref(),
             p.as_deref().map(|p| party(p, "party")).transpose()?,
             out,
         ),
         Cmd::Batches { sequencer, from } => batches_list(sequencer, *from, out),
-        Cmd::Submission { participant, id } => submission_show(
-            &mut http_participant(participant)?,
+        Cmd::Submission {
+            participant,
+            domain,
+            id,
+        } => submission_show(
+            &mut http_participant(participant, domain)?,
             SubmissionId(hex_id::<16>(id, "submission id")?),
             out,
         ),
         Cmd::Status {
             participant,
             sequencer,
+            domain,
         } => match (participant, sequencer) {
-            (Some(p), _) => status(&mut http_participant(p)?, out),
+            (Some(p), _) => status(&mut http_participant(p, domain)?, out),
             (None, Some(s)) => sequencer_status(s, out),
             (None, None) => Err(CliError::Usage("name --participant or --sequencer".into())),
         },

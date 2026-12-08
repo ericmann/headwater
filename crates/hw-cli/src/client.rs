@@ -8,7 +8,7 @@ use hw_types::alg::AlgId;
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
-use hw_types::ids::{ContractId, DelegationId, PartyId, SubmissionId};
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{Authorization, Command, LaneStatus};
 use hw_types::reject::{Outcome, Reject};
 use serde_json::{Value, json};
@@ -108,7 +108,53 @@ pub struct Health {
     pub state_digest: [u8; 32],
 }
 
-/// One method per SPEC 6.4 row, plus `held` for the debug hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DomainView {
+    pub label: String,
+    pub domain_id: DomainId,
+    pub height: u64,
+    pub state_digest: [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkView {
+    pub peer_id: DomainId,
+    pub ordering_pk: Vec<u8>,
+    /// `any` or `pq-only`.
+    pub inbound: String,
+    pub active: bool,
+}
+
+/// A journal entry as the participant answers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReassignmentEntry {
+    pub local_id: u64,
+    pub reassignment_id: Option<ReassignmentId>,
+    pub contract_id: ContractId,
+    pub from: String,
+    pub to: String,
+    pub party: PartyId,
+    pub state: String,
+    pub code: Option<Reject>,
+    pub states: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReassignmentsView {
+    pub outbound: Vec<(ReassignmentId, ContractId)>,
+    /// With the domain's decision, `Assigned` or `Refused`.
+    pub inbound: Vec<(ReassignmentId, String)>,
+    pub journal: Vec<ReassignmentEntry>,
+}
+
+fn unsupported<T>(method: &str) -> Result<T, ApiError> {
+    Err(ApiError::BadRequest(format!(
+        "not supported by this participant: {method}"
+    )))
+}
+
+/// One method per SPEC 6.4 row, plus `held` for the debug hook, and the methods of a
+/// participant that follows several domains.
 pub trait ParticipantApi {
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError>;
     fn create_lanes(
@@ -135,6 +181,47 @@ pub trait ParticipantApi {
     fn revoke(&mut self, party: PartyId, delegation: DelegationId) -> Result<(), ApiError>;
     fn health(&mut self) -> Result<Health, ApiError>;
     fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError>;
+
+    /// Scope later calls to one domain, by label or hex id; `None` names none.
+    fn select_domain(&mut self, domain: Option<&str>) -> Result<(), ApiError> {
+        match domain {
+            None => Ok(()),
+            Some(_) => unsupported("select_domain"),
+        }
+    }
+    fn domains(&mut self) -> Result<Vec<DomainView>, ApiError> {
+        unsupported("domains")
+    }
+    fn links(&mut self) -> Result<Vec<LinkView>, ApiError> {
+        unsupported("links")
+    }
+    fn reassignments(&mut self) -> Result<ReassignmentsView, ApiError> {
+        unsupported("reassignments")
+    }
+    fn reassign(
+        &mut self,
+        _contract: ContractId,
+        _from: &str,
+        _to: &str,
+        _party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        unsupported("reassign")
+    }
+    fn reclaim(
+        &mut self,
+        _id: ReassignmentId,
+        _party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        unsupported("reclaim")
+    }
+    /// The registration envelope of a party whose root the participant holds.
+    fn registration(&mut self, _party: PartyId) -> Result<Vec<u8>, ApiError> {
+        unsupported("registration")
+    }
+    /// Submit a registration envelope; returns the party and the receipt.
+    fn relay_registration(&mut self, _envelope: &[u8]) -> Result<(PartyId, String), ApiError> {
+        unsupported("relay_registration")
+    }
 }
 
 /// `Outcome` from its `Display` string: `Accepted` or a rejection code.
@@ -151,6 +238,19 @@ pub fn parse_outcome(s: &str) -> Option<Outcome> {
 pub struct HttpParticipant {
     base: String,
     agent: ureq::Agent,
+    domain: Option<String>,
+}
+
+/// A query value with every byte outside the unreserved set escaped.
+fn query_value(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
 }
 
 impl HttpParticipant {
@@ -163,6 +263,7 @@ impl HttpParticipant {
         HttpParticipant {
             base: base.trim_end_matches('/').to_string(),
             agent,
+            domain: None,
         }
     }
 
@@ -172,7 +273,13 @@ impl HttpParticipant {
         path: &str,
         body: Option<Value>,
     ) -> Result<(u16, Vec<u8>), ApiError> {
-        let url = format!("{}{}", self.base, path);
+        let mut url = format!("{}{}", self.base, path);
+        if let Some(domain) = &self.domain {
+            // Routes that need no domain ignore it.
+            url.push(if path.contains('?') { '&' } else { '?' });
+            url.push_str("domain=");
+            url.push_str(&query_value(domain));
+        }
         let result = match (method, body) {
             ("POST", Some(b)) => self
                 .agent
@@ -246,6 +353,53 @@ fn id32<T: From<[u8; 32]>>(s: &str) -> Option<T> {
         .map(T::from)
 }
 
+fn array<'a>(v: &'a Value, what: &str) -> Result<&'a Vec<Value>, ApiError> {
+    v.as_array().ok_or_else(|| bad_reply(what))
+}
+
+fn text(v: &Value, key: &str) -> Result<String, ApiError> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| bad_reply(key))
+}
+
+fn number(v: &Value, key: &str) -> Result<u64, ApiError> {
+    v.get(key)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| bad_reply(key))
+}
+
+fn reassignment_entry(v: &Value) -> Result<ReassignmentEntry, ApiError> {
+    Ok(ReassignmentEntry {
+        local_id: number(v, "local_id")?,
+        reassignment_id: match v.get("reassignment_id") {
+            Some(Value::Null) | None => None,
+            Some(_) => Some(hex32(v, "reassignment_id")?),
+        },
+        contract_id: hex32(v, "contract_id")?,
+        from: text(v, "from")?,
+        to: text(v, "to")?,
+        party: hex32(v, "party")?,
+        state: text(v, "state")?,
+        code: match v.get("code").and_then(Value::as_str) {
+            None => None,
+            Some(c) => Some(Reject::from_code(c).ok_or_else(|| bad_reply("code"))?),
+        },
+        states: v
+            .get("states")
+            .and_then(Value::as_array)
+            .ok_or_else(|| bad_reply("states"))?
+            .iter()
+            .map(|s| {
+                s.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| bad_reply("states"))
+            })
+            .collect::<Result<_, _>>()?,
+    })
+}
+
 fn lane_request_json(req: &LaneRequest) -> Value {
     let mut m = serde_json::Map::new();
     m.insert(
@@ -278,6 +432,119 @@ fn lane_request_json(req: &LaneRequest) -> Value {
 }
 
 impl ParticipantApi for HttpParticipant {
+    fn select_domain(&mut self, domain: Option<&str>) -> Result<(), ApiError> {
+        self.domain = domain.map(str::to_string);
+        Ok(())
+    }
+
+    fn domains(&mut self) -> Result<Vec<DomainView>, ApiError> {
+        let v = self.json("GET", "/v1/domains", None)?;
+        array(&v, "domains")?
+            .iter()
+            .map(|d| {
+                Ok(DomainView {
+                    label: text(d, "label")?,
+                    domain_id: hex32(d, "domain_id")?,
+                    height: number(d, "height")?,
+                    state_digest: hex32::<DigestBytes>(d, "state_digest")?.0,
+                })
+            })
+            .collect()
+    }
+
+    fn links(&mut self) -> Result<Vec<LinkView>, ApiError> {
+        let v = self.json("GET", "/v1/links", None)?;
+        array(&v, "links")?
+            .iter()
+            .map(|l| {
+                Ok(LinkView {
+                    peer_id: hex32(l, "peer_id")?,
+                    ordering_pk: hexfmt::decode(&text(l, "ordering_pk")?)
+                        .ok_or_else(|| bad_reply("ordering_pk"))?,
+                    inbound: text(l, "inbound")?,
+                    active: l
+                        .get("active")
+                        .and_then(Value::as_bool)
+                        .ok_or_else(|| bad_reply("active"))?,
+                })
+            })
+            .collect()
+    }
+
+    fn reassignments(&mut self) -> Result<ReassignmentsView, ApiError> {
+        let v = self.json("GET", "/v1/reassignments", None)?;
+        let part = |key: &str| {
+            v.get(key)
+                .and_then(Value::as_array)
+                .ok_or_else(|| bad_reply(key))
+        };
+        Ok(ReassignmentsView {
+            outbound: part("outbound")?
+                .iter()
+                .map(|x| Ok((hex32(x, "reassignment_id")?, hex32(x, "contract_id")?)))
+                .collect::<Result<_, ApiError>>()?,
+            inbound: part("inbound")?
+                .iter()
+                .map(|x| Ok((hex32(x, "reassignment_id")?, text(x, "decision")?)))
+                .collect::<Result<_, ApiError>>()?,
+            journal: part("journal")?
+                .iter()
+                .map(reassignment_entry)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn reassign(
+        &mut self,
+        contract: ContractId,
+        from: &str,
+        to: &str,
+        party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        let v = self.json(
+            "POST",
+            "/v1/reassign",
+            Some(json!({
+                "contract_id": contract.to_hex(),
+                "from": from,
+                "to": to,
+                "party": party.to_hex(),
+            })),
+        )?;
+        reassignment_entry(&v)
+    }
+
+    fn reclaim(
+        &mut self,
+        id: ReassignmentId,
+        party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        let v = self.json(
+            "POST",
+            "/v1/reclaim",
+            Some(json!({ "reassignment_id": id.to_hex(), "party": party.to_hex() })),
+        )?;
+        reassignment_entry(&v)
+    }
+
+    fn registration(&mut self, party: PartyId) -> Result<Vec<u8>, ApiError> {
+        let v = self.json(
+            "GET",
+            &format!("/v1/parties/{}/registration", party.to_hex()),
+            None,
+        )?;
+        hexfmt::decode(&text(&v, "registration")?).ok_or_else(|| bad_reply("registration"))
+    }
+
+    fn relay_registration(&mut self, envelope: &[u8]) -> Result<(PartyId, String), ApiError> {
+        let v = self.json(
+            "POST",
+            "/v1/registrations",
+            Some(json!({ "registration": hexfmt::encode(envelope) })),
+        )?;
+        Ok((hex32(&v, "party_id")?, text(&v, "submission_id")?))
+    }
+
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
         let v = self.json("POST", "/v1/parties", Some(json!({ "label": label })))?;
         hex32(&v, "party_id")
