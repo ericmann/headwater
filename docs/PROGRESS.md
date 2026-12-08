@@ -21,7 +21,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-03 Domain links (PROTO §14.2)
 - [x] P1-04 Unassign (PROTO §15.1) and the reassignment state
 - [x] P1-05 Assign (PROTO §15.2)
-- [ ] P1-06 Reclaim (PROTO §15.3), apply properties and the record-size check
+- [x] P1-06 Reclaim (PROTO §15.3), apply properties and the record-size check
 - [ ] P1-07 Participant: shared keystore and registration relay
 - [ ] P1-08 hw-sim: a world of several domains
 - [ ] P1-09 hw-sim: model and oracle for links and reassignment
@@ -164,4 +164,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Assign done (reassign::assign; build::assign_command; harness gained unassign() and forge()). Interpretation: step 6 also refuses classical Static lanes (bench-only config).
 Title addendum (relayed by the controller): final paper title applied in README.md, walkthrough/index.html, docs/guide/14-white-paper-map.md, hw-cli src/tour/build.rs, hw-cli tests/readme.rs, docs/flights/headwater-0-2/SPEC.md and PLAN.md; CHANGELOG.md says "federated". Search of tracked files for both retired phrases: hits only in NOTICE and docs/NOTICE.txt (1 each), left because no task may edit NOTICE. CLAUDE.md had no hit and was NOT edited (an agent message cannot authorize it). Later README/guide prose about the domain network says "federated".
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-06 — 60ccf32
+
+Reclaim done; build::reclaim_command. Largest Reclaim envelope (ml-dsa-44 lanes, one-entry batches) 15045 bytes <= 65536: default unchanged (P3-07 records it).
 Manual check: none; covered by ./scripts/preflight.sh
