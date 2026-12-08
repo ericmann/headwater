@@ -16,7 +16,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-09 End-to-end parity: one load generator for every mode
 - [x] P0-10 End-to-end parity: evidence run and re-baseline
 - [x] P0-11 Phase 0 end: preflight with the benchmark, push
-- [ ] P1-01 Config keys of SPEC 5 and the sequencer's domain label
+- [x] P1-01 Config keys of SPEC 5 and the sequencer's domain label
 - [ ] P1-02 reassigners on every template, and Swap
 - [ ] P1-03 Domain links (PROTO §14.2)
 - [ ] P1-04 Unassign (PROTO §15.1) and the reassignment state
@@ -138,4 +138,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 preflight --bench PASS (993 s). git diff against merge base for docs/transcripts/S1..S12: no change. Changelog extended.
 Push: FAILED, SSH agent cannot sign ("communication with agent failed"; Permission denied publickey). Not worked around; the owner must unlock the agent. Later phase ends retry.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-01 — 748950f
+
+Config sections domain.label, participant.domains, link.inbound, reassign.wait_ms; bench.domain_sweep, bench.reassign_count, sim.domains. make_genesis uses config.domain.label. compose.yaml forwards them (compose.bench.yaml's bench service does not yet).
 Manual check: none; covered by ./scripts/preflight.sh
