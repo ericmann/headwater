@@ -60,5 +60,11 @@
   },
   "cleanroom": {
     "mode": "general"
+  },
+  "streams": {
+    "daml-spike": {
+      "branch": "build/2026-12-08--daml-spike",
+      "preexistingUntracked": []
+    }
   }
 }
