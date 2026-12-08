@@ -69,7 +69,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-03 Guide page: reassignment {stream: guide}
 - [x] P4-04 Guide page: quantum day across domains {stream: guide}
 - [x] P4-05 Guide page: accumulating authorization {stream: guide}
-- [ ] P4-06 Guide page: running the network {stream: guide}
+- [x] P4-06 Guide page: running the network {stream: guide}
 - [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
@@ -454,4 +454,10 @@ Manual check: NOT VERIFIED (human)
 Wrote 20-accumulating-authorization.md in full (pattern, choices, Renew's two conditions with tests, S20 id walk with tokens, comparison with threshold signatures, C-74..C-79). guide.rs and check-docs pass.
 07-contracts.md still lists three Proposal choices and three templates (no Renew, Swap); a later 07 update task should fix it.
 Note: RESULTS.md accumulating section says "Machine: unknown" while claims C-78/C-79 name an Apple M4 Max; the page follows the claims.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-06 — cbde444
+
+Wrote 21-running-the-network.md in full (services, HW_NETWORK and governance dirs, data layout, by-hand start and links, commands, S18 walk with the flow kept, scenarios, smoke and recovery coverage). guide.rs and check-docs pass.
+Interpretation: the by-hand compose commands come from the compose file and recovery.sh and were not run in this task.
 Manual check: none; covered by ./scripts/preflight.sh
