@@ -228,7 +228,7 @@ fn scene_limits_cites_the_ordering_gap_and_every_section_13_claim() {
         "no fault tolerance",
         "root key rotation or recovery",
         "payload confidentiality",
-        "cross-domain reassignment",
+        "inside a domain",
         "formal security proof",
     ] {
         assert!(

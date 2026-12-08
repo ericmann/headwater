@@ -50,6 +50,11 @@ fn parse_table(doc: &str) -> Vec<Claim> {
     claims
 }
 
+/// The claim a retired row names as its replacement.
+fn superseded_by(c: &Claim) -> Option<&str> {
+    c.kind.strip_prefix("superseded by ")
+}
+
 fn claims() -> Vec<Claim> {
     parse_table(&read("docs/CLAIMS.md"))
 }
@@ -139,7 +144,8 @@ fn claims_table_parses_and_ids_have_no_gap() {
         );
         assert!(!c.text.is_empty(), "{}", c.id);
         assert!(
-            ["property", "size", "measurement", "limitation"].contains(&c.kind.as_str()),
+            ["property", "size", "measurement", "limitation"].contains(&c.kind.as_str())
+                || superseded_by(c).is_some(),
             "{} has kind {}",
             c.id,
             c.kind
@@ -243,7 +249,11 @@ fn every_bench_key_is_in_the_thresholds() {
                     "derivation",
                     "delegations",
                     "storage",
-                    "merkle"
+                    "merkle",
+                    "reassign_sizes",
+                    "reassign",
+                    "domains",
+                    "accumulating"
                 ]
                 .contains(&head),
                 "{}: {key}",
@@ -343,6 +353,7 @@ fn absolute_throughput_claims_carry_the_machine_and_the_caveat() {
                 "apply_per_second",
                 "keys_per_second",
                 "tps_per_party",
+                "round_trips_per_second",
             ]
             .iter()
             .any(|s| c.evidence.ends_with(&format!(".{s}")));
@@ -437,7 +448,10 @@ fn protocol_limitations_and_the_ordering_gap_are_claims() {
         "single ordering operator with no fault tolerance",
         "no root key rotation or recovery",
         "no payload confidentiality",
-        "no cross-domain reassignment",
+        "no way to verify a peer domain's history",
+        "no recovery for a contract left in transit",
+        "no rotation of a domain's ordering key",
+        "no pruning of reassignment bookkeeping",
         "no formal security proof",
     ] {
         assert!(
@@ -453,7 +467,7 @@ fn protocol_limitations_and_the_ordering_gap_are_claims() {
             .any(|c| c.evidence == "assertion: S12-E1"),
         "the S12 gap"
     );
-    assert!(limitations.len() >= 6);
+    assert!(limitations.len() >= 9);
 }
 
 #[test]
@@ -505,4 +519,59 @@ fn claim_ids_used_in_the_storyboard_exist() {
         }
     }
     assert!(seen > 0, "the storyboard names no claim");
+}
+
+#[test]
+fn a_superseded_claim_names_a_live_claim() {
+    let all = claims();
+    let mut seen = 0;
+    for c in &all {
+        let Some(by) = superseded_by(c) else {
+            continue;
+        };
+        seen += 1;
+        let live = all
+            .iter()
+            .find(|o| o.id == by)
+            .unwrap_or_else(|| panic!("{}: no claim {by}", c.id));
+        assert!(
+            superseded_by(live).is_none(),
+            "{} names {by}, which is itself superseded",
+            c.id
+        );
+        // The retired row keeps its evidence, which the other tests still check.
+        assert!(!c.evidence.is_empty(), "{}", c.id);
+    }
+    assert!(seen > 0);
+    let reassignment = all.iter().find(|c| c.id == "C-36").unwrap();
+    let by = superseded_by(reassignment).expect("C-36 is superseded");
+    let live = all.iter().find(|c| c.id == by).unwrap();
+    assert!(live.text.contains("reassignment"), "{}", live.id);
+}
+
+#[test]
+fn every_0_3_scenario_has_a_claim() {
+    let all = claims();
+    for n in 13..=21 {
+        let prefix = format!("assertion: S{n}-");
+        assert!(
+            all.iter().any(|c| c.evidence.starts_with(&prefix)),
+            "no claim cites an assertion of S{n}"
+        );
+    }
+    // And every size and measurement 0.3 added is claimed.
+    let tables = thresholds();
+    for table in ["sizes", "full", "timings"] {
+        for key in tables[table].keys() {
+            let added = ["reassign_sizes.", "reassign.", "domains.", "accumulating."]
+                .iter()
+                .any(|p| key.starts_with(p));
+            if added {
+                assert!(
+                    all.iter().any(|c| c.evidence == format!("bench: {key}")),
+                    "no claim for {key}"
+                );
+            }
+        }
+    }
 }
