@@ -1,0 +1,54 @@
+# End-to-end parity
+
+Why the 0.2 end-to-end table showed `e2e.headwater-p256` at several times the throughput of `e2e.direct-ecdsa` while the in-process measurement had the two within a few percent of each other. The cause is in the harness: the four modes run one after another against one ledger that is never reset, and every batch costs time in proportion to the contracts already on it.
+
+## What drives each mode
+
+All four modes go through the same code: `run_e2e` calls `run_mode` for each entry of `E2E_MODES`, and `run_mode` calls `prepare` and `run_load` (`crates/hw-bench/src/e2e.rs`). The values below are the defaults of a quick or a full run.
+
+| Mode | Client threads | Parties | Lanes per party | Lane | In flight per party, at most |
+|---|---|---|---|---|---|
+| `headwater-p256` | 3 workers and 1 feed follower | 3, one per participant | 4 (`lane.lanes_per_party`) | `Chain`, P-256 | 32 (4 lanes times `lane.pipeline_depth` 8) |
+| `headwater-ed25519` | the same | the same | 4 | `Chain`, Ed25519 | 32 |
+| `direct-ecdsa` | the same | the same | 4 | `Static`, P-256 | 32 |
+| `direct-mldsa44` | the same | the same | 4 | `Static`, ML-DSA-44 | 32 |
+
+The next submission is scheduled the same way in every mode. Each worker owns one participant and walks the parties hosted on it, calling `submit_command` back to back (`run_load`). There is no pacing: the loop is closed by the participant, which answers that it is busy when every lane of the party has `lane.pipeline_depth` submissions unpublished (`pick_lane`, `crates/hw-participant/src/lanes.rs`); the worker then sleeps one millisecond (`BUSY_PAUSE_MS`) and goes on.
+
+The first place a mode leaves the shared path is `mode_lane`, which returns only a lane algorithm and a lane kind. `prepare` passes both to `create_lanes`. Inside the participant the first branch on them is in `sign_on`: a `Chain` lane derives a single-use key and commits to the next one, a `Static` lane signs with its delegated key.
+
+## What the instrumented runs showed
+
+`run_load` was instrumented with counters printed to standard error, in a change that was not committed. Throughput below is accepted transactions in the measured window divided by its length. The machine is an Apple silicon laptop running Docker Desktop, not the machine of the 0.2 table.
+
+Quick run, three-second windows, modes in their usual order:
+
+| Position | Mode | Active contracts at start | Busy answers | Accepted in window |
+|---|---|---|---|---|
+| 1 | `headwater-p256` | 0 | 1874 | 4286 |
+| 2 | `headwater-ed25519` | 5780 | 4224 | 5760 |
+| 3 | `direct-ecdsa` | 13460 | 2736 | 3580 |
+| 4 | `direct-mldsa44` | 18259 | 0 | 4344 |
+
+Two runs with twenty-second windows, the second with the modes reordered:
+
+| Position | Usual order | tps | Reordered | tps |
+|---|---|---|---|---|
+| 1 | `headwater-p256` | 1195 | `direct-ecdsa` | 1227 |
+| 2 | `headwater-ed25519` | 1646 | `direct-mldsa44` | 1052 |
+| 3 | `direct-ecdsa` | 473 | `headwater-ed25519` | 1080 |
+| 4 | `direct-mldsa44` | 349 | `headwater-p256` | 259 |
+
+Throughput follows the position, not the mode. `direct-ecdsa` run first matches `headwater-p256` run first to within three percent, and `headwater-p256` run last is the slowest row of its run. The 0.2 table has the same shape: its four rows fall in the order the modes run.
+
+## Cause
+
+**Shared, growing state (harness).** Every accepted transaction of every mode creates an `Iou` and nothing archives one, so each mode starts with the contracts of all the modes before it: about 77,000 by the end of a twenty-second run. `state_digest` encodes and hashes every active contract (`crates/hw-ledger/src/digest.rs`), and it is computed once per batch by the sequencer and again by each participant that replays the batch. In a participant the replay holds the same lock that `submit_command` needs, so a long digest also stops the participant from accepting the next command. That is why the later modes stop receiving busy answers: the generator can no longer keep the lanes full. The cost of the digest against the number of contracts is measured in `docs/tuning/state-digest.md`.
+
+**Signing cost (not harness).** `direct-mldsa44` received no busy answer even at position 2, so it is limited by how fast the participant can sign and submit, not by its lanes. That is a property of the scheme and the mode, and stays in the result.
+
+**Closed-loop ceiling (not a difference between modes).** Where lanes do fill, a batch holds at most 96 entries (3 parties times 32 in flight), so throughput is bounded by that over the publication latency. The bound is the same for every mode.
+
+## What follows
+
+Each mode has to start from the same ledger state for the rows to be compared. Nothing about the protocol, the ledger or any mode's concurrency needs to change.
