@@ -453,3 +453,95 @@ fn negative_s18_e6() {
     );
     assert_control("S18", "S18-E6", rules);
 }
+
+fn refused_assign(entry: &Entry) -> bool {
+    is_assign(entry) && rejected(entry, Reject::QuantumDay)
+}
+
+fn accepted_unassign(entry: &Entry) -> bool {
+    matches!(&entry.envelope, Envelope::Submission(s)
+        if matches!(s.command, Command::Unassign { .. }))
+        && entry.outcome() == Some(Outcome::Accepted)
+}
+
+/// The `nth` health answer (from 1) `who` gives for `domain` is altered.
+fn health_altered(who: Who, domain: &'static str, nth: u32) -> NetRules {
+    let mut rules = NetRules::default();
+    let mut seen = 0;
+    rules.health.push(Box::new(move |asked, of, health| {
+        if asked == who && of == domain {
+            seen += 1;
+            if seen == nth {
+                health.state_digest[0] ^= 1;
+            }
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s19_e1() {
+    let rules = rewritten_nth(Domain::Main, 0, refused_assign, Outcome::Accepted);
+    assert_control("S19", "S19-E1", rules);
+}
+
+#[test]
+fn negative_s19_e2() {
+    let rules = rewritten(
+        Domain::Main,
+        |e| rejected(e, Reject::Replay),
+        Outcome::Accepted,
+    );
+    assert_control("S19", "S19-E2", rules);
+}
+
+#[test]
+fn negative_s19_e3() {
+    // The digest of `coop` after the reclaim.
+    assert_control("S19", "S19-E3", health_altered(Who::A, "coop", 2));
+}
+
+#[test]
+fn negative_s19_e4() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::ContractNotActive),
+        Outcome::Accepted,
+    );
+    assert_control("S19", "S19-E4", rules);
+}
+
+#[test]
+fn negative_s19_e5() {
+    // The third unassign `coop` accepts is the post-quantum one of the first contract.
+    let rules = rewritten_nth(
+        Domain::Coop,
+        2,
+        accepted_unassign,
+        Outcome::Rejected(Reject::QuantumDay),
+    );
+    assert_control("S19", "S19-E5", rules);
+}
+
+#[test]
+fn negative_s19_e6() {
+    let rules = rewritten_nth(Domain::Main, 1, refused_assign, Outcome::Accepted);
+    assert_control("S19", "S19-E6", rules);
+}
+
+#[test]
+fn negative_s19_e7() {
+    let mut rules = NetRules::default();
+    rules.quantum_day.push(Box::new(|domain, outcome| {
+        if domain == Domain::Coop {
+            *outcome = Outcome::Rejected(Reject::Governance);
+        }
+    }));
+    assert_control("S19", "S19-E7", rules);
+}
+
+#[test]
+fn negative_s19_e8() {
+    // The digest of `main` after its day took effect.
+    assert_control("S19", "S19-E8", health_altered(Who::C, "main", 2));
+}

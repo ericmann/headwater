@@ -1,0 +1,51 @@
+[S19] t=<t0> Iou.Create by CU for M on coop
+[S19] t=<t0> outcome=Accepted batch=<batch>
+[S19] t=<t1> a second Iou.Create by CU for M on coop
+[S19] t=<t1> outcome=Accepted batch=<batch>
+[S19] expect held: main's governance sets its day (expected Accepted, got Accepted)
+[S19] t=<t2> Unassign by M on coop from a Chain lane
+[S19] t=<t2> outcome=Accepted batch=<batch>
+[S19] t=<t3> Assign by M on main from a Static lane
+[S19] t=<t3> outcome=E_QUANTUM_DAY batch=<batch>
+[S19] assert S19-E1 held: a classical unassign cannot arrive after main's day, and main records the refusal
+[S19] t=<t4> the same Assign again
+[S19] t=<t4> outcome=E_REPLAY batch=<batch>
+[S19] assert S19-E2 held: main has decided that reassignment (expected E_REPLAY, got E_REPLAY)
+[S19] t=<t5> Reclaim by M on coop with the refusal
+[S19] t=<t5> outcome=Accepted batch=<batch>
+[S19] assert S19-E3 held: the contract is back and coop's state digest is what it was
+[S19] t=<t6> the same reclaim again
+[S19] t=<t6> outcome=E_CONTRACT_NOT_ACTIVE batch=<batch>
+[S19] t=<t7> Iou.Create by CU2, unknown to main, for M on coop
+[S19] t=<t7> outcome=Accepted batch=<batch>
+[S19] t=<t8> Unassign of it by M
+[S19] t=<t8> outcome=Accepted batch=<batch>
+[S19] t=<t9> Assign of it on main
+[S19] t=<t9> outcome=E_UNKNOWN_PARTY batch=<batch>
+[S19] expect held: main does not know the issuer (expected E_UNKNOWN_PARTY, got E_UNKNOWN_PARTY)
+[S19] t=<t10> Reclaim with that rejection
+[S19] t=<t10> outcome=E_BAD_EVIDENCE batch=<batch>
+[S19] assert S19-E4 held: nothing to take back twice, and only a refusal takes back
+[S19] t=<t11> Unassign by M on coop from a Static lane
+[S19] t=<t11> outcome=Accepted batch=<batch>
+[S19] t=<t12> Assign from a Static lane
+[S19] t=<t12> outcome=Accepted batch=<batch>
+[S19] assert S19-E5 held: post-quantum at both ends, the move goes through
+[S19] t=<t13> Unassign of the second Iou from a Static lane
+[S19] t=<t13> outcome=Accepted batch=<batch>
+[S19] t=<t14> Assign from a Chain lane
+[S19] t=<t14> outcome=E_QUANTUM_DAY batch=<batch>
+[S19] t=<t15> Reclaim by M on coop with that refusal
+[S19] t=<t15> outcome=Accepted batch=<batch>
+[S19] assert S19-E6 held: a classical assign is refused too, and the contract returns to coop only
+[S19] t=<t16> a classical Iou.Create on coop
+[S19] t=<t16> outcome=E_QUANTUM_DAY batch=<batch>
+[S19] t=<t17> a classical Iou.Create on bank
+[S19] t=<t17> outcome=E_QUANTUM_DAY batch=<batch>
+[S19] t=<t18> a classical Iou.Create on main
+[S19] t=<t18> outcome=E_QUANTUM_DAY batch=<batch>
+[S19] assert S19-E7 held: one record per domain, each by its own members, and no domain takes a classical key
+[S19] assert S19-E8 held: on each domain the state digest is the same just before and just after its day
+[S19] measured elapsed_secs=<dur>
+[S19] expect held: the scenario finished within its time budget
+[S19] PASS domains reach quantum day at different times
