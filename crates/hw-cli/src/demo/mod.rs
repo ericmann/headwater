@@ -8,6 +8,7 @@ pub mod env;
 pub mod http_env;
 pub mod inproc;
 pub mod net_env;
+pub mod net_inproc;
 pub mod normalize;
 pub mod s01;
 pub mod s02;
@@ -33,6 +34,7 @@ use hw_types::ids::PartyId;
 use hw_types::records::Command;
 use inproc::InProcEnv;
 use net_env::NetEnv;
+use net_inproc::NetInProcEnv;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -146,9 +148,12 @@ pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, S
         .iter()
         .cloned()
         .partition(|s| s.topology == Topology::ComposeOnly);
-    let mut summary = run_scenarios_in(&here, dir, &mut |sc| {
-        Ok(Box::new(InProcEnv::new(&settings_of(sc))?))
-    })?;
+    let mut summary = run_scenarios_with(
+        &here,
+        dir,
+        &mut |sc| Ok(Box::new(InProcEnv::new(&settings_of(sc))?)),
+        &mut |sc| Ok(Box::new(NetInProcEnv::new(&settings_of(sc))?)),
+    )?;
     summary.skipped = skipped.iter().map(|s| s.id.to_string()).collect();
     Ok(summary)
 }

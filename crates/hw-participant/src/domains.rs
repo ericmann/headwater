@@ -90,6 +90,20 @@ impl Domains {
         config: &Config,
         data_dir: Option<PathBuf>,
         clock: Arc<dyn Clock>,
+        link: impl FnMut(&DomainSpec) -> Box<dyn SequencerLink>,
+        entropy: impl FnMut() -> Entropy,
+    ) -> Result<Domains, NodeError> {
+        let clock_of = move |_: &DomainSpec| clock.clone();
+        Domains::open_with_clocks(specs, config, data_dir, clock_of, link, entropy)
+    }
+
+    /// `open` with a clock per domain, for an environment whose sequencers do not share
+    /// one.
+    pub fn open_with_clocks(
+        specs: &[DomainSpec],
+        config: &Config,
+        data_dir: Option<PathBuf>,
+        clock_of: impl Fn(&DomainSpec) -> Arc<dyn Clock>,
         mut link: impl FnMut(&DomainSpec) -> Box<dyn SequencerLink>,
         mut entropy: impl FnMut() -> Entropy,
     ) -> Result<Domains, NodeError> {
@@ -133,7 +147,7 @@ impl Domains {
                     domain_dir,
                     data_dir: data_dir.clone(),
                 },
-                clock.clone(),
+                clock_of(spec),
                 entropy(),
             )?;
             domains.insert(&spec.label, id, node)?;
