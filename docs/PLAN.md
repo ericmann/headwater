@@ -33,6 +33,7 @@ Derived from docs/SPEC.md v0.3 on 2026-12-07. SPEC.md wins over this file.
 - Streams → one wave in Phase 4: the guide pages (stream `guide`) beside the Daml-LF spike (stream `daml-spike`). Everything else is serial: it touches a crate, `scripts/` or `deploy/` and so triggers an exclusive compose run, or depends on the task before it.
 - The spike reader is its own Cargo project with an empty `[workspace]` table; it generates its protobuf code at build time with `prost` and a pure-Rust protobuf compiler (`protox`) so no `protoc` is needed, unless the spike finds a reason not to.
 - No file name, claim id, config key, DAR or Daml package added in this flight contains the working name.
+- 2026-12-08: maxRounds set to 6 (was 3) by the operator through kukulu_flight_options.
 
 ## Conventions
 
