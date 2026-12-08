@@ -28,7 +28,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-10 hw-sim: link, reassignment and relay workload
 - [x] P1-11 hw-sim: swap and renew workload, reassignment faults
 - [x] P1-12 hw-sim: invariants I9 to I12 and sabotage tests
-- [ ] P1-13 hw-sim: multi-domain seeds, soak and simulation docs
+- [x] P1-13 hw-sim: multi-domain seeds, soak and simulation docs
 - [ ] P1-14 Mutation pass over the 0.3 ledger code
 - [ ] P1-15 Phase 1 end: quick preflight and soak, push
 - [ ] P2-01 Participant: one node per followed domain
@@ -199,4 +199,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-12 — e58dd83
 
 invariants::{check_i9, DecisionBook (check_i10, check_i11), check_i12}; the runner keeps each domain's replayed State (Net.ledger) when domains > 1. Soak (5 of 10 seeds multi-domain, 2000 steps) passes with I9-I12.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-13 — 89be64e
+
+MULTI_DOMAIN_SEEDS (32) in tests/common; soak alternates by index and prints the split; soak 10 seeds (5 multi-domain) 0 failed. fixed_seeds test now ~140 s.
+Interpretation: alternation is by position, not seed parity.
 Manual check: none; covered by ./scripts/preflight.sh
