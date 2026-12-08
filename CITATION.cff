@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you build on this work, please cite it."
+title: "Headwater"
+type: software
+authors:
+  - family-names: Mann
+    given-names: Eric
+    website: "https://eamann.com"
+license: Apache-2.0
+repository-code: "https://github.com/ericmann/headwater"
+# Once the paper is published, change `message` to ask for the paper, then
+# uncomment this block and fill in the year and the DOI or ePrint identifier.
+# preferred-citation:
+#   type: article
+#   title: "Post-Quantum Financial Ledgers at Contemporary Speed"
+#   authors:
+#     - family-names: Mann
+#       given-names: Eric
+#   year: 2026
+#   doi: "<DOI>"
