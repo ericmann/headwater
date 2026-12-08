@@ -8,7 +8,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-01 Green baseline against the amended documents and this host
 - [x] P0-02 Workspace version 0.3.0 and the 0.3.0 changelog entry
 - [x] P0-03 bless-transcripts.sh takes ids, copies from a run, and refuses legacy ids
-- [ ] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
+- [x] P0-04 Fixtures from the v0.2.0 tag: a batch log and the 0.1 variant bytes
 - [ ] P0-05 Types for domains and reassignment
 - [ ] P0-06 Proposal.Renew
 - [ ] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
@@ -97,4 +97,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-03 — 6a2d16f
 
 bless-transcripts.sh [--allow-legacy] [--from <dir>] [--root <dir>] [<id>...]; without ids it reads `hw demo --list` and skips legacy and compose-only (third tab field) ids.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-04 — 59c3491
+
+Fixtures from v0.2.0 (23f53cb): hw-ledger/tests/fixtures/{batches-0.2.log (24 batches),genesis-0.2.bin,batches-0.2.digest,SOURCE.md}; hw-types/tests/fixtures/variants-0.2.txt. Replay uses Config::default(): a change to a rule-feeding default would break it.
 Manual check: none; covered by ./scripts/preflight.sh
