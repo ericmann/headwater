@@ -68,7 +68,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-02 Guide page: domains and links {stream: guide}
 - [x] P4-03 Guide page: reassignment {stream: guide}
 - [x] P4-04 Guide page: quantum day across domains {stream: guide}
-- [~] P4-05 Guide page: accumulating authorization {stream: guide}
+- [x] P4-05 Guide page: accumulating authorization {stream: guide}
 - [ ] P4-06 Guide page: running the network {stream: guide}
 - [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
@@ -448,3 +448,10 @@ Interpretation: source-read facts are marked unverified; "forms to implement" su
 Authorization mapping's Daml side is from model knowledge, no Daml ledger was run.
 Manual check: owner reads docs/spikes/daml-lf.md
 Manual check: NOT VERIFIED (human)
+
+### P4-05 — 8f37285
+
+Wrote 20-accumulating-authorization.md in full (pattern, choices, Renew's two conditions with tests, S20 id walk with tokens, comparison with threshold signatures, C-74..C-79). guide.rs and check-docs pass.
+07-contracts.md still lists three Proposal choices and three templates (no Renew, Swap); a later 07 update task should fix it.
+Note: RESULTS.md accumulating section says "Machine: unknown" while claims C-78/C-79 name an Apple M4 Max; the page follows the claims.
+Manual check: none; covered by ./scripts/preflight.sh
