@@ -70,7 +70,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-04 Guide page: quantum day across domains {stream: guide}
 - [x] P4-05 Guide page: accumulating authorization {stream: guide}
 - [x] P4-06 Guide page: running the network {stream: guide}
-- [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
+- [x] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
 - [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
@@ -460,4 +460,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Wrote 21-running-the-network.md in full (services, HW_NETWORK and governance dirs, data layout, by-hand start and links, commands, S18 walk with the flow kept, scenarios, smoke and recovery coverage). guide.rs and check-docs pass.
 Interpretation: the by-hand compose commands come from the compose file and recovery.sh and were not run in this task.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-07 — c34dae8
+
+Updated 05 (five commands, rule 11 exemption, rule 12 on the moved contract, causes for all codes), 06 (record time per domain, links in batches, evidence between domains), 07 (reassigners, Swap, Renew, pointer to 20), 08 (per domain, pointer to 19). guide.rs and check-docs pass.
 Manual check: none; covered by ./scripts/preflight.sh
