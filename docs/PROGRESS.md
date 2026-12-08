@@ -25,7 +25,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-07 Participant: shared keystore and registration relay
 - [x] P1-08 hw-sim: a world of several domains
 - [x] P1-09 hw-sim: model and oracle for links and reassignment
-- [ ] P1-10 hw-sim: link, reassignment and relay workload
+- [x] P1-10 hw-sim: link, reassignment and relay workload
 - [ ] P1-11 hw-sim: swap and renew workload, reassignment faults
 - [ ] P1-12 hw-sim: invariants I9 to I12 and sabotage tests
 - [ ] P1-13 hw-sim: multi-domain seeds, soak and simulation docs
@@ -184,4 +184,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-09 — 9473603
 
 Model: link/links(), outbound()/inbound() (Moved, Decision), contract_record(id) (Iou), model::{domain_id, contract_digest, reassignment_id, reclaimed_id}; supply() is per-domain. Oracle: LinkClaim/UnassignClaim/AssignClaim/ReclaimClaim with expect_*; P1-10 adds Step variants that build claims. Swap and Renew are not in the model yet.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-10 — 2746577
+
+StepKind::LOCAL(17)/NETWORK(7)/ALL(24); workload::{Network, Move, Forgery}; Generator::next_step_in; World::attest_forgery; Runner keeps moves (rid -> Move) and links_sent. 3-domain runs hold I1-I8 incl. faults and soak. A 2000-step soak seed is slow (500 steps ~28 s release single thread).
 Manual check: none; covered by ./scripts/preflight.sh
