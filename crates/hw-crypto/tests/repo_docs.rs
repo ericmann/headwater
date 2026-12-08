@@ -229,3 +229,67 @@ fn workflow_keeps_its_inputs_and_artifact_upload() {
         assert!(text.contains(needle), "missing {needle:?}");
     }
 }
+
+#[test]
+fn both_compose_files_forward_every_config_key() {
+    for file in ["deploy/compose.yaml", "deploy/compose.network.yaml"] {
+        let text = read(file);
+        for key in hw_types::config::Config::KEYS {
+            let name = hw_types::config::Config::env_name(key);
+            assert!(
+                text.contains(&format!("  {name}: ${{{name}:-}}")),
+                "{file} does not forward {name}, empty by default"
+            );
+        }
+        assert!(
+            text.contains("  HW_DEBUG_DROP: ${HW_DEBUG_DROP:-}"),
+            "{file}"
+        );
+    }
+    let network = read("deploy/compose.network.yaml");
+    assert!(network.contains("  HW_DEBUG_REASSIGN_PAUSE: ${HW_DEBUG_REASSIGN_PAUSE:-}"));
+}
+
+/// The lines of one service of a compose file.
+fn service<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
+    let heading = format!("  {name}:");
+    text.lines()
+        .skip_while(|l| *l != heading)
+        .skip(1)
+        .take_while(|l| l.is_empty() || l.starts_with("    "))
+        .collect()
+}
+
+#[test]
+fn network_compose_has_the_three_domains_and_three_participants() {
+    let text = read("deploy/compose.network.yaml");
+    for label in ["coop", "bank", "main"] {
+        let sequencer = service(&text, &format!("sequencer-{label}"));
+        for want in [
+            format!("      HW_DOMAIN_LABEL: {label}"),
+            format!("      - sequencer-{label}-data:/data"),
+            format!("      - governance-{label}:/governance"),
+        ] {
+            assert!(sequencer.contains(&want.as_str()), "{label}: {want}");
+        }
+        let demo = service(&text, "demo");
+        let mounted = format!("      - governance-{label}:/governance/{label}");
+        assert!(demo.contains(&mounted.as_str()), "{mounted}");
+    }
+    for (participant, domains) in [
+        ("a", vec!["coop", "main"]),
+        ("b", vec!["bank", "main"]),
+        ("c", vec!["main"]),
+    ] {
+        let block = service(&text, &format!("participant-{participant}"));
+        let spec: Vec<String> = domains
+            .iter()
+            .map(|d| format!("{d}=http://sequencer-{d}:7000"))
+            .collect();
+        let want = format!("      HW_PARTICIPANT_DOMAINS: {}", spec.join(","));
+        assert!(block.contains(&want.as_str()), "{participant}: {want}");
+    }
+    // Restarted when it stops itself (S17), and the pause is never switched on here.
+    assert!(text.contains("  restart: on-failure"));
+    assert!(!text.contains("HW_DEBUG_REASSIGN_PAUSE: \"1\""));
+}

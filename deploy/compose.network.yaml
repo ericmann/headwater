@@ -1,0 +1,220 @@
+# The network of docs/scenarios.md: three domains, each with its own ordering service
+# and governance, and three participants that follow some of them. Links between the
+# domains are not part of any genesis: a scenario records them. Used one topology at a
+# time by scripts/demo.sh, under the same project name as compose.yaml.
+# No tunable value is written in this file: every Config key (and the debug switches) is
+# forwarded from the caller's environment, empty meaning "use the default".
+
+x-hw-env: &hw-env
+  HW_ALGS_ROOT: ${HW_ALGS_ROOT:-}
+  HW_ALGS_LANE: ${HW_ALGS_LANE:-}
+  HW_ALGS_STATIC_LANE: ${HW_ALGS_STATIC_LANE:-}
+  HW_BATCH_INTERVAL_MS: ${HW_BATCH_INTERVAL_MS:-}
+  HW_BATCH_MAX_ENTRIES: ${HW_BATCH_MAX_ENTRIES:-}
+  HW_LANE_PIPELINE_DEPTH: ${HW_LANE_PIPELINE_DEPTH:-}
+  HW_LANE_MAX_USES: ${HW_LANE_MAX_USES:-}
+  HW_LANE_TTL_SECS: ${HW_LANE_TTL_SECS:-}
+  HW_LANE_LANES_PER_PARTY: ${HW_LANE_LANES_PER_PARTY:-}
+  HW_SUBMIT_MAX_SEQUENCING_MS: ${HW_SUBMIT_MAX_SEQUENCING_MS:-}
+  HW_SUBMIT_SEALED: ${HW_SUBMIT_SEALED:-}
+  HW_GOVERNANCE_MEMBERS: ${HW_GOVERNANCE_MEMBERS:-}
+  HW_GOVERNANCE_THRESHOLD: ${HW_GOVERNANCE_THRESHOLD:-}
+  HW_QUANTUM_DAY_MIN_NOTICE_MS: ${HW_QUANTUM_DAY_MIN_NOTICE_MS:-}
+  HW_LIMITS_MAX_RECORD_BYTES: ${HW_LIMITS_MAX_RECORD_BYTES:-}
+  HW_LIMITS_MAX_AUTHORIZATIONS: ${HW_LIMITS_MAX_AUTHORIZATIONS:-}
+  HW_DEMO_MAX_SCENARIO_SECS: ${HW_DEMO_MAX_SCENARIO_SECS:-}
+  HW_ADVERSARY_TAU_MS: ${HW_ADVERSARY_TAU_MS:-}
+  HW_ADVERSARY_ESCROW: ${HW_ADVERSARY_ESCROW:-}
+  HW_BENCH_DURATION_SECS: ${HW_BENCH_DURATION_SECS:-}
+  HW_BENCH_WARMUP_SECS: ${HW_BENCH_WARMUP_SECS:-}
+  HW_BENCH_PARTIES: ${HW_BENCH_PARTIES:-}
+  HW_BENCH_LANE_SWEEP: ${HW_BENCH_LANE_SWEEP:-}
+  HW_BENCH_TARGET_TPS: ${HW_BENCH_TARGET_TPS:-}
+  HW_BENCH_ALLOW_CLASSICAL_STATIC: ${HW_BENCH_ALLOW_CLASSICAL_STATIC:-}
+  HW_BENCH_FLOOR_RATIO_PPM: ${HW_BENCH_FLOOR_RATIO_PPM:-}
+  HW_SIM_STEPS: ${HW_SIM_STEPS:-}
+  HW_SIM_PARTIES: ${HW_SIM_PARTIES:-}
+  HW_SIM_FAULT_RATE_PPM: ${HW_SIM_FAULT_RATE_PPM:-}
+  HW_SIM_SOAK_SEEDS: ${HW_SIM_SOAK_SEEDS:-}
+  HW_DOMAIN_LABEL: ${HW_DOMAIN_LABEL:-}
+  HW_PARTICIPANT_DOMAINS: ${HW_PARTICIPANT_DOMAINS:-}
+  HW_LINK_INBOUND: ${HW_LINK_INBOUND:-}
+  HW_REASSIGN_WAIT_MS: ${HW_REASSIGN_WAIT_MS:-}
+  HW_BENCH_DOMAIN_SWEEP: ${HW_BENCH_DOMAIN_SWEEP:-}
+  HW_BENCH_REASSIGN_COUNT: ${HW_BENCH_REASSIGN_COUNT:-}
+  HW_SIM_DOMAINS: ${HW_SIM_DOMAINS:-}
+  HW_DEBUG_DROP: ${HW_DEBUG_DROP:-}
+  HW_DEBUG_QUEUE: ${HW_DEBUG_QUEUE:-}
+  HW_DEBUG_REASSIGN_PAUSE: ${HW_DEBUG_REASSIGN_PAUSE:-}
+
+x-sequencer: &sequencer
+  image: ${HW_IMAGE:-headwater:local}
+  pull_policy: never
+  # Governance keys are made once, in the volume the demo also mounts, and made readable
+  # as in compose.yaml: they are demo-only keys.
+  command:
+    - sh
+    - -c
+    - hw governance init --if-missing --out /governance && chmod a+r /governance/member-*.key && exec hw-sequencer
+  networks: [headwater]
+  stop_grace_period: 2s
+  healthcheck:
+    test: ["CMD", "hw", "status", "--sequencer", "http://127.0.0.1:7000"]
+    interval: 1s
+    timeout: 5s
+    retries: 60
+    start_period: 2s
+
+x-participant: &participant
+  image: ${HW_IMAGE:-headwater:local}
+  pull_policy: never
+  command: ["hw-participant"]
+  # Scenario S17 pauses participant a by exit status; this brings it back.
+  restart: on-failure
+  networks: [headwater]
+  stop_grace_period: 2s
+  healthcheck:
+    # A participant of several domains has no single status; listing them needs none.
+    test: ["CMD", "hw", "domains", "--participant", "http://127.0.0.1:7100"]
+    interval: 1s
+    timeout: 5s
+    retries: 60
+    start_period: 2s
+
+services:
+  sequencer-coop:
+    <<: *sequencer
+    environment:
+      <<: *hw-env
+      HW_DOMAIN_LABEL: coop
+      HW_DATA_DIR: /data
+      HW_GOVERNANCE_DIR: /governance
+    volumes:
+      - sequencer-coop-data:/data
+      - governance-coop:/governance
+    ports:
+      - "127.0.0.1:${HW_SEQ_COOP_PORT-}:7000"
+
+  sequencer-bank:
+    <<: *sequencer
+    environment:
+      <<: *hw-env
+      HW_DOMAIN_LABEL: bank
+      HW_DATA_DIR: /data
+      HW_GOVERNANCE_DIR: /governance
+    volumes:
+      - sequencer-bank-data:/data
+      - governance-bank:/governance
+    ports:
+      - "127.0.0.1:${HW_SEQ_BANK_PORT-}:7000"
+
+  sequencer-main:
+    <<: *sequencer
+    environment:
+      <<: *hw-env
+      HW_DOMAIN_LABEL: main
+      HW_DATA_DIR: /data
+      HW_GOVERNANCE_DIR: /governance
+    volumes:
+      - sequencer-main-data:/data
+      - governance-main:/governance
+    ports:
+      - "127.0.0.1:${HW_SEQ_MAIN_PORT-}:7000"
+
+  participant-a:
+    <<: *participant
+    environment:
+      <<: *hw-env
+      HW_DATA_DIR: /data
+      HW_PARTICIPANT_DOMAINS: coop=http://sequencer-coop:7000,main=http://sequencer-main:7000
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+    volumes:
+      - participant-a-data:/data
+      - escrow:/escrow
+    ports:
+      - "127.0.0.1:${HW_PA_PORT-}:7100"
+    depends_on:
+      sequencer-coop:
+        condition: service_healthy
+      sequencer-main:
+        condition: service_healthy
+
+  participant-b:
+    <<: *participant
+    environment:
+      <<: *hw-env
+      HW_DATA_DIR: /data
+      HW_PARTICIPANT_DOMAINS: bank=http://sequencer-bank:7000,main=http://sequencer-main:7000
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+    volumes:
+      - participant-b-data:/data
+      - escrow:/escrow
+    ports:
+      - "127.0.0.1:${HW_PB_PORT-}:7100"
+    depends_on:
+      sequencer-bank:
+        condition: service_healthy
+      sequencer-main:
+        condition: service_healthy
+
+  participant-c:
+    <<: *participant
+    environment:
+      <<: *hw-env
+      HW_DATA_DIR: /data
+      HW_PARTICIPANT_DOMAINS: main=http://sequencer-main:7000
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+    volumes:
+      - participant-c-data:/data
+      - escrow:/escrow
+    ports:
+      - "127.0.0.1:${HW_PC_PORT-}:7100"
+    depends_on:
+      sequencer-main:
+        condition: service_healthy
+
+  # Run with: docker compose run --rm demo hw demo <ids>
+  demo:
+    image: ${HW_IMAGE:-headwater:local}
+    pull_policy: never
+    profiles: [demo]
+    command: ["hw", "demo", "--list"]
+    networks: [headwater]
+    environment:
+      <<: *hw-env
+      HW_NETWORK: coop=http://sequencer-coop:7000,bank=http://sequencer-bank:7000,main=http://sequencer-main:7000
+      HW_PARTICIPANT_A_URL: http://participant-a:7100
+      HW_PARTICIPANT_B_URL: http://participant-b:7100
+      HW_PARTICIPANT_C_URL: http://participant-c:7100
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+      HW_GOVERNANCE_DIR: /governance
+    volumes:
+      - governance-coop:/governance/coop
+      - governance-bank:/governance/bank
+      - governance-main:/governance/main
+      - escrow:/escrow:ro
+      - transcripts:/work/out
+    depends_on:
+      participant-a:
+        condition: service_healthy
+      participant-b:
+        condition: service_healthy
+      participant-c:
+        condition: service_healthy
+
+networks:
+  headwater:
+    driver: bridge
+
+volumes:
+  sequencer-coop-data:
+  sequencer-bank-data:
+  sequencer-main-data:
+  governance-coop:
+  governance-bank:
+  governance-main:
+  participant-a-data:
+  participant-b-data:
+  participant-c-data:
+  escrow:
+  transcripts:
