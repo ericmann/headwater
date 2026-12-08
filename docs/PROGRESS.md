@@ -23,7 +23,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-05 Assign (PROTO §15.2)
 - [x] P1-06 Reclaim (PROTO §15.3), apply properties and the record-size check
 - [x] P1-07 Participant: shared keystore and registration relay
-- [ ] P1-08 hw-sim: a world of several domains
+- [x] P1-08 hw-sim: a world of several domains
 - [ ] P1-09 hw-sim: model and oracle for links and reassignment
 - [ ] P1-10 hw-sim: link, reassignment and relay workload
 - [ ] P1-11 hw-sim: swap and renew workload, reassignment faults
@@ -174,4 +174,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-07 — 93004c3
 
 Keystore is Clone (Arc), stores registration-<party>.bin, counts root signatures; root()/lane() return owned. NodeParts{keystore,domain_dir,data_dir}; Participant::open / open_with_applier; registration_bytes, relay_registration.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-08 — b1e86e2
+
+World::with_domains, per-domain accessors (node_in, tick_in, genesis_of, batches_of, sequencer_of, governance_of, queued_of, restart_sequencer_of, set_gate_in, inject_in, take_applied_in, feed_held_in); YEAR_MICROS. Runner keeps a Net per domain (model, dir, generator, book, observed) and self.at = the step's domain; Intent.domain; RunResult.logs (per-domain genesis+batches; .batches concatenates). Params.domains; --domains; cli::soak_params already alternates even/odd seeds. Violations name "domain d<k>" with several.
 Manual check: none; covered by ./scripts/preflight.sh
