@@ -14,7 +14,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-07 Scenario S20: accumulating authorization and a lapsed proposal
 - [x] P0-08 End-to-end parity: find the cause
 - [x] P0-09 End-to-end parity: one load generator for every mode
-- [ ] P0-10 End-to-end parity: evidence run and re-baseline
+- [x] P0-10 End-to-end parity: evidence run and re-baseline
 - [ ] P0-11 Phase 0 end: preflight with the benchmark, push
 - [ ] P1-01 Config keys of SPEC 5 and the sequencer's domain label
 - [ ] P1-02 reassigners on every template, and Swap
@@ -127,4 +127,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P0-09 — 9328a5e
 
 One driver (e2e::drive, LaneChoice, model::Driver); bench.sh gives each e2e mode and the lane sweep a fresh ledger (scripts/ edited, not listed). hw-bench thresholds --only <prefix> (rewrite_only). Parity: p256 1453 vs direct-ecdsa 1495 tps. [quick] e2e baselines are now from this Apple-silicon host while [machine] and other keys are from the AMD box; floor (25%) for e2e is ~363-480 tps, close to what the AMD box measured in 0.2 quick runs: a CI or slower host may fail them. Lane sweep still accumulates state across its points.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-10 — 6396ec4
+
+evidence.sh exit 0, 1951 s. [full] e2e re-baselined (p256 1069.8, direct-ecdsa 1073.5, mldsa44 1277.5, ed25519 1723.6). C-19=1070, C-20=0.837. RESULTS.md is wholly from this Apple M4 Max (cpu_model 'unknown' inside the Linux VM), while non-e2e thresholds and claims C-21..C-32 are still the AMD values; CLAIMS preamble says so. Docs-only guide pages 01/16 quote AMD timings by claim id, unchanged.
 Manual check: none; covered by ./scripts/preflight.sh
