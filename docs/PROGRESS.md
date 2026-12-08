@@ -17,7 +17,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P0-10 End-to-end parity: evidence run and re-baseline
 - [x] P0-11 Phase 0 end: preflight with the benchmark, push
 - [x] P1-01 Config keys of SPEC 5 and the sequencer's domain label
-- [ ] P1-02 reassigners on every template, and Swap
+- [x] P1-02 reassigners on every template, and Swap
 - [ ] P1-03 Domain links (PROTO §14.2)
 - [ ] P1-04 Unassign (PROTO §15.1) and the reassignment state
 - [ ] P1-05 Assign (PROTO §15.2)
@@ -143,4 +143,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P1-01 — 748950f
 
 Config sections domain.label, participant.domains, link.inbound, reassign.wait_ms; bench.domain_sweep, bench.reassign_count, sim.domains. make_genesis uses config.domain.label. compose.yaml forwards them (compose.bench.yaml's bench service does not yet).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-02 — 92707e4
+
+Template::reassigners (required); hw_contracts::swap::{SwapArgs, ByArg, SWAP}; Ctx::fetch; Registry::builtin has Swap.
 Manual check: none; covered by ./scripts/preflight.sh
