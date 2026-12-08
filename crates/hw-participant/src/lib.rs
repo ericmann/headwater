@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod debug;
+pub mod domains;
 pub mod escrow;
 pub mod http_link;
 pub mod keystore;
@@ -15,6 +16,7 @@ pub mod node;
 
 pub use api::{ApiState, router};
 pub use debug::{DebugHooks, LaneSelector};
+pub use domains::{DomainSpec, DomainSummary, Domains, parse_domains};
 pub use escrow::EscrowSink;
 pub use http_link::HttpLink;
 pub use keystore::Keystore;

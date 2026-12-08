@@ -3,6 +3,7 @@
 //! SPEC 6.4: the participant's JSON control API. JSON exists only here, at the
 //! boundary; everything hashed or signed is canonical bytes carried as hex.
 
+use crate::domains::Domains;
 use crate::lanes::{LaneKind, LaneRequest, SubmitError};
 use crate::node::{NodeError, Participant, SubmissionStatus};
 use axum::Router;
@@ -22,13 +23,37 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Clone)]
 pub struct ApiState {
-    pub node: Arc<Mutex<Participant>>,
+    pub domains: Arc<Mutex<Domains>>,
     /// True when `HW_DEBUG_DROP` is set: `GET /debug/held` is served.
     pub debug_held: bool,
 }
 
-fn lock(state: &ApiState) -> MutexGuard<'_, Participant> {
-    state.node.lock().unwrap_or_else(|e| e.into_inner())
+impl ApiState {
+    /// The state of a participant that follows one domain.
+    pub fn single(node: Participant, debug_held: bool) -> ApiState {
+        ApiState {
+            domains: Arc::new(Mutex::new(Domains::single(node))),
+            debug_held,
+        }
+    }
+}
+
+fn lock(state: &ApiState) -> MutexGuard<'_, Domains> {
+    state.domains.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Run `f` on the node of the domain a request names; `None` names the only one.
+fn on_node<T>(
+    state: &ApiState,
+    domain: Option<&str>,
+    f: impl FnOnce(&mut Participant) -> T,
+) -> Result<T, Fail> {
+    let mut domains = lock(state);
+    let id = domains.resolve(domain).map_err(bad)?;
+    let node = domains
+        .node_mut(&id)
+        .ok_or_else(|| bad("the domain is not followed"))?;
+    Ok(f(node))
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -152,10 +177,12 @@ async fn create_party(State(app): State<ApiState>, body: Bytes) -> Response {
         Ok(l) => l.to_string(),
         Err(r) => return *r,
     };
-    let result = tokio::task::spawn_blocking(move || lock(&app).create_party(&label)).await;
+    let result =
+        tokio::task::spawn_blocking(move || on_node(&app, None, |n| n.create_party(&label))).await;
     match result {
-        Ok(Ok(id)) => json_response(StatusCode::OK, json!({ "party_id": id.to_hex() })),
-        Ok(Err(e)) => node_error(&e),
+        Ok(Ok(Ok(id))) => json_response(StatusCode::OK, json!({ "party_id": id.to_hex() })),
+        Ok(Ok(Err(e))) => node_error(&e),
+        Ok(Err(r)) => *r,
         Err(e) => bad_resp(e),
     }
 }
@@ -225,13 +252,16 @@ async fn create_lanes(
         Ok(r) => r,
         Err(r) => return *r,
     };
-    let result = tokio::task::spawn_blocking(move || lock(&app).create_lanes(party, req)).await;
+    let result =
+        tokio::task::spawn_blocking(move || on_node(&app, None, |n| n.create_lanes(party, req)))
+            .await;
     match result {
-        Ok(Ok(ids)) => json_response(
+        Ok(Ok(Ok(ids))) => json_response(
             StatusCode::OK,
             json!({ "lanes": ids.iter().map(DelegationId::to_hex).collect::<Vec<_>>() }),
         ),
-        Ok(Err(e)) => submit_error(&e),
+        Ok(Ok(Err(e))) => submit_error(&e),
+        Ok(Err(r)) => *r,
         Err(e) => bad_resp(e),
     }
 }
@@ -241,7 +271,10 @@ async fn list_lanes(State(app): State<ApiState>, Path(id): Path<String>) -> Resp
         Ok(p) => p,
         Err(r) => return *r,
     };
-    let info = lock(&app).lanes(&party);
+    let info = match on_node(&app, None, |n| n.lanes(&party)) {
+        Ok(i) => i,
+        Err(r) => return *r,
+    };
     let lanes: Vec<Value> = info
         .lanes
         .iter()
@@ -280,10 +313,13 @@ async fn revoke(State(app): State<ApiState>, Path(id): Path<String>, body: Bytes
         Ok(d) => d,
         Err(r) => return *r,
     };
-    let result = tokio::task::spawn_blocking(move || lock(&app).revoke(party, delegation)).await;
+    let result =
+        tokio::task::spawn_blocking(move || on_node(&app, None, |n| n.revoke(party, delegation)))
+            .await;
     match result {
-        Ok(Ok(())) => json_response(StatusCode::OK, json!({})),
-        Ok(Err(e)) => submit_error(&e),
+        Ok(Ok(Ok(()))) => json_response(StatusCode::OK, json!({})),
+        Ok(Ok(Err(e))) => submit_error(&e),
+        Ok(Err(r)) => *r,
         Err(e) => bad_resp(e),
     }
 }
@@ -330,12 +366,15 @@ async fn commands(State(app): State<ApiState>, body: Bytes) -> Response {
         Err(r) => return *r,
     };
     let result = tokio::task::spawn_blocking(move || {
-        lock(&app).submit_command(party, command, co, fixed, lane)
+        on_node(&app, None, |n| {
+            n.submit_command(party, command, co, fixed, lane)
+        })
     })
     .await;
     match result {
-        Ok(Ok(sid)) => json_response(StatusCode::OK, json!({ "submission_id": sid.to_hex() })),
-        Ok(Err(e)) => submit_error(&e),
+        Ok(Ok(Ok(sid))) => json_response(StatusCode::OK, json!({ "submission_id": sid.to_hex() })),
+        Ok(Ok(Err(e))) => submit_error(&e),
+        Ok(Err(r)) => *r,
         Err(e) => bad_resp(e),
     }
 }
@@ -361,15 +400,17 @@ async fn authorize(State(app): State<ApiState>, body: Bytes) -> Response {
         Ok(p) => p,
         Err(r) => return *r,
     };
-    let result =
-        tokio::task::spawn_blocking(move || lock(&app).authorize(party, sid, max_seq, &command))
-            .await;
+    let result = tokio::task::spawn_blocking(move || {
+        on_node(&app, None, |n| n.authorize(party, sid, max_seq, &command))
+    })
+    .await;
     match result {
-        Ok(Ok(auth)) => json_response(
+        Ok(Ok(Ok(auth))) => json_response(
             StatusCode::OK,
             json!({ "authorization_hex": hexfmt::encode(&to_bytes(&auth)) }),
         ),
-        Ok(Err(e)) => submit_error(&e),
+        Ok(Ok(Err(e))) => submit_error(&e),
+        Ok(Err(r)) => *r,
         Err(e) => bad_resp(e),
     }
 }
@@ -379,8 +420,12 @@ async fn submission(State(app): State<ApiState>, Path(id): Path<String>) -> Resp
         Ok(s) => s,
         Err(r) => return *r,
     };
-    let node = lock(&app);
-    let mut v = match node.submission(&sid) {
+    let found = on_node(&app, None, |n| (n.submission(&sid), n.resubmitted_as(&sid)));
+    let (status, resubmitted) = match found {
+        Ok(f) => f,
+        Err(r) => return *r,
+    };
+    let mut v = match status {
         SubmissionStatus::Pending => json!({ "status": "pending" }),
         SubmissionStatus::Done {
             record_time,
@@ -393,7 +438,7 @@ async fn submission(State(app): State<ApiState>, Path(id): Path<String>) -> Resp
             "height": height,
         }),
     };
-    if let (Some(again), Some(obj)) = (node.resubmitted_as(&sid), v.as_object_mut()) {
+    if let (Some(again), Some(obj)) = (resubmitted, v.as_object_mut()) {
         obj.insert("resubmitted_as".into(), json!(again.to_hex()));
     }
     json_response(StatusCode::OK, v)
@@ -411,8 +456,11 @@ async fn contracts(
             Err(r) => return *r,
         },
     };
-    let list: Vec<Value> = lock(&app)
-        .contracts(template.as_deref(), party)
+    let found = match on_node(&app, None, |n| n.contracts(template.as_deref(), party)) {
+        Ok(f) => f,
+        Err(r) => return *r,
+    };
+    let list: Vec<Value> = found
         .iter()
         .map(|c| {
             json!({
@@ -433,7 +481,11 @@ async fn evidence(State(app): State<ApiState>, Path(id): Path<String>) -> Respon
         Ok(s) => s,
         Err(r) => return *r,
     };
-    match lock(&app).evidence(&sid) {
+    let found = match on_node(&app, None, |n| n.evidence(&sid)) {
+        Ok(f) => f,
+        Err(r) => return *r,
+    };
+    match found {
         Some(ev) => (
             [(header::CONTENT_TYPE, "application/octet-stream")],
             to_bytes(&ev),
@@ -447,7 +499,10 @@ async fn evidence(State(app): State<ApiState>, Path(id): Path<String>) -> Respon
 }
 
 async fn health(State(app): State<ApiState>) -> Response {
-    let (height, digest) = lock(&app).health();
+    let (height, digest) = match on_node(&app, None, |n| n.health()) {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
     json_response(
         StatusCode::OK,
         json!({ "height": height, "state_digest": hexfmt::encode(&digest) }),
@@ -458,10 +513,10 @@ async fn debug_held(State(app): State<ApiState>) -> Response {
     if !app.debug_held {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let held: Vec<String> = lock(&app)
-        .held()
-        .iter()
-        .map(|b| hexfmt::encode(b))
-        .collect();
+    let held = match on_node(&app, None, |n| n.held()) {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let held: Vec<String> = held.iter().map(|b| hexfmt::encode(b)).collect();
     json_response(StatusCode::OK, json!(held))
 }

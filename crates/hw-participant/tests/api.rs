@@ -8,7 +8,7 @@ use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::seal;
 use hw_crypto::traits::Attestor;
 use hw_ledger::evidence::verify_evidence;
-use hw_participant::{ApiState, InMemoryLink, Participant, router};
+use hw_participant::{ApiState, Domains, InMemoryLink, Participant, router};
 use hw_sequencer::{Sequencer, TestClock, make_genesis};
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
@@ -23,7 +23,7 @@ const START: u64 = 5_000_000_000;
 
 struct Rig {
     seq: Arc<Mutex<Sequencer>>,
-    node: Arc<Mutex<Participant>>,
+    domains: Arc<Mutex<Domains>>,
     router: Router,
 }
 
@@ -61,12 +61,14 @@ fn rig_with(mut config: Config, debug_held: bool) -> Rig {
         entropy(),
     )
     .unwrap();
-    let node = Arc::new(Mutex::new(node));
-    let router = router(ApiState {
-        node: node.clone(),
-        debug_held,
-    });
-    Rig { seq, node, router }
+    let state = ApiState::single(node, debug_held);
+    let domains = state.domains.clone();
+    let router = router(state);
+    Rig {
+        seq,
+        domains,
+        router,
+    }
 }
 
 fn rig() -> Rig {
@@ -94,10 +96,16 @@ impl Rig {
         (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
     }
 
+    fn on_node<T>(&self, f: impl FnOnce(&mut Participant) -> T) -> T {
+        let mut domains = self.domains.lock().unwrap();
+        let id = domains.resolve(None).unwrap();
+        f(domains.node_mut(&id).unwrap())
+    }
+
     /// Order what is queued and let the node verify it.
     fn settle(&self) {
         self.seq.lock().unwrap().tick();
-        self.node.lock().unwrap().sync(0).unwrap();
+        self.on_node(|n| n.sync(0).unwrap());
     }
 
     async fn party_with_lanes(&self, lanes: u64) -> String {
@@ -308,7 +316,7 @@ async fn health_reports_height_and_digest() {
     r.party_with_lanes(1).await;
     let (_, v2) = r.json("GET", "/v1/health", None).await;
     assert_eq!(v2["height"], 1);
-    let want = hexfmt::encode(&r.node.lock().unwrap().health().1);
+    let want = hexfmt::encode(&r.on_node(|n| n.health().1));
     assert_eq!(v2["state_digest"], want);
 }
 
