@@ -56,7 +56,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-01 Reassignment sizes
 - [x] P3-02 Reassignment round-trip benchmark
 - [x] P3-03 Domain scaling benchmark
-- [ ] P3-04 Accumulating authorization benchmark
+- [x] P3-04 Accumulating authorization benchmark
 - [ ] P3-05 Tuning: bench.reassign_count
 - [ ] P3-06 Tuning: reassign.wait_ms
 - [ ] P3-07 Tuning: limits.max_record_bytes
@@ -346,4 +346,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 `hw-bench domain-scaling --domains n` (and --list); keys domains.<n>.tps; compose profile `domains` adds domains 2 and 3. Quick (8 cores): 1 domain 1415 tps, 2 domains 2617 tps.
 Rows are results.domains[]; report section "Domain scaling" with the shared-core sentence (domain_scaling::SHARED_CORES).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-04 — d8d28f7
+
+accumulating.<k>-of-<n>.{envelope_bytes,create_bytes,wall_ms}, part of the static step. Round bytes: 2-of-3 1449, 5-of-7 2499; create 1059 / 2023; quick wall 1.5 / 2.2 ms (Apple host).
 Manual check: none; covered by ./scripts/preflight.sh
