@@ -32,7 +32,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P1-14 Mutation pass over the 0.3 ledger code
 - [x] P1-15 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Participant: one node per followed domain
-- [ ] P2-02 Participant API: domain selection, domains, links, registration relay
+- [x] P2-02 Participant API: domain selection, domains, links, registration relay
 - [ ] P2-03 Reassignment orchestrator and journal
 - [ ] P2-04 Orchestrator routes, resume on start and the pause switch
 - [ ] P2-05 hw CLI: --domain, domains, links, reassignments, register --relay
@@ -221,4 +221,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-01 — 9094135
 
 hw_participant::{Domains, DomainSpec, DomainSummary, parse_domains}; Domains::open(specs, &config, data_dir, clock, link_fn, entropy_fn) / single(node) / resolve / node(_mut) / ids / label_of / summaries / keystore. ApiState{domains: Arc<Mutex<Domains>>, debug_held}, ApiState::single; handlers go through on_node(state, None, f).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-02 — 593d339
+
+Routes GET /v1/domains, /v1/links?domain=, /v1/parties/{id}/registration ({registration}), POST /v1/registrations?domain= ({party_id, submission_id}). on_node(state, &query, f); 400 body {error, domains}.
 Manual check: none; covered by ./scripts/preflight.sh
