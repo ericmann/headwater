@@ -58,7 +58,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-03 Domain scaling benchmark
 - [x] P3-04 Accumulating authorization benchmark
 - [x] P3-05 Tuning: bench.reassign_count
-- [ ] P3-06 Tuning: reassign.wait_ms
+- [x] P3-06 Tuning: reassign.wait_ms
 - [ ] P3-07 Tuning: limits.max_record_bytes
 - [ ] P3-08 Evidence run and baselines for the 0.3 measurements
 - [ ] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
@@ -357,4 +357,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 bench.reassign_count 200 -> 400 (SPEC section 5 table now disagrees). Median wall s / p99 ms range: 200 (before) 14.7 / 533-572; 100 8.3 / 526-575; 400 27.4 / 561-571. Rate 15.5-16.7 round trips/s at every value; no failed run. Even 400 is under half a minute on this host.
 docs/tuning/reassign-count.md.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-06 — bfaf8c0
+
+reassign.wait_ms kept at 5000. POST /v1/reassign to answer, 50 moves: p99 111 ms at the 50 ms interval, 1020 ms at 1000 ms; same at wait 2000 and 10000; none answered Started. 3 x 1021 = 3064 < 5000.
+docs/tuning/reassign-wait.md.
 Manual check: none; covered by ./scripts/preflight.sh
