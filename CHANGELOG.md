@@ -19,6 +19,14 @@ Breaking: yes
 - A participant keeps one keystore for all its domains and relays a party's registration to another domain without signing it again.
 - The simulation runs several domains with clocks a year apart, ten new step kinds and six assign faults, checks invariants I9 to I12 with a sabotaged ledger for each of three, adds 32 multi-domain seeds and runs half of a soak multi-domain (`docs/testing/simulation.md`).
 - Mutation pass over the 0.3 ledger and contract code (`MUTANTS_SCOPE=reassign`): 125 mutants, every survivor killed (`docs/testing/mutants.md`).
+- A participant follows several domains (`participant.domains`): one node each over a shared keystore, with `<data>/<domain id>/batches.log` per domain; a 0.2 data directory is read as it is.
+- Participant routes take `?domain=`; new ones list domains and links, export and relay a registration, start a reassignment, reclaim one and show what left or arrived (`docs/api.md`).
+- New `hw` commands: `domains`, `links`, `link`, `reassign`, `reclaim`, `reassignments`, `register --relay`, `party registration` and `governance quantum-day --domains`.
+- The reassignment orchestrator keeps a journal, resumes what a restart interrupted, never reclaims unasked and retries a missing-registration refusal only when asked again.
+- `deploy/compose.network.yaml`: three domains and three participants; `scripts/demo.sh` brings up the topology each scenario needs.
+- Network scenarios S13 to S19 and S21, each with numbered assertions, negative controls and a golden transcript; S17 runs over compose only, S21 shows a known limitation.
+- The adversary reuses a key revealed on one domain on another, and re-attests a genuine bundle with its own key.
+- `scripts/smoke.sh` checks the network topology; `scripts/recovery.sh` finishes a reassignment across a participant restart and across a restart of the target's sequencer.
 
 ### Breaking changes
 
