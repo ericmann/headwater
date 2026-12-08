@@ -12,6 +12,13 @@ Breaking: yes
 - End-to-end benchmark parity: one load generator for every mode, its parameters on every result row, a fresh ledger per mode, and re-baselined `e2e.*` keys (`docs/bench/e2e-parity.md`). `hw-bench thresholds --only <prefix>`.
 - `scripts/bless-transcripts.sh` takes scenario ids, copies from an earlier run with `--from`, and refuses S1 to S12 without `--allow-legacy`.
 - Fixtures from the `v0.2.0` tag: a batch log that must replay to its digest, and the bytes of every 0.1 variant.
+- Domain links: governance records a peer domain's genesis, whether it is active and whether it accepts post-quantum moves only (`DomainLink`).
+- Reassignment: `Unassign` on the source, `Assign` on the target against attested evidence (seven ordered steps, a recorded `Refused` decision), and `Reclaim` on the source against that refusal.
+- `Template::reassigners` says who may move a contract, and the new `Swap` template settles two `Iou` transfers or neither.
+- Seven config keys: `domain.label`, `participant.domains`, `link.inbound`, `reassign.wait_ms`, `bench.domain_sweep`, `bench.reassign_count` and `sim.domains`.
+- A participant keeps one keystore for all its domains and relays a party's registration to another domain without signing it again.
+- The simulation runs several domains with clocks a year apart, ten new step kinds and six assign faults, checks invariants I9 to I12 with a sabotaged ledger for each of three, adds 32 multi-domain seeds and runs half of a soak multi-domain (`docs/testing/simulation.md`).
+- Mutation pass over the 0.3 ledger and contract code (`MUTANTS_SCOPE=reassign`): 125 mutants, every survivor killed (`docs/testing/mutants.md`).
 
 ### Breaking changes
 
