@@ -68,14 +68,14 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-02 Guide page: domains and links {stream: guide}
 - [x] P4-03 Guide page: reassignment {stream: guide}
 - [x] P4-04 Guide page: quantum day across domains {stream: guide}
-- [ ] P4-05 Guide page: accumulating authorization {stream: guide}
+- [~] P4-05 Guide page: accumulating authorization {stream: guide}
 - [ ] P4-06 Guide page: running the network {stream: guide}
 - [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
 - [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
 - [x] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
-- [~] P4-12 Spike: Daml-LF report {stream: daml-spike}
+- [x] P4-12 Spike: Daml-LF report {stream: daml-spike}
 - [ ] P4-13 Figures: Mermaid sources and their parse check
 - [ ] P4-14 scripts/figures.sh
 - [ ] P4-15 Phase 4 end: fresh clone and the CI dispatch
@@ -437,3 +437,14 @@ Manual check: none; covered by ./scripts/preflight.sh
 Wrote 19-quantum-day-across-domains.md in full (own day per domain, no cross-domain clock comparison, step 6 and the rule 11 exemption, reclaim and move from Static, PqOnly, `hw governance quantum-day --domains` incl. that it is not atomic). guide.rs and check-docs pass.
 Interpretation: the S19 diagram has no flow marker (not a required flow).
 Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-12 — 589180d
+
+docs/spikes/daml-lf.md answers SPEC 6.11, each statement marked [compiler], [reader] or [unverified].
+Measured: --target=2.1 build reads with identical form counts. Estimate: 56 forms (four templates), 112 (with stdlib), 136 stable defined.
+Found by comparing upstream files (unverified by tooling): daml_lf2.proto +41/-48/~37 fields from 3.3 snapshot to 3.4.0-rc2; the v3.5.0-snapshot.20260403.0 tree and assets carry no daml_lf protos.
+Recommendation: protocol rules first (value encoding, template identity, fetch authorization, Archive, reassigners/amount declaration), then a 56-form pure interpreter on --target=2.1 with differential tests.
+Interpretation: source-read facts are marked unverified; "forms to implement" sums expression, update, pattern, builtin and literal forms.
+Authorization mapping's Daml side is from model knowledge, no Daml ledger was run.
+Manual check: owner reads docs/spikes/daml-lf.md
+Manual check: NOT VERIFIED (human)
