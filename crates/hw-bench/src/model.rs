@@ -61,6 +61,26 @@ pub struct SizeRow {
     pub not_wired_into_ledger: bool,
 }
 
+/// The sizes of the records 0.3 adds, on one kind of lane (SPEC 6.7). Bytes of the
+/// canonical encoding.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReassignSizeRow {
+    pub lane: String,
+    /// The `DomainLink` envelope with the threshold of approvals; the same for every lane.
+    pub domain_link_bytes: u64,
+    pub unassign_bytes: u64,
+    /// The evidence bundle of an unassign in a batch of 1, 16 and 256 entries.
+    pub evidence_1_bytes: u64,
+    pub evidence_16_bytes: u64,
+    pub evidence_256_bytes: u64,
+    /// The `Assign` and `Reclaim` envelopes, carrying bundles from one-entry batches.
+    pub assign_bytes: u64,
+    pub reclaim_bytes: u64,
+    /// The share of the `Assign` envelope that is the source's ML-DSA-65 attestation,
+    /// in parts per million.
+    pub assign_attestation_share_ppm: u64,
+}
+
 /// Key and signature sizes of one scheme, measured from a real key and signature.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchemeRow {
@@ -213,6 +233,8 @@ pub struct Results {
     pub storage: Option<Vec<StorageRow>>,
     #[serde(default)]
     pub merkle: Option<Vec<MerkleRow>>,
+    #[serde(default)]
+    pub reassign_sizes: Option<Vec<ReassignSizeRow>>,
 }
 
 impl Results {

@@ -145,6 +145,48 @@ pub fn render(results: &Results) -> String {
         },
     );
 
+    section(
+        &mut out,
+        results,
+        "Reassignment record sizes",
+        Some(
+            "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm. Evidence is of an unassign in a batch of 1, 16 and 256 entries; the assign and the reclaim carry bundles from one-entry batches. The last column is the share of the assign that is the source's ML-DSA-65 attestation.",
+        ),
+        results.reassign_sizes.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "lane",
+                    "domain link",
+                    "unassign",
+                    "evidence, 1",
+                    "evidence, 16",
+                    "evidence, 256",
+                    "assign",
+                    "reclaim",
+                    "attestation share (ppm)",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.lane.clone(),
+                        r.domain_link_bytes.to_string(),
+                        r.unassign_bytes.to_string(),
+                        r.evidence_1_bytes.to_string(),
+                        r.evidence_16_bytes.to_string(),
+                        r.evidence_256_bytes.to_string(),
+                        r.assign_bytes.to_string(),
+                        r.reclaim_bytes.to_string(),
+                        r.assign_attestation_share_ppm.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
     out.push('\n');
     line(&mut out, "### Key and signature sizes per scheme");
     out.push('\n');
@@ -417,11 +459,16 @@ pub fn render(results: &Results) -> String {
 
 /// The measurement sections of the side-by-side report: heading, note and the key prefixes
 /// (as `hw_cli::benchkeys` names them) whose values belong in it.
-const SIDE_SECTIONS: [(&str, &str, &[&str]); 9] = [
+const SIDE_SECTIONS: [(&str, &str, &[&str]); 10] = [
     (
         "Measurement 1: bytes per transaction",
         "Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.",
         &["sizes.", "schemes."],
+    ),
+    (
+        "Reassignment record sizes",
+        "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm, and the share of the assign that is the source's attestation in parts per million.",
+        &["reassign_sizes."],
     ),
     (
         "Measurement 2: sign and verify time per scheme",

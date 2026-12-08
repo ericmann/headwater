@@ -73,6 +73,22 @@ memory_bytes = 33568694272
 "sizes.headwater-p256.authorization_bytes" = 209
 "sizes.headwater-p256.core_bytes" = 129
 "sizes.headwater-p256.envelope_bytes" = 351
+"reassign_sizes.ml-dsa-44.assign_attestation_share_ppm" = 369102
+"reassign_sizes.ml-dsa-44.assign_bytes" = 8965
+"reassign_sizes.ml-dsa-44.domain_link_bytes" = 15758
+"reassign_sizes.ml-dsa-44.evidence_16_bytes" = 6304
+"reassign_sizes.ml-dsa-44.evidence_1_bytes" = 6176
+"reassign_sizes.ml-dsa-44.evidence_256_bytes" = 6432
+"reassign_sizes.ml-dsa-44.reclaim_bytes" = 15045
+"reassign_sizes.ml-dsa-44.unassign_bytes" = 2690
+"reassign_sizes.p256.assign_attestation_share_ppm" = 766149
+"reassign_sizes.p256.assign_bytes" = 4319
+"reassign_sizes.p256.domain_link_bytes" = 15758
+"reassign_sizes.p256.evidence_16_bytes" = 3981
+"reassign_sizes.p256.evidence_1_bytes" = 3853
+"reassign_sizes.p256.evidence_256_bytes" = 4109
+"reassign_sizes.p256.reclaim_bytes" = 8076
+"reassign_sizes.p256.unassign_bytes" = 367
 
 [timings]
 "delegations.ml-dsa-65.verify_median_ns" = 270457

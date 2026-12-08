@@ -29,6 +29,7 @@ const HEADER: &str = "# Benchmark thresholds, written by `hw-bench thresholds` a
 /// transaction, and the bytes of a delegation.
 pub fn is_size_key(key: &str) -> bool {
     key.starts_with("sizes.")
+        || key.starts_with("reassign_sizes.")
         || key.starts_with("schemes.")
         || (key.starts_with("delegations.") && key.ends_with(".delegation_bytes"))
 }

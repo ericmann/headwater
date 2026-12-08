@@ -14,6 +14,7 @@ pub mod machine;
 pub mod median;
 pub mod model;
 pub mod primitives;
+pub mod reassign_sizes;
 pub mod report;
 pub mod sizes;
 pub mod slots;
@@ -66,7 +67,8 @@ pub fn write_results(dir: &Path, results: &Results) -> Result<(), String> {
     std::fs::write(&path, results.to_json()?).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
-/// Measurements 1, 2, 6 and the static part of 7, merged into `existing`. The machine
+/// Measurements 1, 2, 6, the static part of 7 and the reassignment sizes, merged into
+/// `existing`. The machine
 /// description and configuration snapshot are refreshed.
 pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Results, String> {
     let counts = sweeps::counts(quick);
@@ -75,6 +77,7 @@ pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Res
     results.config = snapshot(config);
     results.quick = quick;
     results.sizes = Some(sizes::measure_sizes()?);
+    results.reassign_sizes = Some(reassign_sizes::measure()?);
     results.schemes = Some(sizes::measure_schemes()?);
     results.primitives = Some(primitives::measure_primitives(counts)?);
     results.derivation = Some(primitives::measure_derivation(counts)?);

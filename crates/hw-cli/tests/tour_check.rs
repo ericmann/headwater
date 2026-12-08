@@ -344,6 +344,11 @@ fn the_key_grammar_agrees_with_the_benchmark_key_module() {
         "delegations": [{ "root_alg": "r", "delegation_bytes": 1, "verify_median_ns": 2, "verify_p99_ns": 3 }],
         "storage": [{ "mode": "m", "bytes_per_day": 1 }],
         "merkle": [{ "log2_n": 10, "extra_bytes": 1 }],
+        "reassign_sizes": [{
+            "lane": "l", "domain_link_bytes": 1, "unassign_bytes": 1,
+            "evidence_1_bytes": 1, "evidence_16_bytes": 1, "evidence_256_bytes": 1,
+            "assign_bytes": 1, "reclaim_bytes": 1, "assign_attestation_share_ppm": 1
+        }],
     });
     let keys = hw_cli::benchkeys::numeric_keys(&results);
     assert!(keys.len() >= 20, "{keys:?}");
