@@ -35,6 +35,8 @@ fn run_dir() -> &'static Path {
 fn transcripts() -> BTreeMap<String, Value> {
     registered()
         .iter()
+        // A compose-only scenario leaves no transcript in an in-process run.
+        .filter(|s| s.topology != hw_cli::demo::Topology::ComposeOnly)
         .map(|s| {
             let text = std::fs::read_to_string(run_dir().join(format!("{}.json", s.id))).unwrap();
             (s.id.to_string(), serde_json::from_str(&text).unwrap())

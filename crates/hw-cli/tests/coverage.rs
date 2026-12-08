@@ -4,7 +4,7 @@
 //! id in its scenario's code, the id holds in a passing run, and a negative control
 //! exists for it.
 
-use hw_cli::demo::{Mode, registered, run_selected};
+use hw_cli::demo::{Mode, Topology, registered, run_selected};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -13,10 +13,6 @@ fn repo_file(rel: &str) -> PathBuf {
         .join("../..")
         .join(rel)
 }
-
-/// Scenarios `docs/scenarios.md` describes that no code runs yet. The task that registers
-/// one removes it from this list.
-const NOT_YET_BUILT: &[&str] = &["S17"];
 
 /// `(scenario number, count of "- Expect:" lines)` in document order.
 fn expect_counts() -> Vec<(usize, usize)> {
@@ -37,16 +33,8 @@ fn expect_counts() -> Vec<(usize, usize)> {
     out
 }
 
-/// The `expect_counts` rows of the scenarios that are built.
-fn built_counts() -> Vec<(usize, usize)> {
-    expect_counts()
-        .into_iter()
-        .filter(|(n, _)| !NOT_YET_BUILT.contains(&format!("S{n}").as_str()))
-        .collect()
-}
-
 fn expected_ids() -> Vec<String> {
-    built_counts()
+    expect_counts()
         .into_iter()
         .flat_map(|(n, count)| (1..=count).map(move |k| format!("S{n}-E{k}")))
         .collect()
@@ -56,7 +44,7 @@ fn expected_ids() -> Vec<String> {
 fn every_expect_line_has_an_assertion_in_order() {
     let table = registered();
     let mut total = 0;
-    for (n, count) in built_counts() {
+    for (n, count) in expect_counts() {
         let id = format!("S{n}");
         let scenario = table
             .iter()
@@ -67,33 +55,18 @@ fn every_expect_line_has_an_assertion_in_order() {
         assert_eq!(have, want, "{id}");
         total += count;
     }
-    assert!(total >= 44, "only {total} expectations were checked");
+    assert_eq!(total, 97, "expectations checked");
 }
 
 #[test]
-fn not_yet_built_is_exactly_the_unregistered_scenarios() {
+fn every_scenario_in_scenarios_md_is_registered() {
     let registered: Vec<String> = registered().iter().map(|s| s.id.to_string()).collect();
     let headings: Vec<String> = expect_counts()
         .into_iter()
         .map(|(n, _)| format!("S{n}"))
         .collect();
     assert!(!headings.is_empty());
-    for id in NOT_YET_BUILT {
-        assert!(
-            headings.iter().any(|h| h == id),
-            "{id} has no heading in docs/scenarios.md"
-        );
-        assert!(
-            !registered.iter().any(|r| r == id),
-            "{id} is registered and still listed as not built"
-        );
-    }
-    for id in &headings {
-        assert!(
-            registered.contains(id) || NOT_YET_BUILT.contains(&id.as_str()),
-            "{id} is neither registered nor listed as not built"
-        );
-    }
+    assert_eq!(registered, headings);
 }
 
 #[test]
@@ -104,6 +77,25 @@ fn every_assertion_holds_in_a_passing_structured_transcript() {
     let mut seen: Vec<String> = Vec::new();
     for scenario in registered() {
         let id = scenario.id;
+        // A compose-only scenario cannot run here: its golden, blessed from a compose
+        // run, is the passing transcript.
+        if scenario.topology == Topology::ComposeOnly {
+            let golden =
+                std::fs::read_to_string(repo_file(&format!("docs/transcripts/{id}.txt"))).unwrap();
+            for assertion in scenario.assertions {
+                let held = format!("[{id}] assert {assertion} held:");
+                assert!(golden.lines().any(|l| l.starts_with(&held)), "{assertion}");
+                seen.push(assertion.to_string());
+            }
+            assert!(
+                golden
+                    .lines()
+                    .last()
+                    .unwrap()
+                    .starts_with(&format!("[{id}] PASS"))
+            );
+            continue;
+        }
         let text = std::fs::read_to_string(dir.path().join(format!("{id}.json"))).unwrap();
         let json: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(json["passed"], true, "{id}");

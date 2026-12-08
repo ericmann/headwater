@@ -10,6 +10,8 @@ use common::net::{NetRules, run_net_tampered};
 use hw_cli::client::ContractView;
 use hw_cli::demo::env::Who;
 use hw_cli::demo::net_env::Domain;
+use hw_cli::demo::s17::{self, Observations};
+use hw_cli::demo::transcript::Transcript;
 use hw_contracts::iou::IouArgs;
 use hw_types::batch::Entry;
 use hw_types::ids::{ContractId, PartyId};
@@ -574,4 +576,37 @@ fn negative_s21_e3() {
         Outcome::Rejected(Reject::UnknownDomain),
     );
     assert_control("S21", "S21-E3", rules);
+}
+
+/// S17 runs over compose only. Its judgement is a function of what it observed, so its
+/// controls alter a recording of a real run.
+fn judged(alter: impl FnOnce(&mut Observations)) -> Vec<String> {
+    let recording = include_str!("fixtures/S17.observations.json");
+    let mut observed = Observations::from_json(recording).unwrap();
+    alter(&mut observed);
+    let mut t = Transcript::with_title("S17", s17::TITLE);
+    t.register_assertions(s17::ASSERTIONS);
+    s17::judge(&observed, &mut t);
+    let passed = t.finish();
+    let dir = tempfile::tempdir().unwrap();
+    t.write_to(dir.path()).unwrap();
+    let run = common::tampered("S17", dir.path(), passed);
+    assert_eq!(run.passed, run.failed.is_empty());
+    run.failed
+}
+
+#[test]
+fn negative_s17_e1() {
+    assert!(judged(|_| ()).is_empty(), "the recording passes untouched");
+    // A second assign, as a resume that did not look would send.
+    let failed = judged(|o| o.assign_outcomes.push(Outcome::Accepted.to_u8()));
+    assert_eq!(failed, ["S17-E1"]);
+    // No restart: nothing was shown.
+    assert_eq!(judged(|o| o.reanchors = 0), ["S17-E1"]);
+}
+
+#[test]
+fn negative_s17_e2() {
+    let failed = judged(|o| o.active_on.push("coop".to_string()));
+    assert_eq!(failed, ["S17-E2"]);
 }

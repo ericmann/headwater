@@ -1,0 +1,10 @@
+[S17] t=<t0> Iou.Create by CU for M on coop
+[S17] t=<t0> outcome=Accepted batch=<batch>
+[S17] measured journal_states=Started then Unassigned then Assigned
+[S17] measured assigns_on_main=1
+[S17] measured active_on=main
+[S17] assert S17-E1 held: restarted, participant a sends the assign and main accepts it exactly once
+[S17] assert S17-E2 held: the contract is active on main and nowhere else
+[S17] measured elapsed_secs=<dur>
+[S17] expect held: the scenario finished within its time budget
+[S17] PASS the participant finishes what it started
