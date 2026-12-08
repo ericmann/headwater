@@ -24,5 +24,25 @@
     "dir": "docs/flights/headwater-0-2",
     "at": "2026-11-28T18:27:41.048Z"
   },
-  "breaking": false
+  "breaking": false,
+  "timeline": [
+    {
+      "event": "start",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-12-08T01:14:03.579Z"
+    }
+  ],
+  "harness": [
+    {
+      "name": "claude-code",
+      "version": "2.1.332"
+    }
+  ],
+  "offer": {
+    "stage": "plan",
+    "round": 0,
+    "progress": "-",
+    "count": 1
+  }
 }
