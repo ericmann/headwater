@@ -12,7 +12,7 @@ repository-code: "https://github.com/ericmann/headwater"
 # uncomment this block and fill in the year and the DOI or ePrint identifier.
 # preferred-citation:
 #   type: article
-#   title: "Post-Quantum Financial Ledgers at Contemporary Speed"
+#   title: "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed"
 #   authors:
 #     - family-names: Mann
 #       given-names: Eric
