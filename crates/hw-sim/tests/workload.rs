@@ -786,3 +786,42 @@ fn every_assign_step_code_is_reached_over_the_fixed_seeds() {
         assert!(seen.contains(code), "{code} never reached: {seen:?}");
     }
 }
+
+#[test]
+fn swap_settle_and_renew_are_emitted_and_predicted() {
+    // Predicted: I7 holds each submission to the oracle's answer, so a run with no
+    // violation is a run whose predictions all came true.
+    let mut accepted = BTreeSet::new();
+    for r in network_runs() {
+        assert!(
+            r.violations.is_empty(),
+            "seed {}: {:?}",
+            r.seed,
+            r.violations
+        );
+        let outcomes: std::collections::BTreeMap<_, _> = r
+            .batches
+            .iter()
+            .flat_map(|b| &b.entries)
+            .filter_map(|e| match &e.envelope {
+                Envelope::Submission(s) => Some((s.submission_id, e.outcome == 0)),
+                _ => None,
+            })
+            .collect();
+        for intent in &r.intents {
+            if intent
+                .submissions
+                .iter()
+                .any(|id| outcomes.get(id) == Some(&true))
+            {
+                accepted.insert(intent.kind);
+            }
+        }
+    }
+    for kind in [StepKind::SwapCreate, StepKind::Settle, StepKind::Renew] {
+        assert!(
+            accepted.contains(&kind),
+            "{kind:?} never accepted: {accepted:?}"
+        );
+    }
+}

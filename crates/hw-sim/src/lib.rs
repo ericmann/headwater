@@ -15,7 +15,7 @@ pub mod runner;
 pub mod workload;
 pub mod world;
 
-pub use faults::{Fault, FaultPlan, Planned};
+pub use faults::{AssignFault, Fault, FaultPlan, Planned};
 pub use invariants::NodeView;
 pub use model::{
     Decision, IouView, LaneKind, Model, ModelContract, ModelLane, ModelLink, Moved, contract_id,

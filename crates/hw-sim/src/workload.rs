@@ -66,9 +66,18 @@ const TAMPERED_PPM: u32 = 80_000;
 /// the source's own key this often.
 const SECOND_COPY_PPM: u32 = 400_000;
 /// How many times likelier a stakeholder is than a stranger to present an `Assign`.
-const STAKEHOLDER_WEIGHT: usize = 6;
+const STAKEHOLDER_WEIGHT: usize = 12;
+/// How many times likelier an undecided reassignment is to be presented than a decided
+/// one.
+const UNDECIDED_WEIGHT: usize = 8;
 /// How many times likelier a linked target is than an unlinked one for an `Unassign`.
 const LINKED_WEIGHT: usize = 5;
+/// At most this many swaps are open at once on a domain.
+const MAX_SWAPS: usize = 3;
+/// A swap's expiry, far enough off that most settle in time.
+const SWAP_EXPIRY_MS: u64 = 60_000;
+/// A renewed proposal's new expiry.
+const RENEW_EXPIRY_MS: u64 = 3_600_000;
 
 /// What one step does, without its arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -97,6 +106,9 @@ pub enum StepKind {
     Unassign,
     Assign,
     Reclaim,
+    SwapCreate,
+    Settle,
+    Renew,
 }
 
 impl StepKind {
@@ -121,8 +133,9 @@ impl StepKind {
         StepKind::MalformedBytes,
     ];
 
-    /// The kinds that need a second domain.
-    pub const NETWORK: [StepKind; 7] = [
+    /// The kinds drawn only in a world of several domains, so that one-domain runs stay
+    /// as they were.
+    pub const NETWORK: [StepKind; 10] = [
         StepKind::Link,
         StepKind::Unlink,
         StepKind::Relink,
@@ -130,17 +143,20 @@ impl StepKind {
         StepKind::Unassign,
         StepKind::Assign,
         StepKind::Reclaim,
+        StepKind::SwapCreate,
+        StepKind::Settle,
+        StepKind::Renew,
     ];
 
     /// Every kind: `LOCAL`, then `NETWORK`.
-    pub const ALL: [StepKind; 24] = {
-        let mut all = [StepKind::Link; 24];
+    pub const ALL: [StepKind; 27] = {
+        let mut all = [StepKind::Link; 27];
         let mut i = 0;
         while i < 17 {
             all[i] = StepKind::LOCAL[i];
             i += 1;
         }
-        while i < 24 {
+        while i < 27 {
             all[i] = StepKind::NETWORK[i - 17];
             i += 1;
         }
@@ -187,6 +203,9 @@ impl StepKind {
             StepKind::Unassign => 12,
             StepKind::Assign => 18,
             StepKind::Reclaim => 9,
+            StepKind::SwapCreate => 6,
+            StepKind::Settle => 8,
+            StepKind::Renew => 6,
         }
     }
 }
@@ -320,6 +339,27 @@ pub enum Step {
         lane: DelegationId,
         reassignment: ReassignmentId,
     },
+    /// One submission authorized by both parties.
+    SwapCreate {
+        party_a: PartyId,
+        party_b: PartyId,
+        iou_a: ContractId,
+        iou_b: ContractId,
+        expires_at: u64,
+    },
+    Settle {
+        by: PartyId,
+        swap: ContractId,
+        /// The simulated time the step was issued at, in microseconds.
+        at: u64,
+    },
+    Renew {
+        member: PartyId,
+        proposal: ContractId,
+        /// The simulated time the step was issued at, in microseconds.
+        at: u64,
+        expires_at: u64,
+    },
 }
 
 /// A named forgery the workload builds, and tells the oracle about.
@@ -448,7 +488,8 @@ impl Network<'_> {
                         contract: m.contract.id,
                         stakeholders: m.stakeholders(),
                         actor: *actor,
-                        bad_evidence: *forgery == Some(Forgery::Tampered),
+                        // Evidence for another target is bad evidence here.
+                        bad_evidence: *forgery == Some(Forgery::Tampered) || m.target != self.at,
                         // The forged unassign carries no authorization at all.
                         post_quantum: (second || m.post_quantum) && self.static_lane(lane),
                     },
@@ -476,6 +517,15 @@ impl Network<'_> {
             }
             local => expect(model, local),
         }
+    }
+
+    /// A party and a lane of the current domain that could present an `Assign`.
+    pub fn presenters(&self) -> Vec<(PartyId, DelegationId)> {
+        self.dirs[self.at]
+            .hosted()
+            .filter(|(p, _)| self.models[self.at].is_registered(p))
+            .flat_map(|(p, _)| self.assign_lanes(p).into_iter().map(move |l| (*p, l)))
+            .collect()
     }
 
     /// Open lanes of either kind a party may present an `Assign` on here. A fault leaves
@@ -530,8 +580,9 @@ impl Network<'_> {
                 }
             }
             StepKind::Relink => {
-                for peer in peers().filter(|p| model.link(&self.ids[*p]).is_some_and(|l| !l.active))
-                {
+                for peer in peers().filter(|p| {
+                    !dir.link_held(*p) && model.link(&self.ids[*p]).is_some_and(|l| !l.active)
+                }) {
                     out.push(Step::Relink {
                         peer,
                         inbound: Inbound::Any,
@@ -590,11 +641,14 @@ impl Network<'_> {
                         if !model.is_registered(party) {
                             continue;
                         }
-                        let weight = if stakeholders.contains(party) {
+                        let mut weight = if stakeholders.contains(party) {
                             STAKEHOLDER_WEIGHT
                         } else {
                             1
                         };
+                        if !model.inbound().contains_key(&m.reassignment) {
+                            weight *= UNDECIDED_WEIGHT;
+                        }
                         for lane in self.assign_lanes(party) {
                             for _ in 0..weight {
                                 out.push(Step::Assign {
@@ -638,6 +692,90 @@ impl Network<'_> {
                                 });
                             }
                         }
+                    }
+                }
+            }
+            StepKind::SwapCreate => {
+                let swaps = model
+                    .contracts()
+                    .values()
+                    .filter(|c| matches!(c, ModelContract::Swap { .. }))
+                    .count();
+                if swaps >= MAX_SWAPS {
+                    return out;
+                }
+                let ready = ready_parties(model, dir);
+                let leg = |party: &PartyId| {
+                    model
+                        .ious_of(party)
+                        .into_iter()
+                        .find(|i| !dir.contract_tainted(&i.id))
+                };
+                for a in &ready {
+                    for b in ready.iter().filter(|b| *b != a) {
+                        if let (Some(x), Some(y)) = (leg(a), leg(b)) {
+                            out.push(Step::SwapCreate {
+                                party_a: *a,
+                                party_b: *b,
+                                iou_a: x.id,
+                                iou_b: y.id,
+                                expires_at: dir.now() + SWAP_EXPIRY_MS * MICROS_PER_MS,
+                            });
+                        }
+                    }
+                }
+            }
+            StepKind::Settle => {
+                let ready = ready_parties(model, dir);
+                for (id, c) in model.contracts() {
+                    let ModelContract::Swap {
+                        party_a,
+                        party_b,
+                        iou_a,
+                        iou_b,
+                        expires_at,
+                    } = c
+                    else {
+                        continue;
+                    };
+                    let tainted = [id, iou_a, iou_b]
+                        .into_iter()
+                        .any(|c| dir.contract_tainted(c));
+                    if tainted || expires_at.abs_diff(dir.now()) <= dir.guard() {
+                        continue;
+                    }
+                    for by in [party_a, party_b] {
+                        if ready.contains(by) {
+                            out.push(Step::Settle {
+                                by: *by,
+                                swap: *id,
+                                at: dir.now(),
+                            });
+                        }
+                    }
+                }
+            }
+            StepKind::Renew => {
+                let ready = ready_parties(model, dir);
+                for (id, c) in model.proposals() {
+                    let ModelContract::Proposal {
+                        members,
+                        expires_at,
+                        ..
+                    } = c
+                    else {
+                        continue;
+                    };
+                    if dir.contract_tainted(&id) || expires_at.abs_diff(dir.now()) <= dir.guard() {
+                        continue;
+                    }
+                    for member in members.iter().filter(|m| ready.contains(m)) {
+                        out.push(Step::Renew {
+                            member: *member,
+                            proposal: id,
+                            at: dir.now(),
+                            expires_at: dir.now() + RENEW_EXPIRY_MS * MICROS_PER_MS,
+                        });
                     }
                 }
             }
@@ -736,6 +874,9 @@ impl Step {
             Step::Unassign { .. } => StepKind::Unassign,
             Step::Assign { .. } => StepKind::Assign,
             Step::Reclaim { .. } => StepKind::Reclaim,
+            Step::SwapCreate { .. } => StepKind::SwapCreate,
+            Step::Settle { .. } => StepKind::Settle,
+            Step::Renew { .. } => StepKind::Renew,
         }
     }
 }
@@ -757,6 +898,7 @@ pub struct Directory {
     /// lane supersedes it, so a step that depends on the lane staying open is not generated.
     tainted_parties: BTreeSet<PartyId>,
     tainted_reassignments: BTreeSet<ReassignmentId>,
+    held_links: BTreeSet<usize>,
 }
 
 impl Directory {
@@ -828,6 +970,20 @@ impl Directory {
 
     pub fn reassignment_tainted(&self, reassignment: &ReassignmentId) -> bool {
         self.tainted_reassignments.contains(reassignment)
+    }
+
+    /// Hold off linking `peer` again while a submission that expects it unlinked is on
+    /// its way.
+    pub fn hold_link(&mut self, peer: usize) {
+        self.held_links.insert(peer);
+    }
+
+    pub fn release_link(&mut self, peer: usize) {
+        self.held_links.remove(&peer);
+    }
+
+    pub fn link_held(&self, peer: usize) -> bool {
+        self.held_links.contains(&peer)
     }
 
     pub fn taint_party(&mut self, party: PartyId) {
@@ -922,6 +1078,12 @@ impl Generator {
     /// Whether this run schedules a quantum day at all.
     pub fn plans_a_quantum_day(&self) -> bool {
         self.quantum_day_planned
+    }
+
+    /// A quantum day was scheduled on this domain by a fault; the workload schedules no
+    /// second one.
+    pub fn note_quantum_day(&mut self) {
+        self.quantum_day_scheduled = true;
     }
 
     /// The steps taken so far.
@@ -1320,7 +1482,10 @@ impl Generator {
             | StepKind::Relay
             | StepKind::Unassign
             | StepKind::Assign
-            | StepKind::Reclaim => {}
+            | StepKind::Reclaim
+            | StepKind::SwapCreate
+            | StepKind::Settle
+            | StepKind::Renew => {}
         }
         out
     }

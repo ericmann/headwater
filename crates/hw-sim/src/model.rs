@@ -6,7 +6,8 @@
 //! ledger cannot hide in the model too.
 
 use hw_contracts::iou::{IouArgs, TransferArgs};
-use hw_contracts::proposal::{Action, MemberArg};
+use hw_contracts::proposal::{Action, MemberArg, RenewArg};
+use hw_contracts::swap::SwapArgs;
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_crypto::hash::h;
 use hw_types::batch::Evidence;
@@ -75,6 +76,13 @@ pub enum ModelContract {
         amount: u64,
         expires_at: u64,
         approvals: Vec<PartyId>,
+    },
+    Swap {
+        party_a: PartyId,
+        party_b: PartyId,
+        iou_a: ContractId,
+        iou_b: ContractId,
+        expires_at: u64,
     },
 }
 
@@ -459,6 +467,20 @@ impl Model {
                         );
                     }
                 }
+                "Swap" => {
+                    if let Some(a) = decode::<SwapArgs>(args) {
+                        self.create(
+                            sid,
+                            ModelContract::Swap {
+                                party_a: a.party_a,
+                                party_b: a.party_b,
+                                iou_a: a.iou_a,
+                                iou_b: a.iou_b,
+                                expires_at: a.expires_at,
+                            },
+                        );
+                    }
+                }
                 _ => {}
             },
             Command::Exercise {
@@ -594,6 +616,66 @@ impl Model {
             }
             (ModelContract::Proposal { .. }, "Expire") => {
                 self.contracts.remove(target);
+            }
+            (
+                ModelContract::Proposal {
+                    treasury,
+                    treasury_party,
+                    members,
+                    threshold,
+                    proposer,
+                    owner,
+                    amount,
+                    ..
+                },
+                "Renew",
+            ) => {
+                if let Some(renew) = decode::<RenewArg>(args) {
+                    self.contracts.remove(target);
+                    self.contracts.insert(
+                        contract_id(sid, 0),
+                        ModelContract::Proposal {
+                            treasury: *treasury,
+                            treasury_party: *treasury_party,
+                            members: members.clone(),
+                            threshold: *threshold,
+                            proposer: *proposer,
+                            owner: *owner,
+                            amount: *amount,
+                            expires_at: renew.expires_at,
+                            approvals: Vec::new(),
+                        },
+                    );
+                }
+            }
+            (
+                ModelContract::Swap {
+                    party_a,
+                    party_b,
+                    iou_a,
+                    iou_b,
+                    ..
+                },
+                "Settle",
+            ) => {
+                self.contracts.remove(target);
+                // The two transfers create in this order, in one transaction.
+                for (index, (leg, new_owner)) in
+                    [(iou_a, party_b), (iou_b, party_a)].into_iter().enumerate()
+                {
+                    if let Some(ModelContract::Iou { issuer, amount, .. }) =
+                        self.contracts.remove(leg)
+                    {
+                        self.contracts.insert(
+                            contract_id(sid, index as u32),
+                            ModelContract::Iou {
+                                issuer,
+                                owner: *new_owner,
+                                amount,
+                            },
+                        );
+                    }
+                }
             }
             _ => {}
         }

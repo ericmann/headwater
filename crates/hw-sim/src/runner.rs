@@ -3,7 +3,7 @@
 //! Executes a generated workload against the world, step by step, and records what
 //! happened. The runner reads no clock and no randomness outside `SimRng`.
 
-use crate::faults::{Fault, FaultPlan};
+use crate::faults::{AssignFault, Fault, FaultPlan};
 use crate::invariants::{
     IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6, check_i7,
 };
@@ -13,7 +13,8 @@ use crate::rng::SimRng;
 use crate::workload::{Directory, Forgery, Generator, Move, Network, Step, StepKind};
 use crate::world::World;
 use hw_contracts::iou::{IouArgs, TransferArgs};
-use hw_contracts::proposal::{Action, MemberArg};
+use hw_contracts::proposal::{Action, MemberArg, RenewArg};
+use hw_contracts::swap::{ByArg, SwapArgs};
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_ledger::Applier;
 use hw_ledger::build::{
@@ -52,6 +53,10 @@ const DRAIN_SLACK_ROUNDS: u64 = 4;
 const DRAIN_QUIET_ROUNDS: u32 = 5;
 /// The amount of the command an invalid step carries.
 const PROBE_AMOUNT: u64 = 1;
+/// A held `Assign` arrives this many steps later.
+const ASSIGN_HOLD_STEPS: u64 = 3;
+/// How far past its notice a fault's quantum day takes effect, in milliseconds.
+const FAULT_DAY_MARGIN_MS: u64 = 10;
 
 /// The knobs of one run; they default to `Config.sim` and a caller may override them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +203,9 @@ struct Runner {
     moves: std::collections::BTreeMap<ReassignmentId, Move>,
     /// The expectation of each link record sent, by its nonce.
     links_sent: std::collections::BTreeMap<[u8; 16], (u64, Expect)>,
+    /// Links held unlinked while a delayed `Assign` is on its way: until which step, on
+    /// which domain, for which peer.
+    held_links: Vec<(u64, usize, usize)>,
     work: SimRng,
     timing: SimRng,
     signing: SimRng,
@@ -298,6 +306,7 @@ pub fn run(
         ids,
         moves: std::collections::BTreeMap::new(),
         links_sent: std::collections::BTreeMap::new(),
+        held_links: Vec::new(),
         work,
         timing: SimRng::new(seed, TIMING_STREAM),
         signing: SimRng::new(seed, SIGNING_STREAM),
@@ -377,6 +386,7 @@ impl Runner {
             self.current_step = Some(step_no);
             let outcome = catch_unwind(AssertUnwindSafe(|| {
                 self.start_step(step_no)?;
+                let step = self.assign_fault(index, step_no, step.clone())?;
                 self.carry_out(index, &step)?;
                 self.settle()
             }));
@@ -458,6 +468,178 @@ impl Runner {
         Some((step, expected))
     }
 
+    /// What the oracle says about `step` on the current domain, as it stands now.
+    fn expectation(&self, step: &Step) -> Expect {
+        let moves: Vec<Move> = self.moves.values().cloned().collect();
+        let network = Network {
+            at: self.at,
+            ids: &self.ids,
+            models: self.nets.iter().map(|n| &n.model).collect(),
+            dirs: self.nets.iter().map(|n| &n.dir).collect(),
+            moves: &moves,
+        };
+        network.expect(step)
+    }
+
+    fn note_fault(&mut self, step_no: u64, fault: AssignFault, detail: String) {
+        self.faults.push(FaultRecord {
+            step_no,
+            kind: fault.name().to_string(),
+            detail,
+        });
+    }
+
+    /// Roll a fault for an `Assign` step and put it in place, returning the step to
+    /// carry out. Any other step is returned as it is.
+    fn assign_fault(&mut self, index: usize, step_no: u64, step: Step) -> Result<Step, Fail> {
+        let Step::Assign {
+            actor,
+            reassignment,
+            forgery: None,
+            ..
+        } = step
+        else {
+            return Ok(step);
+        };
+        // Two kinds only mean something for an assign that would be accepted now, and
+        // are preferred when they fire for one, since such assigns are the rarest.
+        let accepted = self.intents[index].expect == Expect::Accepted;
+        let fired = self.plan.roll_assign();
+        let preference = [
+            AssignFault::DelayedPastUnlink,
+            AssignFault::QuantumDayBetween,
+            AssignFault::CrashBefore,
+            AssignFault::WrongDomain,
+            AssignFault::Duplicated,
+            AssignFault::Dropped,
+        ];
+        let chosen = preference.into_iter().find(|f| {
+            let needs_accepted = matches!(
+                f,
+                AssignFault::DelayedPastUnlink | AssignFault::QuantumDayBetween
+            );
+            fired.contains(f) && (accepted || !needs_accepted)
+        });
+        let Some(fault) = chosen else {
+            return Ok(step);
+        };
+        let Some(node) = self.nets[self.at].dir.host_of(&actor) else {
+            return Ok(step);
+        };
+        let Some(source) = self.moves.get(&reassignment).map(|m| m.source) else {
+            return Ok(step);
+        };
+        let assign = |actor, lane| Step::Assign {
+            actor,
+            lane,
+            reassignment,
+            forgery: None,
+        };
+        match fault {
+            AssignFault::Dropped => {
+                self.world.inject_in(node, self.at, Fault::Drop)?;
+                self.note_fault(step_no, fault, format!("participant {node}"));
+            }
+            AssignFault::Duplicated => {
+                self.world.inject_in(node, self.at, Fault::Duplicate)?;
+                self.note_fault(step_no, fault, format!("participant {node}"));
+            }
+            AssignFault::DelayedPastUnlink => {
+                self.world.inject_in(
+                    node,
+                    self.at,
+                    Fault::HoldLate {
+                        steps: ASSIGN_HOLD_STEPS,
+                    },
+                )?;
+                let mut nonce = [0u8; 16];
+                self.signing.fill(&mut nonce);
+                self.link(source, Inbound::Any, false, nonce, false)
+                    .map_err(|_| Fail::Error("the unlink was refused".into()))?;
+                self.nets[self.at].dir.hold_link(source);
+                self.held_links
+                    .push((step_no + ASSIGN_HOLD_STEPS, self.at, source));
+                self.intents[index].expect =
+                    Expect::Rejected(hw_types::reject::Reject::UnknownDomain);
+                self.note_fault(step_no, fault, format!("unlinked d{source}"));
+            }
+            AssignFault::WrongDomain => {
+                let target = self.at;
+                for other in (0..self.nets.len()).filter(|d| *d != target) {
+                    self.at = other;
+                    let moves: Vec<Move> = self.moves.values().cloned().collect();
+                    let presenters = Network {
+                        at: other,
+                        ids: &self.ids,
+                        models: self.nets.iter().map(|n| &n.model).collect(),
+                        dirs: self.nets.iter().map(|n| &n.dir).collect(),
+                        moves: &moves,
+                    }
+                    .presenters();
+                    if let Some((actor, lane)) = presenters.first().copied() {
+                        let moved = assign(actor, lane);
+                        self.intents[index].domain = other;
+                        self.intents[index].step = moved.clone();
+                        self.intents[index].expect = self.expectation(&moved);
+                        self.note_fault(step_no, fault, format!("sent to d{other}, not d{target}"));
+                        return Ok(moved);
+                    }
+                }
+                self.at = target;
+            }
+            AssignFault::CrashBefore => {
+                // After a restart only a `Static` lane is sure to sign again.
+                let here = &self.nets[self.at];
+                let fixed = here
+                    .model
+                    .lanes_of(&actor)
+                    .into_iter()
+                    .find(|(id, l)| {
+                        l.kind == LaneKind::Static
+                            && l.status == hw_types::records::LaneStatus::Open
+                            && !here.dir.is_pinned(id)
+                            && !here.dir.lane_tainted(id)
+                            && here.dir.now().saturating_add(here.dir.guard()) <= l.not_after
+                    })
+                    .map(|(id, _)| id);
+                let Some(fixed) = fixed else {
+                    return Ok(step);
+                };
+                let kept = self.at;
+                self.restart_participant(node, step_no)?;
+                self.at = kept;
+                self.note_fault(step_no, fault, format!("participant {node}"));
+                let again = assign(actor, fixed);
+                self.intents[index].step = again.clone();
+                self.intents[index].expect = self.expectation(&again);
+                return Ok(again);
+            }
+            AssignFault::QuantumDayBetween => {
+                if self.nets[self.at].model.quantum_day().is_some() {
+                    return Ok(step);
+                }
+                let wait = self
+                    .config
+                    .quantum_day
+                    .min_notice_ms
+                    .saturating_add(FAULT_DAY_MARGIN_MS);
+                let here = self.at;
+                let now = self.world.node_in(0, here).now_micros();
+                self.schedule_quantum_day(now.saturating_add(wait * MICROS_PER_MS))
+                    .map_err(|_| Fail::Error("the quantum day was refused".into()))?;
+                self.nets[here].generator.note_quantum_day();
+                // The record is ordered, then time passes its effective time.
+                self.settle()?;
+                self.world.advance_ms(wait);
+                self.settle()?;
+                self.at = here;
+                self.note_fault(step_no, fault, format!("on d{here}"));
+                self.intents[index].expect = self.expectation(&step);
+            }
+        }
+        Ok(step)
+    }
+
     /// Carry out one step, queueing a retry when no lane is available.
     fn carry_out(&mut self, index: usize, step: &Step) -> Result<(), Fail> {
         match self.run_step(index, step) {
@@ -465,6 +647,7 @@ impl Runner {
             Err(Failure::Busy) => {
                 // It is sent after a later tick, perhaps after later steps have run.
                 self.taint_after(step);
+                self.delayed(index);
                 self.retries.push(Retry {
                     intent: index,
                     step: step.clone(),
@@ -503,6 +686,9 @@ impl Runner {
             Step::Unassign { actor, .. }
             | Step::Assign { actor, .. }
             | Step::Reclaim { actor, .. } => Some(*actor),
+            Step::SwapCreate { party_a, .. } => Some(*party_a),
+            Step::Settle { by, .. } => Some(*by),
+            Step::Renew { member, .. } => Some(*member),
             _ => None,
         }
     }
@@ -510,6 +696,13 @@ impl Runner {
     /// Deliver what is due, then roll this step's faults and put them in place.
     fn start_step(&mut self, step_no: u64) -> Result<(), Fail> {
         self.world.release_due(step_no, false)?;
+        for (until, d, peer) in std::mem::take(&mut self.held_links) {
+            if until < step_no {
+                self.nets[d].dir.release_link(peer);
+            } else {
+                self.held_links.push((until, d, peer));
+            }
+        }
         let domains = self.nets.len();
         let step_domain = self.at;
         for planned in self.plan.roll() {
@@ -695,8 +888,37 @@ impl Runner {
         self.intents[index].submissions.extend(ids);
     }
 
+    /// The legs of a swap, which a settle that arrives late would move.
+    fn taint_legs(&mut self, swap: &ContractId) {
+        let net = &mut self.nets[self.at];
+        if let Some(ModelContract::Swap { iou_a, iou_b, .. }) = net.model.contract(swap) {
+            let (a, b) = (*iou_a, *iou_b);
+            net.dir.taint_contract(a);
+            net.dir.taint_contract(b);
+        }
+    }
+
+    /// A network command that arrives late may meet a state in which it is valid: a
+    /// registration relayed, a link restored, a proposal lapsed. All that can then be
+    /// held of it is that it takes effect at most once.
+    fn delayed(&mut self, index: usize) {
+        let unlinked = self.faults.iter().any(|f| {
+            f.step_no == self.intents[index].step_no
+                && f.kind == AssignFault::DelayedPastUnlink.name()
+        });
+        if StepKind::NETWORK.contains(&self.intents[index].kind) && !unlinked {
+            self.intents[index].expect = Expect::Accepted;
+            self.faults.push(FaultRecord {
+                step_no: self.intents[index].step_no,
+                kind: "delayed".to_string(),
+                detail: "a network command was sent late or sent again".to_string(),
+            });
+        }
+    }
+
     /// `taint_after` for the step of an intent, on that intent's domain.
     fn taint_intent(&mut self, index: usize) {
+        self.delayed(index);
         let step = self.intents[index].step.clone();
         let here = self.at;
         self.at = self.intents[index].domain;
@@ -707,6 +929,9 @@ impl Runner {
     /// A command that was dropped or held can still arrive, or be sent again, later: the
     /// workload stops depending on the exact state of what it names.
     fn taint_after(&mut self, step: &Step) {
+        if let Step::Settle { swap, .. } = step {
+            self.taint_legs(swap);
+        }
         let dir = &mut self.nets[self.at].dir;
         if let Some(party) = Self::acting_party(step) {
             dir.taint_party(party);
@@ -724,6 +949,18 @@ impl Runner {
             | Step::ClassicalAfterCutover { lane, .. }
             | Step::SpentKey { lane, .. } => dir.taint_lane(*lane),
             Step::Unassign { contract, .. } => dir.taint_contract(*contract),
+            Step::SwapCreate {
+                party_b,
+                iou_a,
+                iou_b,
+                ..
+            } => {
+                dir.taint_party(*party_b);
+                dir.taint_contract(*iou_a);
+                dir.taint_contract(*iou_b);
+            }
+            Step::Settle { swap, .. } => dir.taint_contract(*swap),
+            Step::Renew { proposal, .. } => dir.taint_contract(*proposal),
             Step::Assign {
                 lane, reassignment, ..
             }
@@ -753,6 +990,9 @@ impl Runner {
         if let Step::TreasuryCreate { members, .. } = step {
             signers.extend(members.iter().copied());
         }
+        if let Step::SwapCreate { party_b, .. } = step {
+            signers.push(*party_b);
+        }
         for party in signers {
             if let Some(n) = self.nets[self.at].dir.host_of(&party)
                 && self.world.feed_held_in(n, self.at)
@@ -781,6 +1021,7 @@ impl Runner {
                 .any(|f| matches!(f, Fault::Drop | Fault::HoldLate { .. }))
             {
                 self.taint_after(step);
+                self.delayed(intent);
             }
         }
         result
@@ -1024,6 +1265,49 @@ impl Runner {
                 lane,
                 reassignment,
             } => self.reclaim(actor, *lane, reassignment),
+            Step::SwapCreate {
+                party_a,
+                party_b,
+                iou_a,
+                iou_b,
+                expires_at,
+            } => {
+                let command = Command::Create {
+                    template: "Swap".into(),
+                    args: SwapArgs {
+                        party_a: *party_a,
+                        party_b: *party_b,
+                        iou_a: *iou_a,
+                        iou_b: *iou_b,
+                        expires_at: *expires_at,
+                    }
+                    .to_bytes(),
+                };
+                self.multi_party(&[*party_a, *party_b], command)
+            }
+            Step::Settle { by, swap, .. } => self.command(
+                by,
+                Self::exercise(*swap, "Settle", ByArg { by: *by }.to_bytes()),
+                None,
+            ),
+            Step::Renew {
+                member,
+                proposal,
+                expires_at,
+                ..
+            } => self.command(
+                member,
+                Self::exercise(
+                    *proposal,
+                    "Renew",
+                    RenewArg {
+                        member: *member,
+                        expires_at: *expires_at,
+                    }
+                    .to_bytes(),
+                ),
+                None,
+            ),
         }
     }
 
@@ -1243,10 +1527,27 @@ impl Runner {
             }
             .to_bytes(),
         };
+        let signers: Vec<PartyId> = std::iter::once(treasury_party)
+            .chain(members.iter())
+            .copied()
+            .collect();
+        self.multi_party(&signers, command)
+    }
+
+    /// One submission with an authorization from each of `parties`, sent by the first's
+    /// participant.
+    fn multi_party(
+        &mut self,
+        parties: &[PartyId],
+        command: Command,
+    ) -> Result<Vec<SubmissionId>, Failure> {
+        let first = parties
+            .first()
+            .ok_or_else(|| Failure::Other("nobody signs".into()))?;
         let sid = self.fresh_submission_id();
         let max_seq = self.max_sequencing_time();
         let mut auths = Vec::new();
-        for party in std::iter::once(treasury_party).chain(members.iter()) {
+        for party in parties {
             let node = self.host(party)?;
             auths.push(
                 self.world
@@ -1254,7 +1555,7 @@ impl Runner {
                     .authorize(*party, sid, max_seq, &command)?,
             );
         }
-        let lead = self.host(treasury_party)?;
+        let lead = self.host(first)?;
         let domain = self.world.node_in(lead, self.at).state().domain;
         let submission = new_submission(domain, sid, max_seq, command, auths);
         self.world

@@ -141,6 +141,46 @@ pub fn expect(model: &Model, step: &Step) -> Expect {
         | Step::Unassign { .. }
         | Step::Assign { .. }
         | Step::Reclaim { .. } => Expect::Accepted,
+        // PROTO 10, Swap: a create authorized by both parties.
+        Step::SwapCreate { .. } => Expect::Accepted,
+        // PROTO 10, Swap.Settle: before the expiry, with each party still owning its leg.
+        Step::Settle { swap, at, .. } => match model.contract(swap) {
+            Some(ModelContract::Swap {
+                party_a,
+                party_b,
+                iou_a,
+                iou_b,
+                expires_at,
+            }) => {
+                let owns = |id, party| matches!(model.contract(id), Some(ModelContract::Iou { owner, .. }) if owner == party);
+                if *at < *expires_at && owns(iou_a, party_a) && owns(iou_b, party_b) {
+                    Expect::Accepted
+                } else {
+                    Expect::Rejected(Reject::ChoiceFailed)
+                }
+            }
+            _ => Expect::Rejected(Reject::ContractNotActive),
+        },
+        // PROTO 10, Proposal.Renew: only a lapsed proposal, only to a later time.
+        Step::Renew {
+            member,
+            proposal,
+            at,
+            expires_at: new_expiry,
+        } => match model.contract(proposal) {
+            Some(ModelContract::Proposal {
+                members,
+                expires_at,
+                ..
+            }) => {
+                if members.contains(member) && *at >= *expires_at && *new_expiry > *at {
+                    Expect::Accepted
+                } else {
+                    Expect::Rejected(Reject::ChoiceFailed)
+                }
+            }
+            _ => Expect::Rejected(Reject::ContractNotActive),
+        },
     }
 }
 
