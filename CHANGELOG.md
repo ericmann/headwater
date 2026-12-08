@@ -27,6 +27,10 @@ Breaking: yes
 - Network scenarios S13 to S19 and S21, each with numbered assertions, negative controls and a golden transcript; S17 runs over compose only, S21 shows a known limitation.
 - The adversary reuses a key revealed on one domain on another, and re-attests a genuine bundle with its own key.
 - `scripts/smoke.sh` checks the network topology; `scripts/recovery.sh` finishes a reassignment across a participant restart and across a restart of the target's sequencer.
+- Benchmarks for the network: reassignment record sizes (gated exactly), reassignment round trips and latency, domain scaling over one to three domains on one host, and the bytes and time of an accumulating-authorization round; baselines and `docs/bench/RESULTS.md` from three full runs.
+- Tuning (`docs/tuning/`): `bench.reassign_count` is now 400 (the specification's table still says 200); `reassign.wait_ms` stays 5000 and `limits.max_record_bytes` stays 65536 against a largest `Reclaim` of 15045 bytes.
+- Claims C-39 to C-85 cover the network; C-36 ("no cross-domain reassignment") is marked superseded; the storyboard's limits sentence says what still holds.
+- The README describes the network and how to run S18 by script or by hand; `docs/api.md` states the statuses of the reassignment routes as the handlers answer.
 
 ### Breaking changes
 
