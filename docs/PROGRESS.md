@@ -61,7 +61,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-06 Tuning: reassign.wait_ms
 - [x] P3-07 Tuning: limits.max_record_bytes
 - [x] P3-08 Evidence run and baselines for the 0.3 measurements
-- [ ] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
+- [x] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
 - [ ] P3-10 README and API reference for the network
 - [ ] P3-11 Phase 3 end: preflight with the benchmark, push
 - [ ] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
@@ -376,4 +376,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 evidence.sh 43m11s exit 0 (commit c2cc050). Medians: reassign.coop-main 16.02/s, p50 293 ms, p99 562 ms; domains.1/2/3 1045/2051/2718 tps; accumulating wall 1.44/2.52 ms; e2e p256 1046, ed25519 1733, direct-ecdsa 1052, mldsa44 1273.
 thresholds.rs gates reassign/domains rates. New [full]/[quick]/[timings] keys come from the Apple host; [machine] still names the AMD box.
 RESULTS.md CPU model is "unknown" (Linux VM).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-09 — 9159d37
+
+CLAIMS.md C-39..C-85 added (C-39 reassignment, replaces C-36; limitations C-54..C-57). kind `superseded by C-nn` accepted by claims.rs. Storyboard limits sentence now "There is no payload confidentiality inside a domain."
+Guide pages 10, 14 and guide/README still state "no cross-domain reassignment"/C-36: to fix in Phase 4.
 Manual check: none; covered by ./scripts/preflight.sh
