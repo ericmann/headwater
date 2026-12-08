@@ -66,14 +66,14 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-11 Phase 3 end: preflight with the benchmark, push
 - [x] P4-01 Guide skeleton for 0.3: pages, flows, names, glossary, code map
 - [x] P4-02 Guide page: domains and links {stream: guide}
-- [ ] P4-03 Guide page: reassignment {stream: guide}
+- [~] P4-03 Guide page: reassignment {stream: guide}
 - [ ] P4-04 Guide page: quantum day across domains {stream: guide}
 - [ ] P4-05 Guide page: accumulating authorization {stream: guide}
 - [ ] P4-06 Guide page: running the network {stream: guide}
 - [ ] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
 - [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
-- [~] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
+- [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
 - [ ] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
 - [ ] P4-12 Spike: Daml-LF report {stream: daml-spike}
 - [ ] P4-13 Figures: Mermaid sources and their parse check
@@ -406,3 +406,11 @@ Manual check: none; covered by ./scripts/preflight.sh
 Wrote 17-domains-and-links.md in full (record, signing input, five conditions with link_rule_n tests, replacement/unlink, one-way, trust, topology flowchart; flow kept). guide.rs and check-docs pass.
 Interpretation: "federated" defined once on the page per the owner's wording (independently governed domains joined by chosen links, not federated Byzantine agreement); flowchart shows the links establish_links records; condition 4 states the genesis threshold as the code has it.
 Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-10 — e953098
+
+Daml sources (Iou, Treasury+Proposal in one module, Swap), build-dar.sh, DAR and transcript committed; report section "Compiling the four templates".
+damlc 3.4.11 ran with no JVM and --network none in debian:bookworm-slim (digest pinned); DAR 417086 bytes, sha256 8fb1974e...e1ec, reproducible on this host (x86_64 not run).
+Interpretation: release tarball pinned by version+SHA-256 inside a digest-pinned base image; enum Action became ProposedAction/IouTerms; Renew takes newExpiresAt.
+SDK tarball (772 MB) is cached outside git (DAML_SDK_CACHE, default out/daml-sdk-cache).
+Manual check: owner reads docs/spikes/daml-lf.md
