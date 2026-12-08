@@ -59,7 +59,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P3-04 Accumulating authorization benchmark
 - [x] P3-05 Tuning: bench.reassign_count
 - [x] P3-06 Tuning: reassign.wait_ms
-- [ ] P3-07 Tuning: limits.max_record_bytes
+- [x] P3-07 Tuning: limits.max_record_bytes
 - [ ] P3-08 Evidence run and baselines for the 0.3 measurements
 - [ ] P3-09 Claims C-39 on, C-36 superseded, the storyboard sentence
 - [ ] P3-10 README and API reference for the network
@@ -363,4 +363,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 reassign.wait_ms kept at 5000. POST /v1/reassign to answer, 50 moves: p99 111 ms at the 50 ms interval, 1020 ms at 1000 ms; same at wait 2000 and 10000; none answered Started. 3 x 1021 = 3064 < 5000.
 docs/tuning/reassign-wait.md.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-07 — 569f969
+
+limits.max_record_bytes stays 65536 (before and after): Reclaim on ml-dsa-44 15045 bytes; largest record in S13-S21 (S17 not measured) 15758, a DomainLink. Not raised, so no claim.
+docs/tuning/record-bytes.md.
 Manual check: none; covered by ./scripts/preflight.sh
