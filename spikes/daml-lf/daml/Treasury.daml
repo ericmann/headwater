@@ -1,0 +1,106 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | Mirrors @crates/hw-contracts/src/treasury.rs@ and @proposal.rs@ choice for choice.
+-- Both templates are in one module because each refers to the other.
+module Treasury where
+
+import DA.List (unique)
+
+import Iou
+
+data IouTerms = IouTerms with
+    owner : Party
+    amount : Int
+  deriving (Eq, Show)
+
+-- One variant, as in the native enum @Action@ (a name the Prelude already takes). Daml requires a record with a single
+-- constructor to share the type's name, so the variant carries a record.
+data ProposedAction = IssueIou IouTerms
+  deriving (Eq, Show)
+
+template Treasury
+  with
+    treasuryParty : Party
+    members : [Party]
+    threshold : Int
+    label : Text
+  where
+    signatory treasuryParty, members
+    ensure threshold >= 1 && threshold <= length members && unique members
+
+    -- A non-member gets an empty controller list, as in the native template.
+    nonconsuming choice Propose : ContractId Proposal
+      with
+        member : Party
+        action : ProposedAction
+        expiresAt : Time
+      controller filter (== member) members
+      do
+        create Proposal with
+          treasury = self
+          treasuryParty
+          members
+          threshold
+          proposer = member
+          action
+          expiresAt
+          approvals = []
+
+template Proposal
+  with
+    treasury : ContractId Treasury
+    treasuryParty : Party
+    members : [Party]
+    threshold : Int
+    proposer : Party
+    action : ProposedAction
+    expiresAt : Time
+    approvals : [Party]
+  where
+    signatory treasuryParty, members
+
+    choice Approve : ContractId Proposal
+      with
+        member : Party
+      controller member
+      do
+        assertMsg "not a member" (member `elem` members)
+        assertMsg "already approved" (member `notElem` approvals)
+        create this with approvals = approvals ++ [member]
+
+    choice Execute : ContractId Iou
+      with
+        member : Party
+      controller member
+      do
+        assertMsg "not a member" (member `elem` members)
+        now <- getTime
+        assertMsg "below threshold" (length approvals >= threshold)
+        assertMsg "lapsed" (now < expiresAt)
+        case action of
+          IssueIou terms ->
+            create Iou with
+              issuer = treasuryParty
+              owner = terms.owner
+              amount = terms.amount
+
+    choice Expire : ()
+      with
+        member : Party
+      controller member
+      do
+        assertMsg "not a member" (member `elem` members)
+        now <- getTime
+        assertMsg "not lapsed" (now >= expiresAt)
+
+    choice Renew : ContractId Proposal
+      with
+        member : Party
+        newExpiresAt : Time
+      controller member
+      do
+        assertMsg "not a member" (member `elem` members)
+        now <- getTime
+        assertMsg "not lapsed" (now >= expiresAt)
+        assertMsg "new time is not in the future" (newExpiresAt > now)
+        create this with approvals = []; expiresAt = newExpiresAt
