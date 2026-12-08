@@ -136,3 +136,144 @@ Transcript format, one event per line:
 - Expect: the honest submission is `Accepted` and the forgery is `E_COMMITMENT_MISMATCH`; print both intervals.
 
 This scenario exists so the limitation is shown and measured. Closing it needs a fault-tolerant ordering group and encrypt-then-order, which are out of scope for this build.
+
+## Network scenarios (0.3)
+
+S13 to S19 and S21 run on the network topology of SPEC section 4: tributary domains `coop` and `bank`, shared domain `main`. Links: `coop`↔`main` and `bank`↔`main`, both directions, `inbound = Any`. There is no link between `coop` and `bank`. Participant a follows `coop` and `main`, participant b follows `bank` and `main`, participant c follows `main` only. Parties: `CU` (a credit union, issuer) and `M` (its member) on participant a; `BK` (a bank, issuer) and `K` (its customer) on participant b. Each scenario line names the domain it acts on.
+
+## S13: one identity, three domains
+
+- Setup: fresh network, links in place.
+- Action: M registers on `coop`, then the same registration envelope is submitted to `main`. M creates one `Chain` lane on each.
+- Expect: both registrations `Accepted`; M's `party_id` is the same on both domains; print it once.
+- Expect: the root key signed exactly three times (one registration, two delegations); print the count.
+- Action: M's `coop` delegation is submitted to `main`.
+- Expect: `E_WRONG_DOMAIN`.
+- Action: a submission M signed for `coop` is submitted to `main` byte for byte.
+- Expect: `E_WRONG_DOMAIN`.
+- Action: with `adversary.escrow = true`, the adversary recovers the key M revealed on `coop` and signs a submission for M's `main` lane with it.
+- Expect: `E_COMMITMENT_MISMATCH`; print that a key revealed on one domain opens nothing on another.
+
+## S14: links are a governance decision
+
+- Setup: fresh network with no links; CU and M registered on `coop` and on `main`.
+- Action: `coop` governance submits a link for `main` with one approval fewer than the threshold.
+- Expect: `E_GOVERNANCE`.
+- Action: the same with the threshold met.
+- Expect: `Accepted`; `hw links --domain coop` lists `main` as active with `inbound = Any`.
+- Action: resubmit the accepted record byte for byte.
+- Expect: `E_DUPLICATE`.
+- Action: `coop` governance submits a link whose `peer_genesis` is `coop`'s own.
+- Expect: `E_BAD_ARGS`.
+- Action: with CU's `Iou { issuer: CU, owner: M, amount: 100 }` active on `coop`, M unassigns it toward `bank`.
+- Expect: `E_UNKNOWN_DOMAIN`; the contract is still active on `coop`.
+- Action: M unassigns it toward `main` while `main` holds no link for `coop`; M then presents the evidence to `main`.
+- Expect: unassign `Accepted` on `coop`; assign `E_UNKNOWN_DOMAIN` on `main`. `main` governance links `coop`; the same assign is `Accepted`.
+
+## S15: a contract moves from a tributary domain to the shared domain
+
+- Setup: S13 for M and CU; `Iou { issuer: CU, owner: M, amount: 100 }` active on `coop`; CU and M registered on `main`.
+- Action: `hw reassign` moves the contract from `coop` to `main`.
+- Expect: unassign `Accepted` on `coop`; the contract is absent from `coop`'s contract store and present in its `outbound` map.
+- Expect: assign `Accepted` on `main`; participants a, b and c report the same `state_digest` for `main`; the contract id is the one it had on `coop`.
+- Expect: print the size in bytes of the canonical `Unassign` envelope, the evidence bundle and the `Assign` envelope.
+- Expect: `hw evidence verify` accepts the unassign bundle given only `coop`'s ordering public key, with no network access.
+- Action: M exercises `Transfer { new_owner: K }` on `main`.
+- Expect: `Accepted`.
+
+## S16: a reassignment cannot be forged, replayed or bent
+
+- Setup: S15 up to the accepted unassign; the assign not yet sent.
+- Action: M exercises `Transfer` on the contract on `coop`.
+- Expect: `E_CONTRACT_NOT_ACTIVE`.
+- Action: assign with the contract's `amount` changed to 1000.
+- Expect: `E_BAD_EVIDENCE`.
+- Action: assign with one byte of the attestation flipped; then with one node of the Merkle path flipped.
+- Expect: both `E_BAD_EVIDENCE`.
+- Action: assign carrying the evidence of an unassign that `coop` rejected.
+- Expect: `E_BAD_EVIDENCE`.
+- Action: assign carrying evidence attested by a freshly generated ordering key under `coop`'s domain id.
+- Expect: `E_BAD_EVIDENCE`.
+- Action: K, who is neither signatory nor observer, submits the genuine assign.
+- Expect: `E_AUTHORIZATION`.
+- Action: M submits the genuine assign.
+- Expect: `Accepted`.
+- Action: M submits it again.
+- Expect: `E_REPLAY`; the contract appears once in `main`'s contract store.
+- Action: on `coop`, CU (the issuer, who is neither the owner nor a reassigner) tries to unassign another `Iou` owned by M.
+- Expect: `E_AUTHORIZATION`.
+- Action: a member unassigns an open `Proposal`.
+- Expect: `E_NOT_REASSIGNABLE`.
+- Action: M unassigns an `Iou` whose issuer is not registered on `main`, and assigns it.
+- Expect: assign `E_UNKNOWN_PARTY`; after the issuer's registration is relayed to `main`, the same assign is `Accepted`.
+
+## S17: the participant finishes what it started
+
+Compose only.
+
+- Action: `hw reassign` with `HW_DEBUG_REASSIGN_PAUSE=1`, which stops participant a after the unassign is sequenced and before the assign is sent. Restart participant a.
+- Expect: on restart the participant reads its reassignment journal and sends the assign; `Accepted` exactly once on `main`.
+- Expect: the contract is active on `main` and on no other domain; print the journal entry's states in order.
+
+## S18: a credit-union member settles with a bank customer
+
+- Setup: `Iou { issuer: CU, owner: M, amount: 100 }` on `coop`; `Iou { issuer: BK, owner: K, amount: 100 }` on `bank`; CU, M, BK and K registered on `main`.
+- Action: M tries to reassign directly from `coop` to `bank`.
+- Expect: `E_UNKNOWN_DOMAIN`.
+- Action: M reassigns to `main`; K reassigns to `main`.
+- Expect: both `Accepted`.
+- Action: one submission on `main`, authorized by M and K, creates `Swap { party_a: M, party_b: K, iou_a, iou_b, expires_at }`. K exercises `Settle`.
+- Expect: create `Accepted`; `Settle` `Accepted`; on `main`, K owns an `Iou` issued by CU and M owns one issued by BK, each for 100; both original contracts are archived in the same transaction.
+- Action: BK's registration is relayed to `coop`; M reassigns the BK-issued `Iou` from `main` to `coop`.
+- Expect: `Accepted`; the contract is active on `coop`.
+- Expect: summed over the three domains, active `Iou` amounts per issuer equal what they were at setup; print the table of active contracts per domain.
+- Action: with a fresh pair of contracts, the `Swap` is created and one leg is transferred away before `Settle`.
+- Expect: `Settle` `E_CHOICE_FAILED`; neither leg moved.
+
+## S19: domains reach quantum day at different times
+
+- Setup: M and CU hold `Chain` and `Static` lanes on `coop` and `main`; two `Iou` contracts owned by M on `coop`.
+- Action: `main` governance schedules a quantum day; record time on `main` passes it. `coop` has none.
+- Action: M unassigns the first contract on `coop` from a `Chain` lane and presents the assign on `main` from a `Static` lane.
+- Expect: unassign `Accepted` on `coop`; assign `E_QUANTUM_DAY` on `main`; `hw reassignments --domain main` shows the reassignment as `Refused`.
+- Action: M presents the same assign again.
+- Expect: `E_REPLAY`.
+- Action: M reclaims on `coop` with the evidence of the refusal.
+- Expect: `Accepted`; `coop`'s `state_digest` equals its value before the unassign.
+- Action: M presents the reclaim again; then presents as a reclaim the evidence of an assign that was rejected with `E_UNKNOWN_PARTY`.
+- Expect: `E_CONTRACT_NOT_ACTIVE`; `E_BAD_EVIDENCE`.
+- Action: M unassigns the same contract from a `Static` lane and assigns it.
+- Expect: both `Accepted`.
+- Action: M unassigns the second contract on `coop` from a `Static` lane and presents the assign on `main` from a `Chain` lane.
+- Expect: unassign `Accepted`; assign `E_QUANTUM_DAY`, with `hw reassignments --domain main` showing `Refused`. M reclaims on `coop` with that evidence: `Accepted`, and the contract is active on `coop` only.
+- Action: `hw governance quantum-day --domains coop,bank --effective <t>` proposes one time to both remaining domains; each domain's members approve.
+- Expect: one accepted record per domain, each signed only by that domain's members; after `<t>` a classical submission is `E_QUANTUM_DAY` on all three domains.
+- Expect: on each domain the `state_digest` immediately before and after its effective time is identical.
+
+## S20: accumulating authorization, and a proposal that lapses
+
+Single domain, on the 0.1 topology.
+
+- Setup: the `Treasury` of S10: treasury party T, members A, B, C, threshold 2.
+- Action: A proposes `IssueIou { owner: C, amount: 50 }` with a short expiry. B approves.
+- Expect: after each step print the proposal's contract id and its `approvals`; the id changes at every step and each earlier id is archived.
+- Expect: an evidence bundle for B's approval verifies offline.
+- Action: record time passes `expires_at`. B exercises `Execute`.
+- Expect: `E_CHOICE_FAILED`.
+- Action: C exercises `Renew` with an `expires_at` that is not later than the record time; then with a later one.
+- Expect: `E_CHOICE_FAILED`; `Accepted`, and the recreated proposal has empty `approvals`.
+- Action: A exercises `Execute`.
+- Expect: `E_CHOICE_FAILED`: the earlier approvals no longer count.
+- Action: A approves, C approves, C executes.
+- Expect: all `Accepted`; `Iou { issuer: T, owner: C, amount: 50 }` exists.
+- Expect: every submission after the `Treasury` create carried exactly one authorization; T's lane `uses` is 1; print both.
+
+## S21: a contract left in transit
+
+- Setup: S15 up to the accepted unassign.
+- Action: `main` governance unlinks `coop` (`active = false`). M presents the assign.
+- Expect: `E_UNKNOWN_DOMAIN`; the contract is active on no domain; `hw reassignments --domain coop` shows it outbound.
+- Action: M presents the rejected assign to `coop` as a reclaim.
+- Expect: `E_BAD_EVIDENCE`.
+- Action: `main` governance links `coop` again. M presents the assign.
+- Expect: `Accepted`. The scenario's verdict line reads `PASS known limitation demonstrated: a contract waits in transit while its target refuses the link`.
