@@ -39,7 +39,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P2-06 hw CLI: link and governance quantum-day --domains
 - [x] P2-07 hw CLI: reassign, reclaim and evidence verify with only a key
 - [x] P2-08 Network scenarios: topology, NetEnv and the runner
-- [ ] P2-09 The in-process network environment
+- [x] P2-09 The in-process network environment
 - [ ] P2-10 deploy/compose.network.yaml and demo.sh topology selection
 - [ ] P2-11 The network environment over HTTP
 - [ ] P2-12 Scenario S13: one identity, three domains
@@ -257,4 +257,9 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P2-08 — 6b6eb73
 
 demo::{Topology, Run, select, SelectError, run_scenarios_with, NetFactory, settings_of}; demo::net_env::{Domain (ALL, label, followed_by), NetEnv, establish_links}. A new scenario sets topology and run: Run::Network(run).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-09 — eea8e88
+
+demo::net_inproc::NetInProcEnv (domains(who) for direct access); client::DomainsParticipant implements every ParticipantApi method incl. the domain ones; domain clocks 1.3 s apart; NetEnv::adversary() is None.
 Manual check: none; covered by ./scripts/preflight.sh
