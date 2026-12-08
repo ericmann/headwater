@@ -1,0 +1,23 @@
+[S21] t=<t0> Iou.Create by CU for M on coop
+[S21] t=<t0> outcome=Accepted batch=<batch>
+[S21] t=<t1> Unassign by M on coop, toward main
+[S21] t=<t1> outcome=Accepted batch=<batch>
+[S21] expect held: the contract leaves coop (expected Accepted, got Accepted)
+[S21] t=<t2> main unlinks coop
+[S21] t=<t2> outcome=Accepted batch=<batch>
+[S21] expect held: main's governance records it (expected Accepted, got Accepted)
+[S21] t=<t3> Assign by M on main
+[S21] t=<t3> outcome=E_UNKNOWN_DOMAIN batch=<batch>
+[S21] assert S21-E1 held: the assign is refused, the contract is active nowhere and coop holds it outbound
+[S21] t=<t4> Reclaim by M on coop with the rejected assign
+[S21] t=<t4> outcome=E_BAD_EVIDENCE batch=<batch>
+[S21] assert S21-E2 held: a missing link is no refusal the source can act on (expected E_BAD_EVIDENCE, got E_BAD_EVIDENCE)
+[S21] t=<t5> main links coop again
+[S21] t=<t5> outcome=Accepted batch=<batch>
+[S21] expect held: main's governance records it (expected Accepted, got Accepted)
+[S21] t=<t6> the same Assign by M on main
+[S21] t=<t6> outcome=Accepted batch=<batch>
+[S21] assert S21-E3 held: the contract arrives once main will hear coop (expected Accepted, got Accepted)
+[S21] measured elapsed_secs=<dur>
+[S21] expect held: the scenario finished within its time budget
+[S21] PASS known limitation demonstrated: a contract waits in transit while its target refuses the link

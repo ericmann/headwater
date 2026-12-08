@@ -470,6 +470,17 @@ pub fn known_gap_verdict() -> String {
     format!("PASS {}", known_gap_title())
 }
 
+/// The title of scenario S21's verdict line, which like S12's shows a limitation rather
+/// than a defence.
+pub const fn known_limitation_title() -> &'static str {
+    "known limitation demonstrated: a contract waits in transit while its target refuses the link"
+}
+
+/// The verdict line of scenario S21 after the scenario tag, as scenarios.md gives it.
+pub fn known_limitation_verdict() -> String {
+    format!("PASS {}", known_limitation_title())
+}
+
 /// The last line `hw demo` prints.
 pub fn summary_line(run: usize, passed: usize) -> String {
     format!("{run} scenarios run, {passed} passed")

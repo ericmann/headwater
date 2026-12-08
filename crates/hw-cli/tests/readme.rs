@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use hw_cli::demo::list;
-use hw_cli::demo::transcript::known_gap_verdict;
+use hw_cli::demo::transcript::{known_gap_verdict, known_limitation_verdict};
 use std::path::Path;
 
 const PAPER_TITLE: &str =
@@ -31,6 +31,8 @@ fn readme_lists_every_registered_scenario() {
     }
     // S12's verdict is the known-gap sentence.
     assert!(text.contains(&known_gap_verdict()));
+    // S21's is the known-limitation sentence.
+    assert!(text.contains(&known_limitation_verdict()));
 }
 
 /// Each PROTO section 13 item and the README phrase that states it.

@@ -545,3 +545,33 @@ fn negative_s19_e8() {
     // The digest of `main` after its day took effect.
     assert_control("S19", "S19-E8", health_altered(Who::C, "main", 2));
 }
+
+#[test]
+fn negative_s21_e1() {
+    let mut rules = NetRules::default();
+    rules
+        .reassignments
+        .push(Box::new(|_, _, seen| seen.outbound.clear()));
+    assert_control("S21", "S21-E1", rules);
+}
+
+#[test]
+fn negative_s21_e2() {
+    let rules = rewritten(
+        Domain::Coop,
+        |e| rejected(e, Reject::BadEvidence),
+        Outcome::Accepted,
+    );
+    assert_control("S21", "S21-E2", rules);
+}
+
+#[test]
+fn negative_s21_e3() {
+    let rules = rewritten_nth(
+        Domain::Main,
+        0,
+        accepted_assign,
+        Outcome::Rejected(Reject::UnknownDomain),
+    );
+    assert_control("S21", "S21-E3", rules);
+}
