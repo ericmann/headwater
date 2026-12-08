@@ -138,3 +138,11 @@ fn in_process_queue_access_is_refused_without_the_debug_setting() {
         .unwrap_err();
     assert!(!nothing.contains("not enabled"), "{nothing}");
 }
+
+#[test]
+fn scenario_s20_in_process() {
+    assert_passes(
+        "S20",
+        "accumulating authorization, and a proposal that lapses",
+    );
+}

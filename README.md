@@ -51,6 +51,7 @@ steps). Its last line is a verdict; the expected one is below.
 - **S10: two-of-three without threshold signatures.** A treasury contract with three members executes after two approvals; an early execute and a repeated approval are `E_CHOICE_FAILED`; an execute past its expiry fails; the same flow works on `Static` lanes after a quantum day, and the workspace links no threshold, MPC or aggregate signature crate.
 - **S11: an adversary who has the key.** Given a classical private key, the adversary's reused-key submission and backdated submission are `E_COMMITMENT_MISMATCH`, its forged delegation is `E_BAD_ROOT_SIGNATURE`, its forged evidence fails to verify, and a tap sees no key early when submissions are sealed.
 - **S12: the gap this proof of concept does not close.** A dishonest ordering operator with a fast machine wins the race: `PASS known gap demonstrated: a dishonest ordering operator with a fast machine wins`. Below the batch interval the forgery goes first; above it the honest submission does.
+- **S20: accumulating authorization, and a proposal that lapses.** Each approval is its own transaction with one signer and an evidence bundle; the proposal has a new contract id after every step; past its expiry it cannot be executed, `Renew` brings it back with no approvals, and the treasury party signs nothing after the treasury exists.
 
 ## Limitations
 

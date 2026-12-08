@@ -1,0 +1,57 @@
+[S20] t=<t0> Treasury.Create authorizing=T,A,B,C
+[S20] t=<t0> outcome=Accepted batch=<batch>
+[S20] expect held: one submission creates the Treasury (expected Accepted, got Accepted)
+[S20] measured expires_at=<t1>
+[S20] t=<t2> Treasury.Propose by A
+[S20] t=<t2> outcome=Accepted batch=<batch>
+[S20] expect held: A proposes (expected Accepted, got Accepted)
+[S20] measured proposal=<contract-1>
+[S20] measured approvals=0
+[S20] assert S20-E1 held: after Propose the proposal has a new id and every earlier one is archived
+[S20] t=<t3> Proposal.Approve by B
+[S20] t=<t3> outcome=Accepted batch=<batch>
+[S20] expect held: B approves (expected Accepted, got Accepted)
+[S20] measured proposal=<contract-2>
+[S20] measured approvals=1
+[S20] assert S20-E1 held: after B's approval the proposal has a new id and every earlier one is archived
+[S20] assert S20-E2 held: the evidence bundle for B's approval verifies offline
+[S20] t=<t4> Proposal.Execute by B after expires_at
+[S20] t=<t4> outcome=E_CHOICE_FAILED batch=<batch>
+[S20] assert S20-E3 held: Execute after expires_at (expected E_CHOICE_FAILED, got E_CHOICE_FAILED)
+[S20] t=<t5> Proposal.Renew by C with a past expires_at
+[S20] t=<t5> outcome=E_CHOICE_FAILED batch=<batch>
+[S20] assert S20-E4 held: Renew to a time that is not later than the record time (expected E_CHOICE_FAILED, got E_CHOICE_FAILED)
+[S20] measured renewed_expires_at=<t6>
+[S20] t=<t7> Proposal.Renew by C with a later expires_at
+[S20] t=<t7> outcome=Accepted batch=<batch>
+[S20] assert S20-E4 held: Renew to a later time (expected Accepted, got Accepted)
+[S20] assert S20-E4 held: the recreated proposal has no approvals
+[S20] measured proposal=<contract-3>
+[S20] measured approvals=0
+[S20] assert S20-E1 held: after Renew the proposal has a new id and every earlier one is archived
+[S20] t=<t8> Proposal.Execute by A
+[S20] t=<t8> outcome=E_CHOICE_FAILED batch=<batch>
+[S20] assert S20-E5 held: Execute on the renewed proposal (expected E_CHOICE_FAILED, got E_CHOICE_FAILED)
+[S20] t=<t9> Proposal.Approve by A
+[S20] t=<t9> outcome=Accepted batch=<batch>
+[S20] assert S20-E6 held: A approves (expected Accepted, got Accepted)
+[S20] measured proposal=<contract-4>
+[S20] measured approvals=1
+[S20] assert S20-E1 held: after A's approval the proposal has a new id and every earlier one is archived
+[S20] t=<t10> Proposal.Approve by C
+[S20] t=<t10> outcome=Accepted batch=<batch>
+[S20] assert S20-E6 held: C approves (expected Accepted, got Accepted)
+[S20] measured proposal=<contract-5>
+[S20] measured approvals=2
+[S20] assert S20-E1 held: after C's approval the proposal has a new id and every earlier one is archived
+[S20] t=<t11> Proposal.Execute by C
+[S20] t=<t11> outcome=Accepted batch=<batch>
+[S20] assert S20-E6 held: C executes (expected Accepted, got Accepted)
+[S20] assert S20-E6 held: an Iou issued by T to C for 50 exists
+[S20] measured submissions_after_create=9
+[S20] measured most_authorizations_in_one=1
+[S20] measured lane_uses_T=1
+[S20] assert S20-E7 held: one authorization per submission, and T's lane was used once
+[S20] measured elapsed_secs=<dur>
+[S20] expect held: the scenario finished within its time budget
+[S20] PASS accumulating authorization, and a proposal that lapses
