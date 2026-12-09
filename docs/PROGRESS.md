@@ -79,6 +79,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-13 Figures: Mermaid sources and their parse check
 - [x] P4-14 scripts/figures.sh
 - [x] P4-15 Phase 4 end: fresh clone and the CI dispatch
+- [ ] R1-01 Orchestrator: test the E_REPLAY, earlier-refusal and re-signed-submission paths
 
 ## Log
 

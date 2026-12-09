@@ -1,8 +1,8 @@
 {
-  "round": 0,
-  "implemented": true,
-  "reviewed": false,
-  "verdict": null,
+  "round": 1,
+  "implemented": false,
+  "reviewed": true,
+  "verdict": "CHANGES REQUESTED",
   "summarized": false,
   "halted": null,
   "preexistingUntracked": [],
@@ -19,7 +19,21 @@
     "holdUnclassified": false
   },
   "signing": "none",
-  "rounds": [],
+  "rounds": [
+    {
+      "round": 1,
+      "fixTasks": 1,
+      "unblocked": 0,
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false,
+      "sources": {
+        "review": 0,
+        "mutation": 1,
+        "blocked": 0
+      },
+      "at": "2026-12-09T04:05:19.400Z"
+    }
+  ],
   "archived": {
     "slug": "headwater-0-2",
     "dir": "docs/flights/headwater-0-2",
