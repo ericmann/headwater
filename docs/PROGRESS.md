@@ -37,7 +37,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-08 Scenario S22: the first scenario again, on the larger set
 - [x] P2-09 Scenario S23: a domain accepts only what its genesis names
 - [x] P2-10 Scenario S24: quantum day on the larger set
-- [~] P2-11 Scenario S25: sunsetting one curve and keeping another
+- [x] P2-11 Scenario S25: sunsetting one curve and keeping another
 - [ ] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [ ] P2-13 smoke.sh and recovery.sh on the cnsa domain
 - [ ] P2-14 Phase 2 end: preflight green, push
@@ -188,3 +188,7 @@ S23 built (s23.rs; assertions S23-E1..E4; negative_s23_e1..e4; coverage/golden/s
 ### P2-10 — 245c6ec
 
 S24 built (s24.rs reusing S8 helpers; assertions S24-E1..E3; negative_s24_e1..e3; rows; README; golden blessed). Chain submission accepted before, E_QUANTUM_DAY after (submission and new delegation), digest unchanged, Static transfer accepted; authorization sizes 257 (Chain) vs 4739 (Static). demo.sh S24 green over compose; targeted tests and clippy green; full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-11 — f387b0c
+
+S25 built (s25.rs, S25.env: default profile, genesis v2, chain p256,p384; assertions S25-E1..E5; negative_s25_e1..e5; rows; README; golden blessed). Three records move the pending p256 time later then earlier; status shows one pending retirement; after it p256 submission/delegation are E_QUANTUM_DAY, p384 accepted; digest equal across; repeat is E_DUPLICATE; after p384 retired every classical submission refused and status reports quantum_day_effective. Order of E2 actions arranged (rejections first) to keep E3 true. Tamper harness: Rules::algorithms and algorithms() forwarding. demo.sh S25 green over compose; targeted tests, clippy green; full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
