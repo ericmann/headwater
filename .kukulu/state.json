@@ -69,6 +69,10 @@
     "seal2": {
       "branch": "build/2026-12-09--seal2",
       "preexistingUntracked": []
+    },
+    "mldsa87": {
+      "branch": "build/2026-12-09--mldsa87",
+      "preexistingUntracked": []
     }
   }
 }
