@@ -14,6 +14,13 @@ fn repo_file(rel: &str) -> PathBuf {
         .join(rel)
 }
 
+/// Scenarios of `docs/scenarios.md` that are not built yet; each scenario task removes its id.
+const NOT_YET_BUILT: &[&str] = &["S22", "S23", "S24", "S25", "S26"];
+
+fn built(n: usize) -> bool {
+    !NOT_YET_BUILT.contains(&format!("S{n}").as_str())
+}
+
 /// `(scenario number, count of "- Expect:" lines)` in document order.
 fn expect_counts() -> Vec<(usize, usize)> {
     let text = std::fs::read_to_string(repo_file("docs/scenarios.md")).unwrap();
@@ -36,6 +43,7 @@ fn expect_counts() -> Vec<(usize, usize)> {
 fn expected_ids() -> Vec<String> {
     expect_counts()
         .into_iter()
+        .filter(|(n, _)| built(*n))
         .flat_map(|(n, count)| (1..=count).map(move |k| format!("S{n}-E{k}")))
         .collect()
 }
@@ -44,7 +52,7 @@ fn expected_ids() -> Vec<String> {
 fn every_expect_line_has_an_assertion_in_order() {
     let table = registered();
     let mut total = 0;
-    for (n, count) in expect_counts() {
+    for (n, count) in expect_counts().into_iter().filter(|(n, _)| built(*n)) {
         let id = format!("S{n}");
         let scenario = table
             .iter()
@@ -55,7 +63,7 @@ fn every_expect_line_has_an_assertion_in_order() {
         assert_eq!(have, want, "{id}");
         total += count;
     }
-    assert_eq!(total, 97, "expectations checked");
+    assert!(total >= 97, "expectations checked: {total}");
 }
 
 #[test]
@@ -63,10 +71,32 @@ fn every_scenario_in_scenarios_md_is_registered() {
     let registered: Vec<String> = registered().iter().map(|s| s.id.to_string()).collect();
     let headings: Vec<String> = expect_counts()
         .into_iter()
+        .filter(|(n, _)| built(*n))
         .map(|(n, _)| format!("S{n}"))
         .collect();
     assert!(!headings.is_empty());
     assert_eq!(registered, headings);
+}
+
+#[test]
+fn not_yet_built_is_exactly_the_unregistered_scenarios() {
+    let registered: Vec<String> = registered().iter().map(|s| s.id.to_string()).collect();
+    let headings: Vec<String> = expect_counts()
+        .into_iter()
+        .map(|(n, _)| format!("S{n}"))
+        .collect();
+    for id in NOT_YET_BUILT {
+        assert!(headings.iter().any(|h| h == id), "{id} has no heading");
+        assert!(!registered.iter().any(|r| r == id), "{id} is registered");
+    }
+    for h in &headings {
+        if !registered.contains(h) {
+            assert!(
+                NOT_YET_BUILT.contains(&h.as_str()),
+                "{h} is unregistered and unlisted"
+            );
+        }
+    }
 }
 
 #[test]

@@ -68,6 +68,13 @@ const LIMITATIONS: [(&str, &str); 8] = [
     ("no formal security proof", "no formal security proof"),
 ];
 
+/// PROTO section 13 items the README does not state yet; the task that writes the
+/// README row removes the key.
+const PENDING_LIMITATIONS: &[&str] = &[
+    "a hash `H` fixed at 256 bits whatever the profile, so identifiers and commitments do not reach the hash strength the CNSA suites name",
+    "an algorithm sunset on a target domain that does not look at which classical algorithm authorized an unassignment elsewhere (section 16)",
+];
+
 fn protocol_section_13_items() -> Vec<String> {
     let proto = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/protocol.md"),
@@ -99,9 +106,29 @@ fn limitations_section() -> String {
 #[test]
 fn readme_limitation_table_covers_protocol_section_13_exactly() {
     let items = protocol_section_13_items();
-    assert_eq!(items.len(), 8, "{items:?}");
-    let keys: Vec<String> = LIMITATIONS.iter().map(|(k, _)| k.to_string()).collect();
-    assert_eq!(keys, items);
+    assert_eq!(items.len(), 10, "{items:?}");
+    let mut keys: Vec<String> = LIMITATIONS.iter().map(|(k, _)| k.to_string()).collect();
+    keys.extend(PENDING_LIMITATIONS.iter().map(|k| k.to_string()));
+    keys.sort();
+    let mut want = items;
+    want.sort();
+    assert_eq!(keys, want);
+}
+
+#[test]
+fn pending_limitations_are_still_absent_from_the_readme() {
+    let items = protocol_section_13_items();
+    assert!(!PENDING_LIMITATIONS.is_empty());
+    for key in PENDING_LIMITATIONS {
+        assert!(
+            items.iter().any(|i| i == key),
+            "{key:?} is not a section 13 item"
+        );
+        assert!(
+            !LIMITATIONS.iter().any(|(k, _)| k == key),
+            "{key:?} has a row in LIMITATIONS; remove it from PENDING_LIMITATIONS"
+        );
+    }
 }
 
 #[test]

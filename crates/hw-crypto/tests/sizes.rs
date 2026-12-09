@@ -54,19 +54,70 @@ fn sizes_match_protocol_table() {
     );
 }
 
-#[test]
-fn protocol_section_3_table_matches_hw_crypto() {
+/// Rows of the PROTO section 3 table that carry sizes and have no registered scheme yet:
+/// (role cell, identifier). Each task that wires one in removes its row.
+const PENDING_ROWS: &[(&str, &str)] = &[
+    ("Party root", "ml-dsa-87"),
+    ("Chain lane", "p384"),
+    ("Static lane", "ml-dsa-65"),
+    ("Static lane", "ml-dsa-87"),
+];
+
+fn proto_section_3() -> String {
     let proto = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/protocol.md"),
     )
     .unwrap();
-    let section = proto
+    proto
         .split("## 3. Algorithms")
         .nth(1)
         .unwrap()
         .split("\n## ")
         .next()
-        .unwrap();
+        .unwrap()
+        .to_string()
+}
+
+fn is_pending(role: &str, name: &str) -> bool {
+    PENDING_ROWS.iter().any(|(r, n)| *r == role && *n == name)
+}
+
+#[test]
+fn pending_rows_are_rows_without_a_registered_scheme() {
+    let section = proto_section_3();
+    for (role, name) in PENDING_ROWS {
+        let found = section.lines().filter(|l| l.starts_with('|')).any(|l| {
+            let cols: Vec<&str> = l.split('|').map(str::trim).collect();
+            cols.len() > 4
+                && cols[1] == *role
+                && cols[2]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_matches('`')
+                    == *name
+        });
+        assert!(found, "{role} {name} is not in the PROTO section 3 table");
+        let registered = match AlgId::from_name(name) {
+            None => false,
+            Some(alg) => {
+                if *role == "Party root" {
+                    root_scheme(alg).is_some()
+                } else {
+                    lane_scheme(alg).is_some()
+                }
+            }
+        };
+        assert!(
+            !registered,
+            "{role} {name} is registered; remove it from PENDING_ROWS"
+        );
+    }
+}
+
+#[test]
+fn protocol_section_3_table_matches_hw_crypto() {
+    let section = proto_section_3();
     let mut checked = 0;
     for line in section.lines().filter(|l| l.starts_with('|')) {
         let cols: Vec<&str> = line.split('|').map(str::trim).collect();
@@ -83,6 +134,9 @@ fn protocol_section_3_table_matches_hw_crypto() {
             .collect();
         assert_eq!(sizes.len(), 2, "{notes}");
         let name = ident.split_whitespace().next().unwrap().trim_matches('`');
+        if is_pending(role, name) {
+            continue;
+        }
         let alg = AlgId::from_name(name).unwrap_or_else(|| panic!("unknown {name}"));
         let msg = b"table";
         if role == "Party root" {
@@ -100,5 +154,5 @@ fn protocol_section_3_table_matches_hw_crypto() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 5);
+    assert!(checked >= 5, "checked {checked}");
 }
