@@ -14,7 +14,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
 - [x] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
 - [x] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
-- [ ] P0-10 Registry wiring by role and identifier
+- [x] P0-10 Registry wiring by role and identifier
 - [ ] P0-11 Phase 0 end: quick preflight, push
 - [ ] P1-01 No scheme named outside the algorithm table
 - [ ] P1-02 Roles, profiles, Genesis2 and DomainParams
@@ -96,3 +96,7 @@ Added P384Lane (ecdsa_p384.rs): sign normalizes low-S, verify rejects high-S/mal
 
 ### P0-09
 Added SealP384MlKem1024 (AlgId::HybridSealP384, AES-256-GCM) and SealX25519MlKem768 (AlgId::HybridSeal, ChaCha20-Poly1305) in seal2.rs implementing Seal2. Seed layout: classical scalar seed (48 / 32 bytes) then 64-byte ML-KEM d||z; seed_len 112 / 96; Seal2KeyPair.kem_sk = d||z. keygen/seal return None on an invalid P-384 scalar seed. open checks alg byte and table lengths first, returns None on any failure. Key = H(SEAL_V2, u8(alg)||classical||kem||eph||ct). Tests: seal2_kat.rs (5 KATs incl. ECDH P-384 RFC 5903, ML-KEM-1024 keygen/encap/decap, Wycheproof AES-256-GCM), seal2.rs (6, incl. independent KDF check). hybrid_seal.rs unchanged and green. Registry not touched. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-10 — c6ec25c
+
+Registry: root_scheme +MlDsa87; lane_scheme +P384/StaticMlDsa65/StaticMlDsa87; new governance_scheme, attestor, verify_attestation(alg,..), seal2. PENDING_ROWS removed from sizes.rs; table test resolves nine rows by role. Tests in registry.rs/sizes.rs. Interpretation: P-384 sized via keypair_from_candidate/candidate_len. Manual check: none; covered by ./scripts/preflight.sh
