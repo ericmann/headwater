@@ -31,7 +31,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-02 Sequencer: genesis version by configuration
 - [x] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
 - [x] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
-- [~] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
+- [x] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
 - [ ] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
 - [ ] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
 - [ ] P2-08 Scenario S22: the first scenario again, on the larger set
@@ -164,3 +164,7 @@ Sequencer::submit_form(body, SealedForm::{Plain,Sealed,Sealed2}); submit_bytes(b
 ### P2-04 — 326b33b
 
 Participant opens on either genesis version (genesis_versioned; HttpLink asks /v1/genesis2 then /v1/genesis), holds DomainGenesis (domain_genesis()), state via genesis_state_of, seals via build::seal_for (Sealed or Sealed2 by version) and sends with submit_form (exact content types). SealedForm moved to hw_types::genesis. create_party_with(label, Option<AlgId>), POST /v1/parties root_alg, ParticipantApi::create_party_with (defaulted), hw party create --root-alg; lane alg names resolve by lane role. Tests: params.rs (6), ledger build.rs seal_for, participant api.rs root_alg. Docs: api.md and guide 11 updated. NOT done (left to scenario tasks): in-process demo envs, CLI network peer-genesis reader and adversary forge still version-1 only. Tests of participant/ledger/sequencer/adversary run directly and green; full kukulu_verify skipped (workspace test step exceeds the 40 minute cap on this host). Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-05 — fc53692
+
+GET /v1/health gains genesis_version, algorithms, retirements, quantum_day_effective; GET /v1/links gains ordering_alg; hw status prints the facts after the 0.3 line; hw links prints ordering_alg last. ParticipantApi::algorithms() defaulted (AlgorithmView); Local/Domains/NodeApi/Http implement it. Tests: participant api.rs (3 + updated links test), cli.rs status test, network_cli links test. api.md and guide 11 updated. Targeted tests + clippy green; kukulu_verify not run (suite exceeds 40 min cap). doc(hidden) Participant::state_mut_for_test is a test hook. Manual check: none; covered by ./scripts/preflight.sh
