@@ -15,7 +15,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
 - [x] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
 - [x] P0-10 Registry wiring by role and identifier
-- [ ] P0-11 Phase 0 end: quick preflight, push
+- [x] P0-11 Phase 0 end: quick preflight, push
 - [ ] P1-01 No scheme named outside the algorithm table
 - [ ] P1-02 Roles, profiles, Genesis2 and DomainParams
 - [ ] P1-03 The ledger reads DomainParams; E_ALGORITHM
@@ -100,3 +100,7 @@ Added SealP384MlKem1024 (AlgId::HybridSealP384, AES-256-GCM) and SealX25519MlKem
 ### P0-10 — c6ec25c
 
 Registry: root_scheme +MlDsa87; lane_scheme +P384/StaticMlDsa65/StaticMlDsa87; new governance_scheme, attestor, verify_attestation(alg,..), seal2. PENDING_ROWS removed from sizes.rs; table test resolves nine rows by role. Tests in registry.rs/sizes.rs. Interpretation: P-384 sized via keypair_from_candidate/candidate_len. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-11 — ea87945
+
+Phase 0 end: kukulu_verify green; preflight --quick last line "preflight: PASS" (about 8 min, out/logs/P0-11-preflight.log). CHANGELOG [0.4.0] extended with five Phase 0 bullets. Spike report docs/spikes/P0-crypto-crates-0.4.md present; S1-S21 goldens unchanged vs v0.3.0 (no transcript diff). Push: done to origin build/2026-12-09. Manual check: none; covered by ./scripts/preflight.sh
