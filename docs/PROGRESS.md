@@ -32,7 +32,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
 - [x] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
 - [x] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
-- [~] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
+- [x] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
 - [ ] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
 - [ ] P2-08 Scenario S22: the first scenario again, on the larger set
 - [ ] P2-09 Scenario S23: a domain accepts only what its genesis names
@@ -168,3 +168,7 @@ Participant opens on either genesis version (genesis_versioned; HttpLink asks /v
 ### P2-05 — fc53692
 
 GET /v1/health gains genesis_version, algorithms, retirements, quantum_day_effective; GET /v1/links gains ordering_alg; hw status prints the facts after the 0.3 line; hw links prints ordering_alg last. ParticipantApi::algorithms() defaulted (AlgorithmView); Local/Domains/NodeApi/Http implement it. Tests: participant api.rs (3 + updated links test), cli.rs status test, network_cli links test. api.md and guide 11 updated. Targeted tests + clippy green; kukulu_verify not run (suite exceeds 40 min cap). doc(hidden) Participant::state_mut_for_test is a test hook. Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-06 — af02896
+
+hw quantum-day schedule and hw governance quantum-day take --algs (names in the Chain role or decimal ids; default = domain's classical algs via governance::default_affected); hw evidence verify infers the ordering row from the key length, --ordering-alg overrides, unknown length/name is exit 2; hw link writes DomainLink2 for a version-2 peer genesis (file named genesis2.bin or served at /v1/genesis2). Old function signatures kept with _with/_for variants. Tests: governance.rs (4), cli.rs (4), network_cli.rs (2). Guide 11 updated. Targeted tests + clippy green; full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
