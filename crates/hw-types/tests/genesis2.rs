@@ -191,3 +191,31 @@ fn v2_params_allow_an_empty_chain_list() {
     let p = DomainParams::try_from(&g).unwrap();
     assert!(p.chain_algs.is_empty() && p.classical_algs().is_empty());
 }
+
+#[test]
+fn accepts_decides_ordering_governance_and_seal_by_the_genesis_row() {
+    let p = DomainParams::try_from(&cnsa()).unwrap();
+    assert!(p.accepts(Role::Governance, AlgId::GovernanceMlDsa87));
+    assert!(!p.accepts(Role::Governance, AlgId::GovernanceMlDsa65));
+    assert!(p.accepts(Role::Seal, AlgId::HybridSealP384));
+    assert!(!p.accepts(Role::Seal, AlgId::HybridSeal));
+    assert!(p.accepts(Role::Ordering, AlgId::OrderingMlDsa87));
+    assert!(!p.accepts(Role::Ordering, AlgId::OrderingMlDsa65));
+    assert!(!p.accepts(Role::Baseline, AlgId::FnDsa512));
+}
+
+#[test]
+fn params_errors_name_the_field() {
+    assert_eq!(
+        ParamsError::UnknownAlg("chain_algs").to_string(),
+        "chain_algs names no algorithm"
+    );
+    assert_eq!(
+        ParamsError::WrongRole("seal_alg").to_string(),
+        "seal_alg names an algorithm of another role"
+    );
+    assert_eq!(
+        ParamsError::Empty("root_algs").to_string(),
+        "root_algs is empty"
+    );
+}

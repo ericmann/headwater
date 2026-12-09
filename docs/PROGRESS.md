@@ -23,9 +23,9 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-05 DomainLink2 and the peer's ordering algorithm
 - [x] P1-06 Apply properties and the record size on the cnsa profile
 - [!] P1-07 hw-sim: version-2 worlds
-- [ ] P1-08 hw-sim: algorithm workload
-- [ ] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
-- [ ] P1-10 Mutation pass over the 0.4 ledger code
+- [-] P1-08 hw-sim: algorithm workload
+- [-] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
+- [~] P1-10 Mutation pass over the 0.4 ledger code
 - [ ] P1-11 Phase 1 end: quick preflight and soak, push
 - [ ] P2-01 Config keys and profiles
 - [ ] P2-02 Sequencer: genesis version by configuration
@@ -132,3 +132,11 @@ properties.rs: DomainLink2 envelopes in arb_envelope; new apply_never_panics_on_
 ### P1-07 — blocked
 
 BLOCKED: Tried: read the task against the code. Fails: it requires the simulated world's Sequencer and Participant to open a version-2 genesis through DomainGenesis/DomainParams ("participants open on it through the same calls a participant uses"), but Sequencer (core.rs, boot.rs) and Participant (node.rs, domains.rs, link.rs) hold a version-1 Genesis and decode genesis bytes as Genesis; version-2 support for both is P2-02 (sequencer holds DomainGenesis, genesis2.bin, make_genesis) and P2-04 (participant holds DomainGenesis, link returns version with bytes, root algorithm per party), which come later and are not in this task's Depends on (P1-04, P1-05). Doing it here would duplicate and conflict with those tasks. Fix: reopen P1-07 (and its dependents P1-08, P1-09, P1-11) after P2-04 lands, or add P2-04 to its Depends on; everything it needs on the ledger side (Genesis2, DomainParams, genesis_state_params, per-algorithm retirement, DomainLink2, E_ALGORITHM) is done and logged in P1-02 to P1-06.
+
+### P1-08 — skipped
+
+SKIPPED: depends on P1-07
+
+### P1-09 — skipped
+
+SKIPPED: depends on P1-08
