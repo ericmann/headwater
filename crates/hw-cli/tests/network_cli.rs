@@ -293,6 +293,21 @@ async fn links_prints_the_link_state() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn links_print_the_ordering_algorithm() {
+    let s = stack().await;
+    s.link("east", "west", Inbound::Any);
+    s.settle();
+    let (ok, text) = hw(&["links", "--participant", &s.url, "--domain", "east"]).await;
+    assert!(ok, "{text}");
+    // The ordering algorithm is the last column, named by the table.
+    let want = format!(
+        "ordering_alg={}",
+        hw_types::alg::AlgId::OrderingMlDsa65.name()
+    );
+    assert!(text.trim_end().ends_with(&want), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn reassignments_prints_outbound_inbound_and_journal() {
     let s = stack().await;
     let party = s.party().await;

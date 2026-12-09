@@ -555,14 +555,42 @@ async fn evidence(
 }
 
 async fn health(State(app): State<ApiState>, Query(q): Params) -> Response {
-    let (height, digest) = match on_node(&app, &q, |n| n.health()) {
-        Ok(h) => h,
-        Err(r) => return *r,
-    };
-    json_response(
-        StatusCode::OK,
-        json!({ "height": height, "state_digest": hexfmt::encode(&digest) }),
-    )
+    let ((height, digest), mut facts) =
+        match on_node(&app, &q, |n| (n.health(), algorithm_facts(n))) {
+            Ok(h) => h,
+            Err(r) => return *r,
+        };
+    facts["height"] = json!(height);
+    facts["state_digest"] = json!(hexfmt::encode(&digest));
+    json_response(StatusCode::OK, facts)
+}
+
+/// What the node knows of the domain's algorithms (PROTO 9, 12): the genesis version, the
+/// accepted rows, each retirement time with whether it is in force at the last record time
+/// this node has applied, and whether a quantum day is effective then.
+fn algorithm_facts(n: &Participant) -> Value {
+    let state = n.state();
+    let p = &state.params;
+    let names = |rows: &[AlgId]| rows.iter().map(|a| a.name()).collect::<Vec<_>>();
+    let at = n.latest_record_time;
+    let retirements: Vec<Value> = state
+        .retirement
+        .iter()
+        .map(|(alg, t)| json!({ "alg": alg.name(), "at": t, "retired": *t <= at }))
+        .collect();
+    json!({
+        "genesis_version": p.version,
+        "algorithms": {
+            "root": names(&p.root_algs),
+            "chain": names(&p.chain_algs),
+            "static": names(&p.static_algs),
+            "ordering": p.ordering_alg.name(),
+            "governance": p.governance_alg.name(),
+            "seal": p.seal_alg.name(),
+        },
+        "retirements": retirements,
+        "quantum_day_effective": hw_ledger::quantum_day::quantum_day_effective(state, at),
+    })
 }
 
 async fn debug_held(State(app): State<ApiState>, Query(q): Params) -> Response {
@@ -607,6 +635,7 @@ async fn links(State(app): State<ApiState>, Query(q): Params) -> Response {
                         Inbound::PqOnly => "pq-only",
                     },
                     "active": link.active,
+                    "ordering_alg": link.ordering_alg.name(),
                 })
             })
             .collect::<Vec<Value>>()

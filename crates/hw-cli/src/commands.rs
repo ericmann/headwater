@@ -853,7 +853,28 @@ pub fn status(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), C
             h.height,
             hexfmt::encode(&h.state_digest)
         ),
-    )
+    )?;
+    // The facts a domain's genesis and its retirements add, one per line, after the lines
+    // 0.3 printed. Every name is the table's own.
+    if let Some(a) = api.algorithms()? {
+        let fact = |out: &mut dyn Write, k: &str, v: String| write_line(out, format!("{k}={v}"));
+        fact(out, "genesis_version", a.genesis_version.to_string())?;
+        fact(out, "root_algs", a.root.join(","))?;
+        fact(out, "chain_algs", a.chain.join(","))?;
+        fact(out, "static_algs", a.static_lanes.join(","))?;
+        fact(out, "ordering_alg", a.ordering)?;
+        fact(out, "governance_alg", a.governance)?;
+        fact(out, "seal_alg", a.seal)?;
+        for (alg, at, retired) in a.retirements {
+            write_line(out, format!("retirement={alg} at={at} retired={retired}"))?;
+        }
+        fact(
+            out,
+            "quantum_day_effective",
+            a.quantum_day_effective.to_string(),
+        )?;
+    }
+    Ok(())
 }
 
 /// The sequencer's height, from its health endpoint.

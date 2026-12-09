@@ -337,12 +337,47 @@ fn status_prints_height_and_digest() {
     status(&mut a, &mut out).unwrap();
     let line = text(&out);
     let h = a.health().unwrap();
+    // The 0.3 line comes first and is unchanged; the algorithm facts follow it.
     assert_eq!(
-        line.trim(),
+        line.lines().next().unwrap(),
         format!(
             "height=1 state_digest={}",
             hw_types::hexfmt::encode(&h.state_digest)
         )
+    );
+}
+
+#[test]
+fn status_prints_algorithms_and_retirements() {
+    use hw_types::alg::AlgId;
+    let rig = rig(1);
+    let mut a = rig.api(0);
+    let mut out = Vec::new();
+    status(&mut a, &mut out).unwrap();
+    let t = text(&out);
+    let want = [
+        "genesis_version=1".to_string(),
+        format!(
+            "root_algs={},{}",
+            AlgId::SlhDsaSha2_128s.name(),
+            AlgId::MlDsa65.name()
+        ),
+        format!(
+            "chain_algs={},{}",
+            AlgId::P256.name(),
+            AlgId::Ed25519.name()
+        ),
+        format!("static_algs={}", AlgId::MlDsa44.name()),
+        format!("ordering_alg={}", AlgId::OrderingMlDsa65.name()),
+        format!("governance_alg={}", AlgId::GovernanceMlDsa65.name()),
+        format!("seal_alg={}", AlgId::HybridSeal.name()),
+        "quantum_day_effective=false".to_string(),
+    ];
+    let lines: Vec<&str> = t.lines().skip(1).collect();
+    assert_eq!(
+        lines,
+        want.iter().map(String::as_str).collect::<Vec<_>>(),
+        "{t}"
     );
 }
 

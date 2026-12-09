@@ -642,6 +642,7 @@ async fn links_route_reports_the_link_state() {
             "ordering_pk": hexfmt::encode(&peer.ordering_pk),
             "inbound": "pq-only",
             "active": true,
+            "ordering_alg": hw_types::alg::AlgId::OrderingMlDsa65.name(),
         }])
     );
 }
@@ -891,6 +892,80 @@ async fn reassignments_route_lists_outbound_inbound_and_journal() {
         east["journal"][0]["states"],
         json!(["Started", "Unassigned", "Assigned"])
     );
+}
+
+#[tokio::test]
+async fn health_reports_algorithms_and_retirements() {
+    let r = rig();
+    let (s, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // The 0.3 fields are unchanged.
+    assert_eq!(v["height"], 0);
+    assert!(v["state_digest"].is_string());
+    assert_eq!(v["genesis_version"], 1);
+    assert_eq!(
+        v["algorithms"]["root"],
+        json!(["slh-dsa-sha2-128s", "ml-dsa-65"])
+    );
+    assert_eq!(v["algorithms"]["chain"], json!(["p256", "ed25519"]));
+    assert_eq!(v["algorithms"]["static"], json!(["ml-dsa-44"]));
+    assert_eq!(v["algorithms"]["ordering"], "ordering-ml-dsa-65");
+    assert_eq!(v["algorithms"]["governance"], "governance-ml-dsa-65");
+    assert_eq!(v["algorithms"]["seal"], "x25519+ml-kem-768");
+    assert_eq!(v["retirements"], json!([]));
+    // A retirement the node holds is listed with its time; it is in force only once the
+    // node's last record time has reached it.
+    r.on_node(|n| {
+        n.state_mut_for_test()
+            .retirement
+            .insert(hw_types::alg::AlgId::P256, u64::MAX);
+    });
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(
+        v["retirements"],
+        json!([{ "alg": "p256", "at": u64::MAX, "retired": false }])
+    );
+}
+
+#[tokio::test]
+async fn health_reports_quantum_day_effective() {
+    use hw_types::alg::AlgId;
+    let r = rig();
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(v["quantum_day_effective"], false);
+    // Retiring one classical algorithm is not a quantum day; retiring both, at a time the
+    // node has reached, is.
+    r.on_node(|n| {
+        n.state_mut_for_test().retirement.insert(AlgId::P256, 0);
+    });
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(v["quantum_day_effective"], false);
+    r.on_node(|n| {
+        n.state_mut_for_test().retirement.insert(AlgId::Ed25519, 0);
+    });
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(v["quantum_day_effective"], true);
+}
+
+#[tokio::test]
+async fn links_report_the_peer_ordering_alg() {
+    use hw_ledger::LinkState;
+    let r = rig();
+    r.on_node(|n| {
+        n.state_mut_for_test().links.insert(
+            hw_types::ids::DomainId([9; 32]),
+            LinkState {
+                ordering_pk: vec![1],
+                ordering_alg: hw_types::alg::AlgId::OrderingMlDsa87,
+                inbound: hw_types::records::Inbound::Any,
+                active: true,
+                used_nonces: Default::default(),
+            },
+        );
+    });
+    let (s, v) = r.json("GET", "/v1/links", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v[0]["ordering_alg"], "ordering-ml-dsa-87");
 }
 
 #[tokio::test]

@@ -112,6 +112,42 @@ pub struct Health {
     pub state_digest: [u8; 32],
 }
 
+/// What a domain accepts and has retired (`hw status`): names come from `AlgId::name()`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlgorithmView {
+    pub genesis_version: u8,
+    pub root: Vec<String>,
+    pub chain: Vec<String>,
+    pub static_lanes: Vec<String>,
+    pub ordering: String,
+    pub governance: String,
+    pub seal: String,
+    /// `(algorithm, retirement time, in force at the node's last record time)`.
+    pub retirements: Vec<(String, u64, bool)>,
+    pub quantum_day_effective: bool,
+}
+
+/// The view of a node's own state at record time `at`.
+pub fn algorithm_view(state: &hw_ledger::State, at: u64) -> AlgorithmView {
+    let p = &state.params;
+    let names = |rows: &[AlgId]| rows.iter().map(|a| a.name().to_string()).collect();
+    AlgorithmView {
+        genesis_version: p.version,
+        root: names(&p.root_algs),
+        chain: names(&p.chain_algs),
+        static_lanes: names(&p.static_algs),
+        ordering: p.ordering_alg.name().to_string(),
+        governance: p.governance_alg.name().to_string(),
+        seal: p.seal_alg.name().to_string(),
+        retirements: state
+            .retirement
+            .iter()
+            .map(|(a, t)| (a.name().to_string(), *t, *t <= at))
+            .collect(),
+        quantum_day_effective: hw_ledger::quantum_day::quantum_day_effective(state, at),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DomainView {
     pub label: String,
@@ -127,6 +163,8 @@ pub struct LinkView {
     /// `any` or `pq-only`.
     pub inbound: String,
     pub active: bool,
+    /// The algorithm the peer's attestations are made under, by name.
+    pub ordering_alg: String,
 }
 
 /// A journal entry as the participant answers it.
@@ -198,6 +236,10 @@ pub trait ParticipantApi {
     fn evidence(&mut self, id: SubmissionId) -> Result<Option<Evidence>, ApiError>;
     fn revoke(&mut self, party: PartyId, delegation: DelegationId) -> Result<(), ApiError>;
     fn health(&mut self) -> Result<Health, ApiError>;
+    /// The algorithms the domain accepts and its retirements, when the participant says.
+    fn algorithms(&mut self) -> Result<Option<AlgorithmView>, ApiError> {
+        Ok(None)
+    }
     fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError>;
 
     /// Scope later calls to one domain, by label or hex id; `None` names none.
@@ -484,6 +526,7 @@ impl ParticipantApi for HttpParticipant {
                         .get("active")
                         .and_then(Value::as_bool)
                         .ok_or_else(|| bad_reply("active"))?,
+                    ordering_alg: text(l, "ordering_alg")?,
                 })
             })
             .collect()
@@ -799,6 +842,56 @@ impl ParticipantApi for HttpParticipant {
         })
     }
 
+    fn algorithms(&mut self) -> Result<Option<AlgorithmView>, ApiError> {
+        let v = self.json("GET", "/v1/health", None)?;
+        let list = |key: &str| -> Result<Vec<String>, ApiError> {
+            v["algorithms"][key]
+                .as_array()
+                .ok_or_else(|| bad_reply(key))?
+                .iter()
+                .map(|n| n.as_str().map(str::to_string).ok_or_else(|| bad_reply(key)))
+                .collect()
+        };
+        let name = |key: &str| -> Result<String, ApiError> {
+            v["algorithms"][key]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| bad_reply(key))
+        };
+        let retirements = v["retirements"]
+            .as_array()
+            .ok_or_else(|| bad_reply("retirements"))?
+            .iter()
+            .map(|r| {
+                Ok((
+                    text(r, "alg")?,
+                    r.get("at")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| bad_reply("at"))?,
+                    r.get("retired")
+                        .and_then(Value::as_bool)
+                        .ok_or_else(|| bad_reply("retired"))?,
+                ))
+            })
+            .collect::<Result<Vec<_>, ApiError>>()?;
+        Ok(Some(AlgorithmView {
+            genesis_version: v["genesis_version"]
+                .as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or_else(|| bad_reply("genesis_version"))?,
+            root: list("root")?,
+            chain: list("chain")?,
+            static_lanes: list("static")?,
+            ordering: name("ordering")?,
+            governance: name("governance")?,
+            seal: name("seal")?,
+            retirements,
+            quantum_day_effective: v["quantum_day_effective"]
+                .as_bool()
+                .ok_or_else(|| bad_reply("quantum_day_effective"))?,
+        }))
+    }
+
     fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError> {
         let v = self.json("GET", "/debug/held", None)?;
         v.as_array()
@@ -878,6 +971,13 @@ impl ParticipantApi for NodeApi<'_> {
         self.0
             .create_party_with(label, alg)
             .map_err(|e| ApiError::Server(e.to_string()))
+    }
+
+    fn algorithms(&mut self) -> Result<Option<AlgorithmView>, ApiError> {
+        Ok(Some(algorithm_view(
+            self.0.state(),
+            self.0.latest_record_time(),
+        )))
     }
 
     fn create_lanes(
@@ -1010,6 +1110,18 @@ impl ParticipantApi for LocalParticipant {
         NodeApi(&mut self.lock()).create_party(label)
     }
 
+    fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<&str>,
+    ) -> Result<PartyId, ApiError> {
+        NodeApi(&mut self.lock()).create_party_with(label, root_alg)
+    }
+
+    fn algorithms(&mut self) -> Result<Option<AlgorithmView>, ApiError> {
+        NodeApi(&mut self.lock()).algorithms()
+    }
+
     fn create_lanes(
         &mut self,
         party: PartyId,
@@ -1139,6 +1251,23 @@ impl ParticipantApi for DomainsParticipant {
         self.on(|node| node.create_party(label))
     }
 
+    fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<&str>,
+    ) -> Result<PartyId, ApiError> {
+        self.on(|node| node.create_party_with(label, root_alg))
+    }
+
+    fn algorithms(&mut self) -> Result<Option<AlgorithmView>, ApiError> {
+        self.on(|node| {
+            Ok(Some(algorithm_view(
+                node.0.state(),
+                node.0.latest_record_time(),
+            )))
+        })
+    }
+
     fn create_lanes(
         &mut self,
         party: PartyId,
@@ -1227,6 +1356,7 @@ impl ParticipantApi for DomainsParticipant {
                         Inbound::PqOnly => "pq-only".into(),
                     },
                     active: link.active,
+                    ordering_alg: link.ordering_alg.name().to_string(),
                 })
                 .collect())
         })

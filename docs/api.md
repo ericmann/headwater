@@ -252,6 +252,10 @@ The participant's height and the digest of its contract store.
 |---|---|---|
 | `height` | integer | the last batch height it has replayed |
 | `state_digest` | string | the contract-store digest after that batch, hex |
+| `genesis_version` | integer | `1` or `2`: the version of the domain's genesis |
+| `algorithms` | object | `root`, `chain` and `static`: the names of the accepted algorithms; `ordering`, `governance` and `seal`: the names the genesis fixes |
+| `retirements` | array | one `{ "alg", "at", "retired" }` per algorithm with a retirement time; `retired` is true when `at` is not after the last record time this participant has applied |
+| `quantum_day_effective` | boolean | whether every accepted classical algorithm is retired at that record time (true from genesis when the domain accepts none) |
 
 Status: `200`.
 
@@ -278,6 +282,7 @@ The links the named domain records, one object per peer.
 | `ordering_pk` | string | the ordering key the link records for the peer, hex |
 | `inbound` | string | `any`, or `pq-only` when only post-quantum moves are accepted |
 | `active` | boolean | whether the link is in force |
+| `ordering_alg` | string | the name of the algorithm the peer's attestations are made under |
 
 `200` with the array; `400` when the domain is not named and several are followed.
 

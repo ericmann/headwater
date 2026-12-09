@@ -53,11 +53,12 @@ pub fn links(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), Cl
         line(
             out,
             format!(
-                "peer={name} peer_id={} inbound={} active={} ordering_pk={}",
+                "peer={name} peer_id={} inbound={} active={} ordering_pk={} ordering_alg={}",
                 l.peer_id.to_hex(),
                 l.inbound,
                 l.active,
-                hexfmt::encode(&l.ordering_pk)
+                hexfmt::encode(&l.ordering_pk),
+                l.ordering_alg
             ),
         )?;
     }

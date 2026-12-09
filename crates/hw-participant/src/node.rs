@@ -531,6 +531,13 @@ impl Participant {
         &self.genesis
     }
 
+    /// The node's state, writable, so a test can put a retirement or a link in front of an
+    /// API route without ordering the records that would make it. Never used by a binary.
+    #[doc(hidden)]
+    pub fn state_mut_for_test(&mut self) -> &mut State {
+        &mut self.state
+    }
+
     pub fn state(&self) -> &State {
         &self.state
     }
