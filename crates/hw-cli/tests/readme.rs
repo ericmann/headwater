@@ -144,15 +144,15 @@ fn readme_has_citation_and_license_sections() {
     for word in ["Apache-2.0", "LICENSE", "NOTICE"] {
         assert!(license.contains(word), "license section lacks {word}");
     }
-    // NOTICE has not changed since the first release and names the paper by an earlier
-    // title, so only that it names the paper and its author is checked here.
+    // The white paper named in NOTICE is the one cited.
     let notice =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../NOTICE"))
             .unwrap();
     // NOTICE wraps its lines, so compare words.
     let words: Vec<&str> = notice.split_whitespace().collect();
     let notice = words.join(" ");
-    assert!(notice.contains("white paper") && notice.contains("by Eric Mann"));
+    assert!(notice.contains(PAPER_TITLE));
+    assert!(notice.contains("by Eric Mann"));
 }
 
 /// What stays in a line once the things that are allowed to hold digits are removed.
