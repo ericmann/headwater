@@ -9,18 +9,18 @@ use hw_ledger::build::{
 };
 use hw_ledger::hashes::{batch_hash, leaf_hash};
 use hw_ledger::merkle::merkle_root;
-use hw_ledger::state::genesis_state;
+use hw_ledger::state::{genesis_state, genesis_state_params};
 use hw_ledger::{LinkState, State, apply, state_digest, verify_and_replay};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, BatchHeader, Entry, Evidence};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainParams, Genesis, Genesis2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
-    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, Envelope, Inbound,
-    PartyRegistration, QuantumDay, Revocation, Scope, Submission,
+    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, DomainLink2,
+    Envelope, Inbound, PartyRegistration, QuantumDay, Revocation, Scope, Submission,
 };
 use hw_types::reject::Outcome;
 use proptest::prelude::*;
@@ -474,7 +474,61 @@ fn arb_envelope() -> impl Strategy<Value = Envelope> {
                 })
             },
         );
-    prop_oneof![reg, deleg, revoke, sub, qd, link]
+    let link2 = (
+        (arr::<32>(), ".{0,8}", any::<u8>(), bytes(70)),
+        (any::<bool>(), any::<bool>(), arr::<16>()),
+        (
+            any::<u8>(),
+            any::<u8>(),
+            bytes(20),
+            bytes(6),
+            bytes(6),
+            bytes(6),
+        ),
+        prop::collection::vec((any::<u32>(), bytes(70)), 0..3),
+    )
+        .prop_map(
+            |(
+                (dom, label, ordering_alg, ordering_pk),
+                (pq_only, active, nonce),
+                (seal_alg, governance_alg, seal_pk, roots, chains, statics),
+                approvals,
+            )| {
+                // The lists are arbitrary: `apply` takes a decoded record, and a decoder
+                // that refuses an unsorted list is tested elsewhere.
+                let peer = Genesis2 {
+                    domain_label: label,
+                    ordering_alg,
+                    ordering_pk,
+                    seal_alg,
+                    seal_classical_pk: seal_pk,
+                    seal_kem_pk: vec![5],
+                    governance_alg,
+                    governance: vec![vec![7]],
+                    threshold: 1,
+                    root_algs: roots,
+                    chain_algs: chains,
+                    static_algs: statics,
+                    created_at: 0,
+                };
+                Envelope::DomainLink2(DomainLink2 {
+                    domain: DomainId(dom),
+                    peer_genesis: peer,
+                    inbound: if pq_only {
+                        Inbound::PqOnly
+                    } else {
+                        Inbound::Any
+                    },
+                    active,
+                    nonce,
+                    approvals: approvals
+                        .into_iter()
+                        .map(|(member, sig)| Approval { member, sig })
+                        .collect(),
+                })
+            },
+        );
+    prop_oneof![reg, deleg, revoke, sub, qd, link, link2]
 }
 
 /// A correctly signed fixture envelope with one byte of its encoding changed.
@@ -521,6 +575,33 @@ fn signed(command: Command) -> Envelope {
     ))
 }
 
+/// The envelope aimed at `domain`, so the checks past `E_WRONG_DOMAIN` run.
+fn retarget(env: Envelope, domain: DomainId) -> Envelope {
+    match env {
+        Envelope::Delegation(mut d) => {
+            d.domain = domain;
+            Envelope::Delegation(d)
+        }
+        Envelope::Submission(mut s) => {
+            s.domain = domain;
+            Envelope::Submission(s)
+        }
+        Envelope::QuantumDay(mut q) => {
+            q.domain = domain;
+            Envelope::QuantumDay(q)
+        }
+        Envelope::DomainLink(mut l) => {
+            l.domain = domain;
+            Envelope::DomainLink(l)
+        }
+        Envelope::DomainLink2(mut l) => {
+            l.domain = domain;
+            Envelope::DomainLink2(l)
+        }
+        other => other,
+    }
+}
+
 fn cfg() -> ProptestConfig {
     ProptestConfig::with_cases(96)
 }
@@ -543,6 +624,60 @@ proptest! {
         if let Ok(env) = from_bytes::<Envelope>(&data, max_bytes()) {
             let _ = apply(&mut st, t, &env);
         }
+    }
+
+    /// A version-2 domain that accepts an arbitrary subset of rows: registrations,
+    /// delegations, quantum days and links aimed at it, and arbitrary bytes decoded as an
+    /// envelope, a `Genesis2` or a `DomainLink2`.
+    #[test]
+    fn apply_never_panics_on_v2_domains(
+        roots in prop::sample::subsequence(vec![1u8, 9], 1..=2),
+        chains in prop::sample::subsequence(vec![2u8, 3, 10], 0..=3),
+        statics in prop::sample::subsequence(vec![4u8, 11, 12], 1..=3),
+        ordering in prop::sample::select(vec![5u8, 13]),
+        governance in prop::sample::select(vec![6u8, 14]),
+        peer_alg in prop::sample::select(vec![5u8, 13]),
+        envs in prop::collection::vec(arb_envelope(), 1..6),
+        data in bytes(600),
+        t in any::<u64>(),
+    ) {
+        let rows = |v: &[u8]| v.iter().filter_map(|b| AlgId::from_u8(*b)).collect::<Vec<_>>();
+        let params = DomainParams {
+            version: 2,
+            domain_label: "v2".into(),
+            ordering_alg: AlgId::from_u8(ordering).unwrap(),
+            ordering_pk: vec![1],
+            governance_alg: AlgId::from_u8(governance).unwrap(),
+            governance: vec![vec![7], vec![8]],
+            threshold: 1,
+            seal_alg: AlgId::HybridSealP384,
+            seal_classical_pk: vec![4; 49],
+            seal_kem_pk: vec![5],
+            root_algs: rows(&roots),
+            chain_algs: rows(&chains),
+            static_algs: rows(&statics),
+            created_at: 0,
+        };
+        let mut st = genesis_state_params(DomainId([88; 32]), &params, &config());
+        st.links.insert(
+            PEER,
+            LinkState {
+                ordering_pk: vec![9; 8],
+                ordering_alg: AlgId::from_u8(peer_alg).unwrap(),
+                inbound: Inbound::Any,
+                active: true,
+                used_nonces: Default::default(),
+            },
+        );
+        for env in envs {
+            let aimed = retarget(env, st.domain);
+            let _ = apply(&mut st, t, &aimed);
+        }
+        if let Ok(env) = from_bytes::<Envelope>(&data, max_bytes()) {
+            let _ = apply(&mut st, t, &env);
+        }
+        let _ = from_bytes::<Genesis2>(&data, max_bytes());
+        let _ = from_bytes::<DomainLink2>(&data, max_bytes());
     }
 
     #[test]
