@@ -27,7 +27,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [-] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
 - [x] P1-10 Mutation pass over the 0.4 ledger code
 - [-] P1-11 Phase 1 end: quick preflight and soak, push
-- [~] P2-01 Config keys and profiles
+- [x] P2-01 Config keys and profiles
 - [ ] P2-02 Sequencer: genesis version by configuration
 - [ ] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
 - [ ] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
@@ -148,3 +148,7 @@ mutants.sh gained MUTANTS_SCOPE=algorithms (test algorithms_scope_mutates_only_t
 ### P1-11 — skipped
 
 SKIPPED: depends on P1-09
+
+### P2-01 — f52448b
+
+Eight keys added (algs.profile/ordering/governance/seal, genesis.version/root_algs/chain_algs/static_algs), appended to Config::KEYS, defaults = default profile (version 1, PROTO 12 v1 lists). Config::with_profile(Profile) and Config::layered(file, vars) in hw-types; boot::load_config_from calls layered (profile from HW_ALGS_PROFILE else file else default; then explicit file keys; then HW_*). set() validates profile, rows by role, version 1|2, list names by role (BadValue names the key). Compose files forward the 8 HW_* names; guide Configuration table has 8 rows. Tests in config_defaults.rs and sequencer boot.rs. Verify green on third attempt (two attempts hit the 40-minute test cap in slow hw-sim tests; the suite is near the cap on this host). Interpretation: file layering via TOML table so only explicit keys beat the profile; empty list allowed from file only. Manual check: none; covered by ./scripts/preflight.sh
