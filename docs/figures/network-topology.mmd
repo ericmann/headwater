@@ -12,11 +12,11 @@ flowchart LR
   pa["Participant a"]
   pb["Participant b"]
   pc["Participant c"]
-  pa --- sc
-  pa --- sm
-  pb --- sb
-  pb --- sm
-  pc --- sm
+  pa -->|"follows"| sc
+  pa -->|"follows"| sm
+  pb -->|"follows"| sb
+  pb -->|"follows"| sm
+  pc -->|"follows"| sm
   sc -->|"links"| sm
   sm -->|"links"| sc
   sb -->|"links"| sm

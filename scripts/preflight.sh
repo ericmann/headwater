@@ -72,6 +72,7 @@ steps=(
   "test|cargo test --workspace --locked|"
   "vectors|${vectors_cmd}|"
   "docs|${docs_cmd}|late"
+  "figures|./scripts/figures.sh|late docker"
   "demo|./scripts/demo.sh ${scenarios}|late docker"
   "smoke|./scripts/smoke.sh|late docker"
   "recovery|./scripts/recovery.sh|late docker"

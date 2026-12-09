@@ -12,3 +12,7 @@ Standalone Mermaid sources, one diagram per file, each written to be read on a p
 | `quantum-day-staggered.mmd` | A move into a domain past its quantum day from one that has none, refused and then repeated on static lanes | `19-quantum-day-across-domains.md` |
 
 Each source has at most twelve nodes or seven participants, labels of at most five words, and no styling, so no colour carries meaning and nothing depends on a dark background. `crates/hw-cli/tests/check_docs_script.rs` checks the size rules and `./scripts/check-docs.sh` parses every source.
+
+## Rendering
+
+`./scripts/figures.sh` renders every source to `out/figures/<name>.pdf` and `out/figures/<name>.png`, with the `mermaid-cli` image that `scripts/check-docs.sh` pins. The pinned image writes PDF itself, so no conversion step is needed: the PDF is vector, with the page fitted to the diagram. The PNG has a white background and is scaled up until it is at least 2000 pixels wide. `./scripts/evidence.sh` runs the script and copies the results to `out/evidence/figures/`.
