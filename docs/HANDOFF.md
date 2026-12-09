@@ -107,3 +107,12 @@ Every task of phases 0 to 3 is covered by `./scripts/preflight.sh`. Manual check
 - `docs/protocol.md` is unchanged by the build. The new decision points are `crates/hw-ledger/src/links.rs` and `reassign.rs`; the orchestrator in `hw-participant` decides no validity.
 - The orchestrator's no-resend behaviour above is the one place a user can be left with a contract in transit that needs a hand-built command.
 - Cargo exits zero for a filter that matches nothing; use the form in `CLAUDE.md`.
+
+## Round 1
+
+Tasks: R1-01 done (75 of 75 done, none blocked). Head before finish: e7ccc40.
+
+- R1-01 (test only, `crates/hw-participant/tests/reassign.rs`): pins the three orchestrator mechanics that mutants showed untested. Interpretation: no defect found, `reassign/mod.rs` is unchanged. The old replay test never made the orchestrator's own assign get `E_REPLAY`; a lost assign consumes its chain lane index, so another delivery has to come after a restart supersedes that lane. The refusal test restarts between sending and ordering so the assign goes out twice on the owner's Static lane.
+- `kukulu_mutate` was not available to the implementer; the three named mutants were applied by hand and reverted, and each failed exactly its own test.
+- `kukulu_verify` was green, including demo, smoke and recovery.
+- Manual check: none; covered by `./scripts/preflight.sh`.
