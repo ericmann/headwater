@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.3.0]
+
+Breaking: yes
+
+- Protocol flight: domains, links and reassignment (PROTO §14 to §16); 0.1 records and rules unchanged byte for byte
+- The ledger becomes a federated network: independently governed domains that synchronize only through the links their operators choose.
+- The white paper the project implements is cited by its final title.
+- New types for the network: the `Unassign`, `Assign` and `Reclaim` commands, the `DomainLink` envelope, `ReassignmentId`, three domain-separation tags and the rejection codes `E_UNKNOWN_DOMAIN`, `E_NOT_REASSIGNABLE` and `E_BAD_EVIDENCE`, all appended; the decoder bounds how deeply evidence may nest.
+- `Proposal.Renew` returns a lapsed proposal to the unsigned state, and scenario S20 shows accumulating authorization.
+- End-to-end benchmark parity: one load generator for every mode, its parameters on every result row, a fresh ledger per mode, and re-baselined `e2e.*` keys (`docs/bench/e2e-parity.md`). `hw-bench thresholds --only <prefix>`.
+- `scripts/bless-transcripts.sh` takes scenario ids, copies from an earlier run with `--from`, and refuses S1 to S12 without `--allow-legacy`.
+- Fixtures from the `v0.2.0` tag: a batch log that must replay to its digest, and the bytes of every 0.1 variant.
+- Domain links: governance records a peer domain's genesis, whether it is active and whether it accepts post-quantum moves only (`DomainLink`).
+- Reassignment: `Unassign` on the source, `Assign` on the target against attested evidence (seven ordered steps, a recorded `Refused` decision), and `Reclaim` on the source against that refusal.
+- `Template::reassigners` says who may move a contract, and the new `Swap` template settles two `Iou` transfers or neither.
+- Seven config keys: `domain.label`, `participant.domains`, `link.inbound`, `reassign.wait_ms`, `bench.domain_sweep`, `bench.reassign_count` and `sim.domains`.
+- A participant keeps one keystore for all its domains and relays a party's registration to another domain without signing it again.
+- The simulation runs several domains with clocks a year apart, ten new step kinds and six assign faults, checks invariants I9 to I12 with a sabotaged ledger for each of three, adds 32 multi-domain seeds and runs half of a soak multi-domain (`docs/testing/simulation.md`).
+- Mutation pass over the 0.3 ledger and contract code (`MUTANTS_SCOPE=reassign`): 125 mutants, every survivor killed (`docs/testing/mutants.md`).
+- A participant follows several domains (`participant.domains`): one node each over a shared keystore, with `<data>/<domain id>/batches.log` per domain; a 0.2 data directory is read as it is.
+- Participant routes take `?domain=`; new ones list domains and links, export and relay a registration, start a reassignment, reclaim one and show what left or arrived (`docs/api.md`).
+- New `hw` commands: `domains`, `links`, `link`, `reassign`, `reclaim`, `reassignments`, `register --relay`, `party registration` and `governance quantum-day --domains`.
+- The reassignment orchestrator keeps a journal, resumes what a restart interrupted, never reclaims unasked and retries a missing-registration refusal only when asked again.
+- `deploy/compose.network.yaml`: three domains and three participants; `scripts/demo.sh` brings up the topology each scenario needs.
+- Network scenarios S13 to S19 and S21, each with numbered assertions, negative controls and a golden transcript; S17 runs over compose only, S21 shows a known limitation.
+- The adversary reuses a key revealed on one domain on another, and re-attests a genuine bundle with its own key.
+- `scripts/smoke.sh` checks the network topology; `scripts/recovery.sh` finishes a reassignment across a participant restart and across a restart of the target's sequencer.
+- Benchmarks for the network: reassignment record sizes (gated exactly), reassignment round trips and latency, domain scaling over one to three domains on one host, and the bytes and time of an accumulating-authorization round; baselines and `docs/bench/RESULTS.md` from three full runs.
+- Tuning (`docs/tuning/`): `bench.reassign_count` is now 400 (the specification's table still says 200); `reassign.wait_ms` stays 5000 and `limits.max_record_bytes` stays 65536 against a largest `Reclaim` of 15045 bytes.
+- Claims C-39 to C-85 cover the network; C-36 ("no cross-domain reassignment") is marked superseded; the storyboard's limits sentence says what still holds.
+- The README describes the network and how to run S18 by script or by hand; `docs/api.md` states the statuses of the reassignment routes as the handlers answer.
+- Guide: five new pages (domains and links, reassignment, the quantum day across domains, accumulating authorization, running the network), five new sequence-diagram flows, and the existing pages, glossary and index updated for the network.
+- Figures: six standalone Mermaid sources under `docs/figures/`, parsed by `scripts/check-docs.sh` and rendered to PDF and PNG by `scripts/figures.sh`, a new `preflight.sh` step; `scripts/evidence.sh` exports them.
+- Daml-LF spike (`docs/spikes/daml-lf.md`, code under `spikes/daml-lf/`, outside the workspace): the four templates in Daml, the compiled DAR and a Rust reader for it.
+
+### Breaking changes
+
+- The participant data directory gains one subdirectory per domain; a 0.2 directory is still read.
+- The participant API and `hw` gain a domain dimension (`?domain=`, `--domain`).
+
 ## [0.2.0]
 
 Breaking: no

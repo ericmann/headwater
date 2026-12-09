@@ -35,6 +35,8 @@ fn run_dir() -> &'static Path {
 fn transcripts() -> BTreeMap<String, Value> {
     registered()
         .iter()
+        // A compose-only scenario leaves no transcript in an in-process run.
+        .filter(|s| s.topology != hw_cli::demo::Topology::ComposeOnly)
         .map(|s| {
             let text = std::fs::read_to_string(run_dir().join(format!("{}.json", s.id))).unwrap();
             (s.id.to_string(), serde_json::from_str(&text).unwrap())
@@ -219,7 +221,7 @@ fn shows_carry_the_actual_transcript_lines() {
         .find(|s| s["kind"] == "file")
         .unwrap();
     assert!(file["heading"].as_str().unwrap().starts_with("13."));
-    assert!(file["text"].as_str().unwrap().contains("cross-domain"));
+    assert!(file["text"].as_str().unwrap().contains("fault tolerance"));
 }
 
 fn fails_naming(f: &Fixture, scene_id: &str, reference: &str) {

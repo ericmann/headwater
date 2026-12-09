@@ -1,0 +1,18 @@
+%% A contract moving from one domain to another (PROTO 15).
+sequenceDiagram
+  participant A as Participant a
+  participant SC as Sequencer coop
+  participant SM as Sequencer main
+  Note over SC,SM: each has linked the other
+  A->>SC: Unassign
+  SC-->>A: attested batch, accepted
+  Note over SC: contract is in transit
+  A->>SM: Assign with evidence bundle
+  Note over SM: verifies the coop attestation
+  alt assign accepted
+    SM-->>A: contract active on main
+  else assign refused, E_QUANTUM_DAY
+    SM-->>A: attested refusal
+    A->>SC: Reclaim with refusal evidence
+    SC-->>A: contract active on coop
+  end

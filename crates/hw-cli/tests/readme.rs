@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use hw_cli::demo::list;
-use hw_cli::demo::transcript::known_gap_verdict;
+use hw_cli::demo::transcript::{known_gap_verdict, known_limitation_verdict};
 use std::path::Path;
+
+const PAPER_TITLE: &str =
+    "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed";
 
 fn readme() -> String {
     std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"))
@@ -10,22 +13,16 @@ fn readme() -> String {
 }
 
 #[test]
-fn readme_lists_all_twelve_scenarios() {
+fn readme_lists_every_registered_scenario() {
     let text = readme();
     let registered = list();
-    assert_eq!(registered.len(), 12);
-    for n in 1..=12 {
-        let id = format!("S{n}");
+    assert!(registered.len() >= 12);
+    for (id, title, _) in registered {
         let line = text
             .lines()
             .find(|l| l.starts_with(&format!("- **{id}: ")))
             .unwrap_or_else(|| panic!("no one-line entry for {id}"));
         // The entry carries the scenario's own title.
-        let title = registered
-            .iter()
-            .find(|(i, _)| *i == id)
-            .map(|(_, t)| *t)
-            .unwrap_or_else(|| panic!("{id} is not registered"));
         let lead = title.split(':').next().unwrap().to_lowercase();
         assert!(
             line.to_lowercase().contains(&lead),
@@ -34,25 +31,39 @@ fn readme_lists_all_twelve_scenarios() {
     }
     // S12's verdict is the known-gap sentence.
     assert!(text.contains(&known_gap_verdict()));
+    // S21's is the known-limitation sentence.
+    assert!(text.contains(&known_limitation_verdict()));
 }
 
 /// Each PROTO section 13 item and the README phrase that states it.
-const LIMITATIONS: [(&str, &str); 5] = [
+const LIMITATIONS: [(&str, &str); 8] = [
     (
-        "a single ordering operator with no fault tolerance",
-        "single ordering operator with no fault tolerance",
+        "a single ordering operator per domain with no fault tolerance",
+        "single ordering operator per domain with no fault tolerance",
     ),
     (
         "no root rotation or recovery",
         "no root key rotation or recovery",
     ),
     (
-        "no payload confidentiality (every participant sees every contract)",
+        "no payload confidentiality (every participant of a domain sees every contract on it)",
         "no payload confidentiality",
     ),
     (
-        "no cross-domain reassignment",
-        "no cross-domain reassignment",
+        "no way to verify a peer domain's history beyond its ordering attestation (section 14.3)",
+        "no way to verify a peer domain's history",
+    ),
+    (
+        "no recovery for a contract left in transit by an unlinked or unavailable target (section 15.5)",
+        "no recovery for a contract left in transit",
+    ),
+    (
+        "no rotation of a domain's ordering key",
+        "no rotation of a domain's ordering key",
+    ),
+    (
+        "no pruning of reassignment bookkeeping",
+        "no pruning of reassignment bookkeeping",
     ),
     ("no formal security proof", "no formal security proof"),
 ];
@@ -88,7 +99,7 @@ fn limitations_section() -> String {
 #[test]
 fn readme_limitation_table_covers_protocol_section_13_exactly() {
     let items = protocol_section_13_items();
-    assert_eq!(items.len(), 5, "{items:?}");
+    assert_eq!(items.len(), 8, "{items:?}");
     let keys: Vec<String> = LIMITATIONS.iter().map(|(k, _)| k.to_string()).collect();
     assert_eq!(keys, items);
 }
@@ -125,24 +136,23 @@ fn readme_has_citation_and_license_sections() {
     assert!(text.lines().any(|l| l == "## How to cite"));
     assert!(text.lines().any(|l| l == "## License"));
     let cite = text.split("## How to cite").nth(1).unwrap();
-    assert!(cite.contains("Post-Quantum Financial Ledgers at Contemporary Speed"));
+    // The paper's title is fixed.
+    assert!(cite.contains(PAPER_TITLE));
     assert!(cite.contains("Eric Mann"));
     assert!(cite.contains("github.com/ericmann/headwater"));
     let license = text.split("## License").nth(1).unwrap();
     for word in ["Apache-2.0", "LICENSE", "NOTICE"] {
         assert!(license.contains(word), "license section lacks {word}");
     }
-    // The white paper named in NOTICE is the one cited.
+    // NOTICE has not changed since the first release and names the paper by an earlier
+    // title, so only that it names the paper and its author is checked here.
     let notice =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../NOTICE"))
             .unwrap();
     // NOTICE wraps its lines, so compare words.
     let words: Vec<&str> = notice.split_whitespace().collect();
-    assert!(
-        words
-            .join(" ")
-            .contains("Post-Quantum Financial Ledgers at Contemporary Speed")
-    );
+    let notice = words.join(" ");
+    assert!(notice.contains("white paper") && notice.contains("by Eric Mann"));
 }
 
 /// What stays in a line once the things that are allowed to hold digits are removed.
@@ -284,4 +294,61 @@ fn readme_links_to_the_guide_in_its_first_screen() {
         first.iter().any(|l| l.contains("](docs/guide/README.md")),
         "no link to docs/guide/README.md in the first twenty lines"
     );
+}
+
+#[test]
+fn readme_describes_the_network_topology_and_s18() {
+    let text = readme();
+    let section = text
+        .split("\n## The network of domains")
+        .nth(1)
+        .expect("README describes the network")
+        .split("\n## ")
+        .next()
+        .unwrap();
+    // Three domains, three participants, links set by the demo runner.
+    for phrase in [
+        "`coop`",
+        "`bank`",
+        "`main`",
+        "| a |",
+        "| b |",
+        "| c |",
+        "federated",
+        "demo runner sets the links",
+        "deploy/compose.network.yaml",
+        "./scripts/demo.sh S18",
+    ] {
+        assert!(
+            section.contains(phrase),
+            "the network section lacks {phrase}"
+        );
+    }
+    // The walk-through names commands `hw` has.
+    for command in [
+        "hw link --domain",
+        "hw links --participant",
+        "hw party registration",
+        "hw register --participant",
+        "hw reassign --participant",
+        "hw reassignments --participant",
+        "down -v",
+    ] {
+        assert!(
+            section.contains(command),
+            "the walk-through lacks {command}"
+        );
+    }
+    // The compose file really has the topology the table states.
+    let compose = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/compose.network.yaml"),
+    )
+    .unwrap();
+    for follows in [
+        "HW_PARTICIPANT_DOMAINS: coop=http://sequencer-coop:7000,main=",
+        "HW_PARTICIPANT_DOMAINS: bank=http://sequencer-bank:7000,main=",
+        "HW_PARTICIPANT_DOMAINS: main=",
+    ] {
+        assert!(compose.contains(follows), "{follows}");
+    }
 }

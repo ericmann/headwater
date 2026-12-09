@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Export everything the owner's documents quote, into out/evidence/ (SPEC 6.12):
 #   ./scripts/evidence.sh [--runs n] [--write-baselines]
-# Runs every scenario over compose (stopping if one fails), runs the full benchmark n times
+# Runs every scenario over compose (stopping if one fails), renders the figures into
+# out/evidence/figures/, runs the full benchmark n times
 # (default three) keeping each results.json, reduces the runs to a median, regenerates
 # docs/bench/RESULTS.md with the runs side by side, and resolves the twenty evidence slots.
 # With --write-baselines it also writes the full-run baselines, and the sizes, of
@@ -64,6 +65,10 @@ if [ "$copied" -eq 0 ]; then
   echo "evidence: the scenarios left no transcript in out/transcripts" >&2
   exit 1
 fi
+
+echo "evidence: rendering the figures" >&2
+./scripts/figures.sh
+cp -R out/figures "$out/figures"
 
 run_files=()
 for ((i = 1; i <= runs; i++)); do

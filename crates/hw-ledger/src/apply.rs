@@ -3,6 +3,7 @@
 //! The single entry point for every validity decision.
 
 use crate::identity::{apply_delegation, apply_registration, apply_revocation};
+use crate::links::apply_domain_link;
 use crate::quantum_day::apply_quantum_day;
 use crate::state::State;
 use crate::submission::apply_submission;
@@ -17,5 +18,6 @@ pub fn apply(state: &mut State, record_time: u64, envelope: &Envelope) -> Outcom
         Envelope::Revocation(r) => apply_revocation(state, record_time, r),
         Envelope::Submission(s) => apply_submission(state, record_time, s),
         Envelope::QuantumDay(q) => apply_quantum_day(state, record_time, q),
+        Envelope::DomainLink(l) => apply_domain_link(state, l),
     }
 }

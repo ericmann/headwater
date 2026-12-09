@@ -228,7 +228,7 @@ fn scene_limits_cites_the_ordering_gap_and_every_section_13_claim() {
         "no fault tolerance",
         "root key rotation or recovery",
         "payload confidentiality",
-        "cross-domain reassignment",
+        "inside a domain",
         "formal security proof",
     ] {
         assert!(
@@ -344,6 +344,14 @@ fn the_key_grammar_agrees_with_the_benchmark_key_module() {
         "delegations": [{ "root_alg": "r", "delegation_bytes": 1, "verify_median_ns": 2, "verify_p99_ns": 3 }],
         "storage": [{ "mode": "m", "bytes_per_day": 1 }],
         "merkle": [{ "log2_n": 10, "extra_bytes": 1 }],
+        "accumulating": [{ "round": "r", "create_bytes": 1, "envelope_bytes": 1, "wall_ms": 1 }],
+        "domains": [{ "domains": 2, "tps": 1 }],
+        "reassign": [{ "route": "r", "round_trips_per_second": 1, "p50_ms": 1, "p99_ms": 1 }],
+        "reassign_sizes": [{
+            "lane": "l", "domain_link_bytes": 1, "unassign_bytes": 1,
+            "evidence_1_bytes": 1, "evidence_16_bytes": 1, "evidence_256_bytes": 1,
+            "assign_bytes": 1, "reclaim_bytes": 1, "assign_attestation_share_ppm": 1
+        }],
     });
     let keys = hw_cli::benchkeys::numeric_keys(&results);
     assert!(keys.len() >= 20, "{keys:?}");

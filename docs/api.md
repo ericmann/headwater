@@ -94,6 +94,11 @@ switch.
 The one process that holds root keys and lane seeds. It signs, submits, verifies every batch and
 replays it.
 
+A participant follows one or several domains. Every route below that reads or changes a
+domain's state takes `?domain=<label or hex domain id>`. With one domain it may be left out.
+With several, a request that names none, or one not followed, answers `400` with
+`{"error": "<text>", "domains": ["<label>", …]}`.
+
 ### POST /v1/parties
 
 Create a party: generate its root key, register it, and return its id.
@@ -238,6 +243,120 @@ The participant's height and the digest of its contract store.
 | `state_digest` | string | the contract-store digest after that batch, hex |
 
 Status: `200`.
+
+### GET /v1/domains
+
+One object per followed domain, in label order. Needs no `domain`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | string | the name `?domain=` accepts |
+| `domain_id` | string | the domain id, which `?domain=` accepts too |
+| `height` | integer | the last batch the participant has replayed |
+| `state_digest` | string | the digest of that domain's contract store |
+
+`200` with the array.
+
+### GET /v1/links
+
+The links the named domain records, one object per peer.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `peer_id` | string | the peer's domain id |
+| `ordering_pk` | string | the ordering key the link records for the peer, hex |
+| `inbound` | string | `any`, or `pq-only` when only post-quantum moves are accepted |
+| `active` | boolean | whether the link is in force |
+
+`200` with the array; `400` when the domain is not named and several are followed.
+
+### GET /v1/parties/{id}/registration
+
+The registration envelope of a party whose root key this participant holds, exactly as it was
+first submitted. The keystore is shared by every domain, so it needs no `domain`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `registration` | string | the canonical envelope, hex |
+
+`200` with the field; `404` when no registration is held for the party; `400` on a bad id.
+
+### POST /v1/registrations
+
+Submit a registration envelope to the named domain, byte for byte. Anyone may relay a party's
+registration: the root signature in it is what the ledger checks.
+
+| Request field | Type | Required | Meaning |
+|---|---|---|---|
+| `registration` | string | yes | the envelope from `GET /v1/parties/{id}/registration`, hex |
+
+| Field | Type | Meaning |
+|---|---|---|
+| `party_id` | string | the party the envelope registers |
+| `submission_id` | string | the sequencer's receipt for it |
+
+`200` with both; `400` when the bytes are not a registration; `502` when the sequencer cannot be
+reached.
+
+### POST /v1/reassign
+
+Move a contract from one followed domain to another: the participant submits the `Unassign` on
+the source, then the `Assign` on the target with the source's evidence. It needs no `domain`.
+
+| Request field | Type | Required | Meaning |
+|---|---|---|---|
+| `contract_id` | string | yes | the contract, active on the source |
+| `from` | string | yes | the source, by label or hex domain id |
+| `to` | string | yes | the target |
+| `party` | string | yes | the party that authorizes both submissions |
+
+The answer is the journal entry, given once the unassign is in a batch or after
+`reassign.wait_ms`. A reassignment still `Started` then is pending, and goes on. Asking again for
+a move whose assign was rejected `E_UNKNOWN_PARTY` sends the assign again.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `local_id` | integer | the participant's number for the reassignment |
+| `reassignment_id` | string or null | the id both ledgers know it by, once unassigned |
+| `contract_id` | string | the contract |
+| `from` | string | the source's label |
+| `to` | string | the target's label |
+| `party` | string | the party that started it |
+| `state` | string | `Started`, `Unassigned`, `Assigned`, `Refused`, `Reclaimed` or `Failed` |
+| `code` | string or null | the last rejection code, while the move is not complete |
+| `states` | array | the states it has been through, in order |
+
+`200` with the entry; `404` when the contract is not active on the source or the party is not
+held here; `400` on a bad id, an unknown domain or a lane kind that cannot sign the command;
+`500` when the journal cannot be written. A busy lane or an unreachable sequencer is not an
+error here: the entry is journaled and its submission is sent later.
+
+### POST /v1/reclaim
+
+Reclaim, on its source, a reassignment the target refused. The participant never does this
+unasked. It needs no `domain`.
+
+| Request field | Type | Required | Meaning |
+|---|---|---|---|
+| `reassignment_id` | string | yes | from a journal entry in state `Refused` |
+| `party` | string | yes | the party that authorizes the reclaim |
+
+`200` with the journal entry, once the reclaim is in a batch or after `reassign.wait_ms`; `400`
+on a bad id; `404` for a reassignment this participant did not start, or a party it does not
+hold; `409` when it is not `Refused`; `500` when the journal cannot be written.
+
+### GET /v1/reassignments
+
+What the named domain's ledger holds about reassignments, and this participant's own journal
+entries that leave it or arrive at it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outbound` | array | contracts that have left: `reassignment_id` and `contract_id` |
+| `inbound` | array | what this domain decided: `reassignment_id` and `decision`, `Assigned` or `Refused` |
+| `journal` | array | journal entries, as `POST /v1/reassign` answers them |
+
+`200` with the object; `400` when the domain is not named and several are followed.
 
 ### GET /debug/held
 

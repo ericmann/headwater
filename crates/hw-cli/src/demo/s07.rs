@@ -4,7 +4,7 @@
 
 use super::env::{DemoEnv, Who, entries, find_entry, submission_entry};
 use super::transcript::Transcript;
-use super::{Scenario, iou_create, new_party};
+use super::{Run, Scenario, Topology, iou_create, new_party};
 use crate::client::{ApiError, CommandRequest, SubmissionView};
 use hw_contracts::iou::TransferArgs;
 use hw_participant::LaneRequest;
@@ -37,7 +37,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 

@@ -105,6 +105,22 @@ pub fn bench_key_in_grammar(key: &str) -> bool {
     }
     let (ids, values): (usize, &[&str]) = match section {
         "sizes" => (1, &["authorization_bytes", "core_bytes", "envelope_bytes"]),
+        "reassign_sizes" => (
+            1,
+            &[
+                "domain_link_bytes",
+                "unassign_bytes",
+                "evidence_1_bytes",
+                "evidence_16_bytes",
+                "evidence_256_bytes",
+                "assign_bytes",
+                "reclaim_bytes",
+                "assign_attestation_share_ppm",
+            ],
+        ),
+        "accumulating" => (1, &["create_bytes", "envelope_bytes", "wall_ms"]),
+        "domains" => (1, &["tps"]),
+        "reassign" => (1, &["round_trips_per_second", "p50_ms", "p99_ms"]),
         "schemes" => (1, &["pk_bytes", "sig_bytes"]),
         "primitives" => (2, &["median_ns", "p99_ns"]),
         "inprocess" => (1, &["apply_per_second"]),

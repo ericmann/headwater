@@ -1,0 +1,13 @@
+%% A 2-of-3 round, one authorization per transaction (PROTO 10).
+flowchart TB
+  t["Treasury: 2 of 3"]
+  p0["Proposal: no approvals"]
+  p1["Proposal: one approval"]
+  p2["Proposal: two approvals"]
+  done["Action performed"]
+  t -->|"A proposes"| p0
+  p0 -->|"B approves"| p1
+  p1 -->|"C approves"| p2
+  p2 -->|"C executes before expiry"| done
+  p1 -->|"lapsed, then renewed"| p0
+  p2 -->|"lapsed, then renewed"| p0

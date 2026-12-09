@@ -354,3 +354,91 @@ fn exits_nonzero_when_the_demo_wrote_no_normalised_transcript() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// A list with every topology, as `hw demo --list` prints it, and goldens for it.
+const MIXED: &str = "S1\\tfirst\\tsingle\\nS13\\tsecond\\tnetwork\\nS17\\tthird\\tcompose-only\\nS20\\tfourth\\tsingle\\n";
+
+fn run_mixed(c: &Checkout, ids: &[&str]) -> Output {
+    for id in ["S13", "S17", "S20"] {
+        std::fs::write(
+            c.root().join(format!("golden/{id}.txt")),
+            format!("[{id}] normalised\n"),
+        )
+        .unwrap();
+    }
+    c.run(ids, &[("FAKE_SCENARIOS", MIXED)])
+}
+
+#[test]
+fn network_ids_use_the_network_compose_file() {
+    let c = checkout();
+    let out = run_mixed(&c, &["S13", "S17"]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    for call in c.calls("up").iter().chain(&c.calls("down")) {
+        assert!(call.contains("-f deploy/compose.network.yaml"), "{call}");
+    }
+    let demos: Vec<String> = c
+        .log()
+        .into_iter()
+        .filter(|l| l.contains("hw demo S"))
+        .collect();
+    assert_eq!(demos.len(), 2);
+    assert!(demos.iter().all(|l| l.contains("compose.network.yaml")));
+}
+
+#[test]
+fn single_ids_use_the_0_1_compose_file() {
+    let c = checkout();
+    let out = run_mixed(&c, &["S1", "S20"]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(c.log().iter().all(|l| !l.contains("compose.network.yaml")));
+    assert!(
+        c.calls("up")
+            .iter()
+            .all(|l| l.contains("-f deploy/compose.yaml"))
+    );
+}
+
+#[test]
+fn one_topology_is_up_at_a_time() {
+    let c = checkout();
+    let out = run_mixed(&c, &["S1", "S13", "S20"]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    // Every up is followed by the down of the same file before the next up.
+    let mut up: Option<String> = None;
+    let mut cycles = 0;
+    for call in c.log() {
+        let file = call
+            .split(" -f ")
+            .nth(1)
+            .and_then(|r| r.split(' ').next())
+            .unwrap_or_default()
+            .to_string();
+        if call.contains(" up -d --wait") {
+            assert_eq!(up, None, "{call}");
+            up = Some(file);
+            cycles += 1;
+        } else if call.contains(" down -v") {
+            assert_eq!(up.take(), Some(file), "{call}");
+        }
+    }
+    assert_eq!((cycles, up), (3, None));
+}
+
+#[test]
+fn all_runs_in_list_order() {
+    let c = checkout();
+    let out = run_mixed(&c, &["all"]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        stdout(&out).lines().last().unwrap(),
+        "4 scenarios run, 4 passed"
+    );
+    let order: Vec<String> = c
+        .log()
+        .iter()
+        .filter_map(|l| l.split("hw demo S").nth(1))
+        .map(|r| format!("S{}", r.split(' ').next().unwrap()))
+        .collect();
+    assert_eq!(order, ["S1", "S13", "S17", "S20"]);
+}

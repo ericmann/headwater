@@ -74,6 +74,10 @@ impl Template for Asset {
         a.copy_from_slice(s);
         Ok(Some(u64::from_be_bytes(a)))
     }
+    fn reassigners(&self, _: &[u8]) -> Result<BTreeSet<PartyId>, Reject> {
+        Ok(BTreeSet::new())
+    }
+
     fn check_create(&self, args: &[u8]) -> Result<(), Reject> {
         if args.len() == 72 {
             Ok(())

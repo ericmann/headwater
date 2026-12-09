@@ -9,8 +9,8 @@ flowchart TB
   rules["rule tests: one test per numbered rule"]
   props["property tests: apply never panics"]
   vec["vectors: published, with provenance"]
-  scen["scenarios S1 to S12: assertions, goldens, negative controls"]
-  sim["simulation: eight invariants, three sabotaged ledgers"]
+  scen["scenarios S1 to S21: assertions, goldens, negative controls"]
+  sim["simulation: twelve invariants, six sabotaged ledgers"]
   mut["mutation testing of the pure crates"]
   comp["smoke and recovery over compose"]
   bench["benchmark gates"]
@@ -35,6 +35,10 @@ Every layer is a test or a script that fails when the property is false. A check
 
 Every numbered rule of `PROTO §6.1`, `PROTO §4.2`, `PROTO §4.3` and `PROTO §9` has a test named after it: `rule_6_1_05_commitment_mismatch_leaves_lane_unchanged`, `rule_4_2_root_signature_must_verify`, `rule_9_threshold_of_distinct_valid_members` and so on. The tests are in `crates/hw-ledger/tests/` (`submission_link.rs`, `submission_window.rs`, `delegation.rs`, `quantum_day.rs`, `quantum_day_rules.rs`, `registration.rs`). The test of a rule fails when the rule is removed from the code, which is checked by the mutation pass below, and `05-submissions.md` names one test for each of the twelve rules of `PROTO §6.1`. Tests live in the `tests/` directory of the crate, and none is skipped or ignored.
 
+The network's rules are tested the same way, one test per step: `link_rule_1_wrong_domain` to `link_rule_5_nonce_reused` for `PROTO §14.2` (`links.rs`), and the `unassign_step_`, `assign_step_` and `reclaim_step_` tests for `PROTO §15` (`reassign_unassign.rs`, `reassign_assign.rs`, `reassign_reclaim.rs`), with tests that an input failing two adjacent steps gets the earlier code. `reassign_vectors.rs` checks the new hashes against known answers computed independently of the code under test, and `outcomes_are_unchanged_with_the_source_clock_shifted_by_a_year` checks that no clock crosses a domain. `18-reassignment.md` and `17-domains-and-links.md` name the tests step by step.
+
+Two tests hold 0.3 to the earlier encoding. `crates/hw-ledger/tests/replay_0_2.rs` replays a batch log written by the 0.2 release to its committed digest (`batches_0_2_log_replays_to_its_committed_digest`), and `crates/hw-types/tests/appended_variants.rs` compares every 0.1 `Command` and `Envelope` variant with bytes committed from that release (`every_0_1_variant_encodes_to_its_v0_2_0_bytes`).
+
 Other suites cover the encoding and the vocabulary (`crates/hw-types/tests/canon.rs`, `vocab.rs`, `config_defaults.rs`), the cryptographic wrappers and sizes (`crates/hw-crypto/tests/sizes.rs`, `registry.rs`, `lane_key.rs`, `hybrid_seal.rs`), the interpreter and templates (`crates/hw-ledger/tests/interpretation.rs`), batches, the Merkle tree and evidence (`batch.rs`, `merkle.rs`, `evidence.rs`), and the sequencer and participant (`crates/hw-sequencer/tests/`, `crates/hw-participant/tests/`).
 
 ## Property tests
@@ -47,16 +51,17 @@ The known-answer tests for ML-DSA and SLH-DSA are in `crates/hw-crypto/tests/mld
 
 ## Scenarios
 
-The twelve scenarios of `docs/scenarios.md` run in process (`hw demo all --in-process`) and over compose (`scripts/demo.sh`). Each `Expect:` line of a scenario is one assertion with an id `S<n>-E<k>`, and these ids are what the guide cites.
+The twenty-one scenarios of `docs/scenarios.md` run in process (`hw demo all --in-process`) and over compose (`scripts/demo.sh`), except S17, which runs over compose only. S1 to S12 and S20 use one domain; the others use the network of three. Each `Expect:` line of a scenario is one assertion with an id `S<n>-E<k>`, and these ids are what the guide cites.
 
 - Coverage. `crates/hw-cli/tests/coverage.rs` checks that every `Expect:` line has an assertion, in order, that every assertion holds in a passing structured transcript, and that every assertion has a negative control.
 - Negative controls. `crates/hw-cli/tests/negative_controls.rs` has a test `negative_s<n>_e<k>` for each assertion. It wraps the in-process environment in a `Tamper` decorator that alters the one value the assertion reads, and passes only if exactly that assertion fails. An assertion that cannot fail does not count.
-- Goldens. `docs/transcripts/<id>.txt` is the normalised transcript of each scenario, with record times, ids and measured durations replaced by tokens. `crates/hw-cli/tests/golden.rs` runs every scenario and compares. Only `scripts/bless-transcripts.sh` writes there, and the review reads its diff.
+- The network. S13 to S21 have 53 assertions between them. The controls of the network scenarios are in `crates/hw-cli/tests/negative_controls_net.rs`, behind a `NetTamper` decorator. S17 needs a process to die, so its assertions are a pure function over what a compose run observed, and its controls (`negative_s17_e1`, `negative_s17_e2`) alter a recording of those observations, `crates/hw-cli/tests/fixtures/S17.observations.json`.
+- Goldens. `docs/transcripts/<id>.txt` is the normalised transcript of each scenario, with record times, ids and measured durations replaced by tokens. `crates/hw-cli/tests/golden.rs` runs every scenario and compares. Only `scripts/bless-transcripts.sh` writes there, and the review reads its diff. The goldens of S1 to S12 are the regression test for 0.3: the script refuses to rewrite them, and S17's golden is compared with its compose run only.
 - Honest output. Transcripts print what the ledger produced, and the `PASS` or `FAIL` verdict is computed from the assertions and nothing else. S12 passes by showing the attack succeed (`09-adversary.md`).
 
 ## The simulation
 
-`hw-sim` runs the real ledger, sequencer and participants against a workload chosen by one `u64` seed, with injected faults, and checks eight invariants after every batch or at the end. The definitions are in `docs/testing/simulation.md`:
+`hw-sim` runs the real ledger, sequencer and participants against a workload chosen by one `u64` seed, with injected faults, and checks its invariants after every batch or at the end. The definitions are in `docs/testing/simulation.md`:
 
 | Invariant | What it says |
 |---|---|
@@ -69,17 +74,26 @@ The twelve scenarios of `docs/scenarios.md` run in process (`hw demo all --in-pr
 | I7 | After the drain every command expected to succeed was accepted once, or a fault is recorded against it |
 | I8 | No step panics |
 
-The faults are a dropped submission, a duplicate, a late delivery, a delayed batch feed, a participant restart and a sequencer restart. The model and the expected-outcome oracle are written from the protocol and never call the ledger; a constraint keeps them from naming it. Reproducibility is a rule: a run reads no clock and no system randomness, and a failing run prints its seed and the command that replays it.
+With more than one domain, I1 to I8 hold on each and four more hold across them. The domains' test clocks start a year apart, so that code comparing two domains' record times would fail a seed.
 
-Three sabotage tests in `crates/hw-sim/tests/sabotage.rs` prove the invariants can fail: `a_ledger_that_accepts_a_spent_key_is_caught`, `a_ledger_that_skips_a_revocation_is_caught` and `a_ledger_that_misreports_the_digest_is_caught`, with `the_canonical_ledger_passes_the_same_seeds` as the control. `crates/hw-sim/tests/fixed_seeds.rs` runs a fixed list of seeds, and `scripts/soak.sh` runs many more in a release build. What the simulation does not cover is listed in `docs/testing/simulation.md`: an honest ordering service only, `ml-dsa-65` roots, no HTTP layer, and a test clock.
+| Invariant | What it says |
+|---|---|
+| I9 | A contract id is active on at most one domain |
+| I10 | A target's decision on a reassignment never changes, and a source reactivates a contract only when that decision is `Refused` |
+| I11 | Per issuer, `Iou` amounts in every store and every `outbound` entry not decided `Assigned` equal issued minus redeemed |
+| I12 | After a domain's quantum day nothing it accepts was authorized classically, there or on the source of an assign, and an assign rejected with `E_QUANTUM_DAY` recorded `Refused` |
+
+The faults are a dropped submission, a duplicate, a late delivery, a delayed batch feed, a participant restart and a sequencer restart. With several domains an assign can also be dropped, duplicated, delayed past an unlink, sent to the wrong domain, interrupted by a restart or overtaken by a quantum day. The model and the expected-outcome oracle are written from the protocol and never call the ledger; a constraint keeps them from naming it. Reproducibility is a rule: a run reads no clock and no system randomness, and a failing run prints its seed and the command that replays it.
+
+Three sabotage tests in `crates/hw-sim/tests/sabotage.rs` prove the invariants can fail: `a_ledger_that_accepts_a_spent_key_is_caught`, `a_ledger_that_skips_a_revocation_is_caught` and `a_ledger_that_misreports_the_digest_is_caught`, with `the_canonical_ledger_passes_the_same_seeds` as the control. Three more break reassignment: `a_ledger_that_skips_assign_step_3_trips_i9`, `a_ledger_that_skips_assign_step_6_trips_i12` and `a_ledger_that_reclaims_on_any_rejection_trips_i10`. `crates/hw-sim/tests/fixed_seeds.rs` runs a fixed list of one-domain seeds and a second of multi-domain seeds (claim C-53), and `scripts/soak.sh` runs many more in a release build. What the simulation does not cover is listed in `docs/testing/simulation.md`: an honest ordering service only, `ml-dsa-65` roots, no HTTP layer, and a test clock; across domains it also bypasses the participant's reassignment orchestrator, which has its own tests, S17 and `scripts/recovery.sh`.
 
 ## Mutation testing
 
-`scripts/mutants.sh` mutates the pure crates with `cargo-mutants` and runs their tests against each mutant. A mutant that survives means a rule that no test notices. `docs/testing/mutants.md` records the last pass, its scope, every survivor and the test that now kills it. `scripts/mutants.sh --check` re-runs only the mutants of that list and fails if one is no longer caught, and `preflight.sh --full` runs it. A full pass is too slow for a verify command.
+`scripts/mutants.sh` mutates the pure crates with `cargo-mutants` and runs their tests against each mutant. A mutant that survives means a rule that no test notices. `docs/testing/mutants.md` records the last pass, its scope, every survivor and the test that now kills it. `scripts/mutants.sh --check` re-runs only the mutants of that list and fails if one is no longer caught, and `preflight.sh --full` runs it. A full pass is too slow for a verify command. The 0.3 pass covered the new ledger and contract code (links, reassignment, `Swap`, `Renew` and the reassigners): every survivor is killed by a new test and none is equivalent.
 
 ## Smoke and recovery over compose
 
-`scripts/smoke.sh` brings the compose stack up, issues and transfers an `Iou` with the host's `hw` binary against the published ports, and checks that the three participants end on the same non-empty state digest. `scripts/recovery.sh` restarts participant b and then the ordering service in the middle of a workload and checks that nothing was lost or doubled. Both take the stack down on the way out, whatever the exit status.
+`scripts/smoke.sh` brings the compose stack up, issues and transfers an `Iou` with the host's `hw` binary against the published ports, and checks that the three participants end on the same non-empty state digest. `scripts/recovery.sh` restarts participant b and then the ordering service in the middle of a workload and checks that nothing was lost or doubled. On the network topology, `smoke.sh` checks which domains each participant follows, and `recovery.sh` finishes a reassignment across a restart of the participant and across a stopped target sequencer, with the assign accepted once. Both take the stack down on the way out, whatever the exit status.
 
 ## Benchmark gates
 
@@ -127,7 +141,7 @@ The first version of the project left eleven checks to a human. Each is now auto
 | Read the spike file on cryptographic crates | `spike_versions_match_cargo_lock` in `crates/hw-crypto/tests/repo_docs.rs` asserts every crate and version it names matches `Cargo.lock` |
 | Compare printed sizes with `PROTO §3` | `protocol_section_3_table_matches_hw_crypto` in `crates/hw-crypto/tests/sizes.rs` parses the table and compares every size with what `hw_crypto` reports |
 | Confirm vector provenance | `SOURCE.toml`, `crates/hw-crypto/tests/vector_provenance.rs` and `scripts/check-vectors.sh` |
-| Read the transcripts of the early scenarios | Goldens, coverage and negative controls for all twelve scenarios |
+| Read the transcripts of the early scenarios | Goldens, coverage and negative controls for every scenario |
 | Bring compose up, issue and transfer an `Iou`, compare digests | `scripts/smoke.sh` |
 | Read the S8 transcript: same contract id across the cutover, equal digests | The named assertions `S8-E4` and `S8-E5`, in the golden, each with a negative control |
 | S10: the treasury party's lane uses stay at one | The named assertions of S10, with the same treatment |
@@ -139,7 +153,7 @@ The first version of the project left eleven checks to a human. Each is now auto
 ## What none of this verifies
 
 - That the protocol is secure. There is a security argument with stated assumptions and no formal proof (`10-limitations.md`). The tests show the code implements the rules; they cannot show the rules are enough.
-- A dishonest ordering service. The simulation models an honest one, and S12 shows the one case in which a dishonest one wins.
+- A dishonest ordering service. The simulation models an honest one, and S12 shows the one case in which a dishonest one wins within a domain. Nothing checks a peer domain against a dishonest operator's attestation, because the protocol does not (`PROTO §14.3`).
 - The cryptographic libraries themselves. The vectors check that the wrapper agrees with published answers, not that the libraries are free of faults, and timing and other side channels are not examined.
 - Performance on any production system. The measurements are from one machine, one ordering node and reference implementations, and a ratio between modes is the only thing to read from them.
 - Scale and long-running behaviour: the largest workload is the soak run, and nothing here looks at a lane table of a million parties.

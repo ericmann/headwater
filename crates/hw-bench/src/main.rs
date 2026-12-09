@@ -8,13 +8,14 @@ use hw_bench::check::check;
 use hw_bench::e2e::{HttpFeed, Rig};
 use hw_bench::median::{Median, reduce};
 use hw_bench::model::Results;
+use hw_bench::reassign::HttpRig;
 use hw_bench::report::{render, render_side_by_side};
-use hw_bench::thresholds::Thresholds;
+use hw_bench::thresholds::{Thresholds, rewrite_only};
 use hw_bench::{
-    config_from_env, load_results, results_path, run_e2e_measurements, run_inprocess, run_static,
-    write_results,
+    E2eSelection, config_from_env, load_results, results_path, run_domain_scaling,
+    run_e2e_measurements, run_inprocess, run_reassign, run_static, write_results,
 };
-use hw_bench::{digest_sweep, sweeps};
+use hw_bench::{digest_sweep, domain_scaling, sweeps};
 use hw_cli::client::HttpParticipant;
 use hw_cli::envnames;
 use std::path::PathBuf;
@@ -54,6 +55,36 @@ enum Cmd {
         /// Directory holding `results.json`; written or updated.
         #[arg(long)]
         out: PathBuf,
+        /// Run this mode only, and keep the other rows of the file.
+        #[arg(long, conflicts_with = "lane_sweep")]
+        mode: Option<String>,
+        /// Run the lane sweep only.
+        #[arg(long)]
+        lane_sweep: bool,
+    },
+    /// Reassignment round trips over the running network topology.
+    Reassign {
+        /// A share of `bench.reassign_count`.
+        #[arg(long)]
+        quick: bool,
+        /// Directory holding `results.json`; written or updated.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Domain scaling over `--domains` running topologies, or the counts to run.
+    DomainScaling {
+        /// Only labels the file; the durations come from the environment.
+        #[arg(long)]
+        quick: bool,
+        /// Directory holding `results.json`; written or updated.
+        #[arg(long, required_unless_present = "list")]
+        out: Option<PathBuf>,
+        /// How many domains are up.
+        #[arg(long, required_unless_present = "list")]
+        domains: Option<u64>,
+        /// Print `bench.domain_sweep` and do nothing else.
+        #[arg(long)]
+        list: bool,
     },
     /// Render `RESULTS.md` from one results file, or from several runs and their median.
     Report {
@@ -110,6 +141,10 @@ enum Cmd {
         /// The thresholds file to create or update; its other tables are kept.
         #[arg(long)]
         out: PathBuf,
+        /// Rewrite only the keys starting with this prefix; every other line is kept
+        /// byte for byte.
+        #[arg(long)]
+        only: Option<String>,
     },
     /// Reduce the results of several runs of one commit to `median.json`.
     Median {
@@ -151,6 +186,19 @@ fn http_rig(config: &hw_types::config::Config) -> Rig {
     }
 }
 
+/// The participants and feed of one domain of the scaling measurement.
+fn domain_rig(config: &hw_types::config::Config, index: u64) -> Rig {
+    let timeout = hw_cli::commands::http_timeout(config);
+    let (sequencer, participants) = domain_scaling::service_urls(index);
+    Rig {
+        participants: participants
+            .iter()
+            .map(|u| Box::new(HttpParticipant::new(u, timeout)) as hw_bench::e2e::Participant)
+            .collect(),
+        feed: Box::new(HttpFeed::new(&sequencer)),
+    }
+}
+
 fn run(cli: &Cli) -> Result<(), String> {
     match &cli.command {
         Cmd::Static { quick, out } => {
@@ -167,10 +215,63 @@ fn run(cli: &Cli) -> Result<(), String> {
             println!("wrote {}", results_path(out).display());
             Ok(())
         }
-        Cmd::E2e { quick, out } => {
+        Cmd::E2e {
+            quick,
+            out,
+            mode,
+            lane_sweep,
+        } => {
             let config = config_from_env()?;
             let mut rig = http_rig(&config);
-            let results = run_e2e_measurements(load_results(out)?, &config, *quick, &mut rig)?;
+            let selection = match (mode, lane_sweep) {
+                (Some(mode), _) => E2eSelection::Mode(mode.clone()),
+                (None, true) => E2eSelection::LaneSweep,
+                (None, false) => E2eSelection::All,
+            };
+            let results =
+                run_e2e_measurements(load_results(out)?, &config, *quick, &selection, &mut rig)?;
+            write_results(out, &results)?;
+            println!("wrote {}", results_path(out).display());
+            Ok(())
+        }
+        Cmd::Reassign { quick, out } => {
+            let config = config_from_env()?;
+            let mut rig = HttpRig::new(
+                &envnames::var_or(
+                    envnames::PARTICIPANT_A_URL,
+                    envnames::DEFAULT_PARTICIPANT_A_URL,
+                ),
+                &envnames::var_or(envnames::NETWORK, envnames::DEFAULT_NETWORK),
+                envnames::var_or(envnames::GOVERNANCE_DIR, envnames::DEFAULT_GOVERNANCE_DIR).into(),
+                &config,
+            )?;
+            let results = run_reassign(load_results(out)?, &config, *quick, &mut rig)?;
+            write_results(out, &results)?;
+            println!("wrote {}", results_path(out).display());
+            Ok(())
+        }
+        Cmd::DomainScaling {
+            quick,
+            out,
+            domains,
+            list,
+        } => {
+            let config = config_from_env()?;
+            if *list {
+                let counts: Vec<String> = config
+                    .bench
+                    .domain_sweep
+                    .iter()
+                    .map(u32::to_string)
+                    .collect();
+                println!("{}", counts.join(" "));
+                return Ok(());
+            }
+            let (Some(out), Some(domains)) = (out, domains) else {
+                return Err("name --out and --domains".to_string());
+            };
+            let mut rigs: Vec<Rig> = (1..=*domains).map(|d| domain_rig(&config, d)).collect();
+            let results = run_domain_scaling(load_results(out)?, &config, *quick, &mut rigs)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());
             Ok(())
@@ -252,11 +353,16 @@ fn run(cli: &Cli) -> Result<(), String> {
                 std::process::exit(1)
             }
         }
-        Cmd::Thresholds { median, out } => {
+        Cmd::Thresholds { median, out, only } => {
             let text = std::fs::read_to_string(median)
                 .map_err(|e| format!("read {}: {e}", median.display()))?;
             let median =
                 Median::from_json(&text).map_err(|e| format!("{}: {e}", median.display()))?;
+            if let Some(prefix) = only {
+                let current = std::fs::read_to_string(out)
+                    .map_err(|e| format!("read {}: {e}", out.display()))?;
+                return write_text(out, &rewrite_only(&current, &median, prefix)?);
+            }
             let base = match std::fs::read_to_string(out) {
                 Ok(text) => Thresholds::parse(&text)?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Thresholds::default(),

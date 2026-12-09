@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `Proposal` template: `Approve`, `Execute` and `Expire` (PROTO section 10).
+//! The `Proposal` template: `Approve`, `Execute`, `Expire` and `Renew` (PROTO section 10).
 
 use crate::interpreter::Ctx;
 use crate::iou::{IouArgs, decode_args};
@@ -119,7 +119,37 @@ impl MemberArg {
     }
 }
 
+/// Choice argument of `Renew`, in canonical order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenewArg {
+    pub member: PartyId,
+    pub expires_at: u64,
+}
+
+impl Encode for RenewArg {
+    fn encode(&self, w: &mut Writer) {
+        self.member.encode(w);
+        w.u64(self.expires_at);
+    }
+}
+
+impl Decode for RenewArg {
+    fn decode(r: &mut Reader) -> Result<Self, CanonError> {
+        Ok(RenewArg {
+            member: r.get()?,
+            expires_at: r.u64()?,
+        })
+    }
+}
+
+impl RenewArg {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        to_bytes(self)
+    }
+}
+
 pub struct Proposal;
+struct Renew;
 struct Approve;
 struct Execute;
 struct Expire;
@@ -149,6 +179,11 @@ impl Template for Proposal {
         }
     }
 
+    fn reassigners(&self, args: &[u8]) -> Result<BTreeSet<PartyId>, Reject> {
+        decode_args::<ProposalArgs>(args)?;
+        Ok(BTreeSet::new())
+    }
+
     fn check_create(&self, args: &[u8]) -> Result<(), Reject> {
         decode_args::<ProposalArgs>(args).map(|_| ())
     }
@@ -158,6 +193,7 @@ impl Template for Proposal {
             "Approve" => Some(&Approve),
             "Execute" => Some(&Execute),
             "Expire" => Some(&Expire),
+            "Renew" => Some(&Renew),
             _ => None,
         }
     }
@@ -255,5 +291,40 @@ impl Choice for Expire {
             return Err(Reject::ChoiceFailed);
         }
         Ok(())
+    }
+}
+
+impl Choice for Renew {
+    fn consuming(&self) -> bool {
+        true
+    }
+
+    fn controllers(&self, _: &[u8], choice_args: &[u8]) -> Result<BTreeSet<PartyId>, Reject> {
+        Ok(BTreeSet::from([
+            decode_args::<RenewArg>(choice_args)?.member
+        ]))
+    }
+
+    fn body(
+        &self,
+        ctx: &mut Ctx<'_>,
+        contract: &Contract,
+        choice_args: &[u8],
+    ) -> Result<(), Reject> {
+        let mut a: ProposalArgs = decode_args(&contract.args)?;
+        let renew: RenewArg = decode_args(choice_args)?;
+        if !a.members.contains(&renew.member) {
+            return Err(Reject::ChoiceFailed);
+        }
+        // Only a lapsed proposal is renewed, and only to a time still to come.
+        if ctx.record_time() < a.expires_at {
+            return Err(Reject::ChoiceFailed);
+        }
+        if renew.expires_at <= ctx.record_time() {
+            return Err(Reject::ChoiceFailed);
+        }
+        a.approvals.clear();
+        a.expires_at = renew.expires_at;
+        ctx.create("Proposal", &a.to_bytes()).map(|_| ())
     }
 }

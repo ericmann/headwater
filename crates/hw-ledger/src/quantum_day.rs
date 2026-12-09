@@ -6,7 +6,7 @@ use crate::hashes::quantum_day_hash;
 use crate::state::State;
 use hw_crypto::registry::root_scheme;
 use hw_types::alg::AlgId;
-use hw_types::records::QuantumDay;
+use hw_types::records::{Approval, QuantumDay};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
 
@@ -23,6 +23,27 @@ fn affected_ok(affected: &[u8]) -> bool {
         && affected[0] != affected[1]
 }
 
+/// Whether at least `governance.threshold` distinct genesis members signed `digest`
+/// with their ML-DSA-65 keys. Used by every record governance approves.
+pub(crate) fn meets_threshold(state: &State, digest: &[u8; 32], approvals: &[Approval]) -> bool {
+    let Some(scheme) = root_scheme(AlgId::MlDsa65) else {
+        return false;
+    };
+    let mut seen = BTreeSet::new();
+    for a in approvals {
+        let Some(pk) = usize::try_from(a.member)
+            .ok()
+            .and_then(|i| state.governance.get(i))
+        else {
+            continue;
+        };
+        if scheme.verify(pk, digest, &a.sig) {
+            seen.insert(a.member);
+        }
+    }
+    seen.len() as u64 >= u64::from(state.rules.governance_threshold)
+}
+
 pub fn apply_quantum_day(state: &mut State, t: u64, q: &QuantumDay) -> Outcome {
     if q.domain != state.domain {
         return Outcome::Rejected(Reject::WrongDomain);
@@ -31,25 +52,7 @@ pub fn apply_quantum_day(state: &mut State, t: u64, q: &QuantumDay) -> Outcome {
         return Outcome::Rejected(Reject::Malformed);
     }
     let digest = quantum_day_hash(q);
-    let valid = match root_scheme(AlgId::MlDsa65) {
-        Some(scheme) => {
-            let mut seen = BTreeSet::new();
-            for a in &q.approvals {
-                let Some(pk) = usize::try_from(a.member)
-                    .ok()
-                    .and_then(|i| state.governance.get(i))
-                else {
-                    continue;
-                };
-                if scheme.verify(pk, &digest, &a.sig) {
-                    seen.insert(a.member);
-                }
-            }
-            seen.len()
-        }
-        None => 0,
-    };
-    if (valid as u64) < u64::from(state.rules.governance_threshold) {
+    if !meets_threshold(state, &digest, &q.approvals) {
         return Outcome::Rejected(Reject::Governance);
     }
     let earliest = t.saturating_add(state.rules.min_notice_ms.saturating_mul(1000));

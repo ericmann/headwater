@@ -2,10 +2,10 @@
 
 //! S2: a key is good once (`docs/scenarios.md`).
 
-use super::Scenario;
 use super::env::{DemoEnv, Located, Who, submission_entry};
 use super::s01;
 use super::transcript::{IdKind, Transcript};
+use super::{Run, Scenario, Topology};
 use hw_contracts::iou::IouArgs;
 use hw_crypto::registry::lane_scheme;
 use hw_ledger::build::new_submission;
@@ -37,7 +37,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 

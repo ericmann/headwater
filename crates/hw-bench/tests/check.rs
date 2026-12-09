@@ -5,7 +5,7 @@ use hw_bench::median::reduce;
 use hw_bench::model::Results;
 use hw_bench::thresholds::{
     TABLE_FULL, TABLE_MACHINE, TABLE_QUICK, TABLE_SIZES, TABLE_TIMINGS, Thresholds, is_size_key,
-    is_throughput_key, is_timing_key,
+    is_throughput_key, is_timing_key, rewrite_only,
 };
 use std::path::Path;
 use std::process::Command;
@@ -377,4 +377,106 @@ fn committed_thresholds_have_all_five_tables() {
     // Timings are recorded for every primitive and every delegation verification.
     assert!(t.timings.keys().any(|k| k.starts_with("primitives.")));
     assert!(t.timings.keys().any(|k| k.starts_with("delegations.")));
+}
+
+/// A thresholds file as written by hand, so that any reformatting would show.
+fn hand_written() -> String {
+    let t = thresholds();
+    let mut text = t.to_toml().unwrap();
+    // A quick table with one e2e key, one stale e2e key and one other key.
+    text = text.replace(
+        "[quick]\n",
+        "[quick]\n\"derivation.p256.keys_per_second\" =   17.0\n\
+         \"e2e.headwater-p256.tps\" = 1.5\n\"e2e.gone.tps\" = 2.5\n",
+    );
+    text.replace("\n[machine]", "\n# a comment that must survive\n[machine]")
+}
+
+fn quick_median(tps: f64) -> hw_bench::median::Median {
+    let mut r = results();
+    r.quick = true;
+    r.e2e.as_mut().unwrap()[0].tps = tps;
+    reduce(&[r]).unwrap()
+}
+
+#[test]
+fn thresholds_only_rewrites_keys_under_the_prefix() {
+    let before = hand_written();
+    let after = rewrite_only(&before, &quick_median(4242.5), "e2e.").unwrap();
+    let t = Thresholds::parse(&after).unwrap();
+    assert_eq!(t.quick["e2e.headwater-p256.tps"].as_f64(), Some(4242.5));
+    assert!(!t.quick.contains_key("e2e.gone.tps"));
+    assert_eq!(
+        t.quick["derivation.p256.keys_per_second"].as_f64(),
+        Some(17.0)
+    );
+    // Only [quick] has the key: the full table keeps its own value.
+    let was = Thresholds::parse(&before).unwrap();
+    assert_eq!(t.full, was.full);
+    assert_eq!(t.sizes, was.sizes);
+    assert_eq!(t.timings, was.timings);
+    assert_eq!(t.machine, was.machine);
+    // A key the file lacks is added to its table.
+    let bare = thresholds().to_toml().unwrap();
+    let added = rewrite_only(&bare, &quick_median(7.5), "e2e.").unwrap();
+    let t = Thresholds::parse(&added).unwrap();
+    assert_eq!(t.quick["e2e.headwater-p256.tps"].as_f64(), Some(7.5));
+    // A prefix with nothing under it is a failure, not a quiet success.
+    assert!(rewrite_only(&before, &quick_median(1.0), "nothing.").is_err());
+}
+
+#[test]
+fn thresholds_only_leaves_other_lines_byte_for_byte() {
+    let before = hand_written();
+    let after = rewrite_only(&before, &quick_median(4242.5), "e2e.").unwrap();
+    let keep = |text: &str| -> Vec<String> {
+        let mut quick = false;
+        text.split_inclusive('\n')
+            .filter(|l| {
+                if l.starts_with('[') {
+                    quick = l.starts_with("[quick]");
+                }
+                !(quick && l.starts_with("\"e2e."))
+            })
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(keep(&after), keep(&before));
+    // The command does the same to a file.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("thresholds.toml");
+    let median = dir.path().join("median.json");
+    std::fs::write(&file, &before).unwrap();
+    std::fs::write(&median, quick_median(4242.5).to_json().unwrap()).unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_hw-bench"))
+        .args(["thresholds", "--only", "e2e.", "--median"])
+        .arg(&median)
+        .arg("--out")
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), after);
+}
+
+#[test]
+fn the_0_3_rates_are_gated_and_their_latencies_only_recorded() {
+    use hw_bench::thresholds::{is_size_key, is_throughput_key, is_timing_key};
+    for rate in [
+        "reassign.coop-main.round_trips_per_second",
+        "domains.1.tps",
+        "domains.3.tps",
+    ] {
+        assert!(is_throughput_key(rate) && !is_timing_key(rate) && !is_size_key(rate));
+    }
+    for time in [
+        "reassign.coop-main.p50_ms",
+        "reassign.coop-main.p99_ms",
+        "accumulating.2-of-3.wall_ms",
+    ] {
+        assert!(is_timing_key(time) && !is_throughput_key(time) && !is_size_key(time));
+    }
+    // A reassignment size is neither.
+    assert!(is_size_key("reassign_sizes.p256.assign_bytes"));
+    assert!(!is_timing_key("reassign_sizes.p256.assign_bytes"));
 }

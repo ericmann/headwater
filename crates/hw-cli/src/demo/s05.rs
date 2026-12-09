@@ -2,10 +2,10 @@
 
 //! S5: evidence without trusting classical signatures (`docs/scenarios.md`).
 
-use super::Scenario;
 use super::env::{DemoEnv, Who};
 use super::s01;
 use super::transcript::Transcript;
+use super::{Run, Scenario, Topology};
 use hw_ledger::evidence::{EvidenceError, verify_evidence};
 use hw_types::records::Envelope;
 use hw_types::reject::Outcome;
@@ -22,7 +22,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 

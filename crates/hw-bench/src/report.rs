@@ -4,7 +4,9 @@
 //! number in it is read from the results; none is typed here. A measurement missing
 //! from the file is stated as not measured, never omitted and never invented.
 
+use crate::domain_scaling::SHARED_CORES;
 use crate::median::Median;
+use crate::model::Driver;
 use crate::model::Results;
 use hw_cli::benchkeys::lookup;
 use serde_json::Value;
@@ -144,6 +146,156 @@ pub fn render(results: &Results) -> String {
         },
     );
 
+    section(
+        &mut out,
+        results,
+        "Reassignment record sizes",
+        Some(
+            "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm. Evidence is of an unassign in a batch of 1, 16 and 256 entries; the assign and the reclaim carry bundles from one-entry batches. The last column is the share of the assign that is the source's ML-DSA-65 attestation.",
+        ),
+        results.reassign_sizes.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "lane",
+                    "domain link",
+                    "unassign",
+                    "evidence, 1",
+                    "evidence, 16",
+                    "evidence, 256",
+                    "assign",
+                    "reclaim",
+                    "attestation share (ppm)",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.lane.clone(),
+                        r.domain_link_bytes.to_string(),
+                        r.unassign_bytes.to_string(),
+                        r.evidence_1_bytes.to_string(),
+                        r.evidence_16_bytes.to_string(),
+                        r.evidence_256_bytes.to_string(),
+                        r.assign_bytes.to_string(),
+                        r.reclaim_bytes.to_string(),
+                        r.assign_attestation_share_ppm.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    let cores = results.machine.cores;
+    section(
+        &mut out,
+        results,
+        "Domain scaling",
+        Some(&format!(
+            "Accepted transactions per second added over independent domains, each with its own sequencer and participants under the end-to-end workload of measurement 4, all on one host of {cores} cores. {SHARED_CORES}"
+        )),
+        results.domains.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "domains",
+                    "mode",
+                    "cores of the host",
+                    "accepted",
+                    "transactions per second",
+                    "driver of each domain",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.domains.to_string(),
+                        r.mode.clone(),
+                        cores.to_string(),
+                        r.accepted.to_string(),
+                        r.tps.to_string(),
+                        r.driver.summary(),
+                    ],
+                );
+            }
+        },
+    );
+    section(
+        &mut out,
+        results,
+        "Reassignment round trips",
+        Some(
+            "Moves of one contract from `coop` to `main` through compose, at the batch interval shown. Latency is from the request that submits the unassign until the assign is seen accepted, read from the benchmark's wall clock.",
+        ),
+        results.reassign.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "route",
+                    "contracts",
+                    "in flight",
+                    "batch interval (ms)",
+                    "round trips per second",
+                    "p50 (ms)",
+                    "p99 (ms)",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.route.clone(),
+                        r.count.to_string(),
+                        r.in_flight.to_string(),
+                        r.batch_interval_ms.to_string(),
+                        r.round_trips_per_second.to_string(),
+                        r.p50_ms.to_string(),
+                        r.p99_ms.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Accumulating authorization",
+        Some(
+            "One complete k-of-n round against an existing `Treasury`: `Propose`, k `Approve`s and `Execute`, one authorization each on a `p256` lane, signed and applied in process. The create is not part of a round.",
+        ),
+        results.accumulating.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "round",
+                    "submissions",
+                    "envelope bytes of a round",
+                    "wall time of a round (ms)",
+                    "envelope bytes of the create",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.round.clone(),
+                        r.submissions.to_string(),
+                        r.envelope_bytes.to_string(),
+                        r.wall_ms.to_string(),
+                        r.create_bytes.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
     out.push('\n');
     line(&mut out, "### Key and signature sizes per scheme");
     out.push('\n');
@@ -236,6 +388,7 @@ pub fn render(results: &Results) -> String {
                     "transactions per second",
                     "p50 ms",
                     "p99 ms",
+                    "driver",
                 ],
             );
             for r in rows {
@@ -249,6 +402,9 @@ pub fn render(results: &Results) -> String {
                         r.tps.to_string(),
                         r.p50_ms.to_string(),
                         r.p99_ms.to_string(),
+                        r.driver
+                            .as_ref()
+                            .map_or_else(|| "not recorded".to_string(), Driver::summary),
                     ],
                 );
             }
@@ -412,11 +568,31 @@ pub fn render(results: &Results) -> String {
 
 /// The measurement sections of the side-by-side report: heading, note and the key prefixes
 /// (as `hw_cli::benchkeys` names them) whose values belong in it.
-const SIDE_SECTIONS: [(&str, &str, &[&str]); 9] = [
+const SIDE_SECTIONS: [(&str, &str, &[&str]); 13] = [
     (
         "Measurement 1: bytes per transaction",
         "Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.",
         &["sizes.", "schemes."],
+    ),
+    (
+        "Reassignment record sizes",
+        "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm, and the share of the assign that is the source's attestation in parts per million.",
+        &["reassign_sizes."],
+    ),
+    (
+        "Accumulating authorization",
+        "Envelope bytes and wall time of one complete k-of-n round, and the bytes of the create that precedes the rounds.",
+        &["accumulating."],
+    ),
+    (
+        "Domain scaling",
+        "Accepted transactions per second added over independent domains on one host. Domains on one host share its cores, so the number is a floor on what separate hosts would give, not a prediction.",
+        &["domains."],
+    ),
+    (
+        "Reassignment round trips",
+        "Moves from `coop` to `main` per second, and the wall-clock latency from unassign submitted to assign accepted.",
+        &["reassign."],
     ),
     (
         "Measurement 2: sign and verify time per scheme",
@@ -459,6 +635,16 @@ const SIDE_SECTIONS: [(&str, &str, &[&str]); 9] = [
         &["merkle."],
     ),
 ];
+
+/// What drove the mode an `e2e.<mode>.<value>` key belongs to, from the first run.
+fn driver_of(runs: &[Results], key: &str) -> String {
+    let mode = key.split('.').nth(1);
+    runs.first()
+        .and_then(|r| r.e2e.as_ref())
+        .and_then(|rows| rows.iter().find(|r| Some(r.mode.as_str()) == mode))
+        .and_then(|r| r.driver.as_ref())
+        .map_or_else(|| "not recorded".to_string(), Driver::summary)
+}
 
 /// Render the runs side by side: one column per run, then the median, the lowest, the
 /// highest, and a mark where the runs disagree by more than the spread limit. Pure.
@@ -533,6 +719,11 @@ pub fn render_side_by_side(median: &Median, runs: &[Results]) -> String {
                 .iter()
                 .map(|c| (*c).to_string()),
         );
+        // An end-to-end row also says what drove it.
+        let with_driver = prefixes.contains(&"e2e.");
+        if with_driver {
+            columns.insert(1, "driver".to_string());
+        }
         let columns_ref: Vec<&str> = columns.iter().map(String::as_str).collect();
         header(&mut out, &columns_ref);
         for (key, stat) in keys {
@@ -544,6 +735,9 @@ pub fn render_side_by_side(median: &Median, runs: &[Results]) -> String {
             cells.push(stat.min.to_string());
             cells.push(stat.max.to_string());
             cells.push(if stat.spread_flag { "yes" } else { "" }.to_string());
+            if with_driver {
+                cells.insert(1, driver_of(runs, key));
+            }
             row(&mut out, &cells);
         }
     }

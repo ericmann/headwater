@@ -141,11 +141,12 @@ fn passes_when_three_digests_are_equal() {
         "{docker:?}"
     );
     assert!(docker.last().unwrap().ends_with(" down -v"), "{docker:?}");
-    // The project is the checkout's own with the smoke suffix, and the default env file is used.
+    // Each project is the checkout's own with a smoke suffix, and the default env file is used.
     assert!(
-        docker
-            .iter()
-            .all(|l| l.contains("-smoke ") && l.contains("deploy/scenarios/default.env")),
+        docker.iter().all(|l| {
+            (l.contains("-smoke ") || l.contains("-smoke-net "))
+                && l.contains("deploy/scenarios/default.env")
+        }),
         "{docker:?}"
     );
     // The flow the script drives, in order, through the published ports.
@@ -265,4 +266,60 @@ fn script_starts_with_strict_mode() {
         .skip(1)
         .find(|l| !l.trim().is_empty() && !l.starts_with('#'));
     assert_eq!(first, Some("set -euo pipefail"));
+}
+
+#[test]
+fn network_topology_is_checked_after_the_0_1_one() {
+    let c = checkout();
+    let o = c.run(&[]);
+    assert_eq!(o.status.code(), Some(0), "{}\n{}", stdout(&o), stderr(&o));
+    let docker = c.docker();
+    let at = |needle: &str| {
+        docker
+            .iter()
+            .position(|l| l.contains(needle) && l.contains("-smoke-net "))
+    };
+    let first_down = docker
+        .iter()
+        .position(|l| l.contains(" down -v") && l.contains("compose.yaml"))
+        .unwrap();
+    let up = at(" up -d --wait").expect("the network was not brought up");
+    let down = at(" down -v").expect("the network was not taken down");
+    assert!(first_down < up && up < down, "{docker:?}");
+    assert!(docker[up].contains("-f deploy/compose.network.yaml"));
+    // Each participant is asked what it follows.
+    let asked = c
+        .hw()
+        .iter()
+        .filter(|l| l.starts_with("hw domains "))
+        .count();
+    assert_eq!(asked, 3);
+}
+
+#[test]
+fn fails_when_a_participant_lacks_a_followed_domain() {
+    for (var, labels) in [
+        ("FAKE_HW_DOMAINS_A", "main"),
+        ("FAKE_HW_DOMAINS_B", "bank"),
+        ("FAKE_HW_DOMAINS_C", "coop main"),
+    ] {
+        let c = checkout();
+        let o = c.run(&[(var, labels)]);
+        assert_ne!(o.status.code(), Some(0), "{var}={labels}");
+        assert!(stderr(&o).contains("follows"), "{}", stderr(&o));
+        assert!(!stdout(&o).contains("smoke: ok"));
+    }
+}
+
+#[test]
+fn network_stack_is_taken_down_on_failure() {
+    let c = checkout();
+    let o = c.run(&[("FAKE_HW_DOMAINS_B", "")]);
+    assert_ne!(o.status.code(), Some(0));
+    let downs: Vec<String> = c
+        .docker()
+        .into_iter()
+        .filter(|l| l.contains("-smoke-net ") && l.contains(" down -v"))
+        .collect();
+    assert_eq!(downs.len(), 1, "{:?}", c.docker());
 }

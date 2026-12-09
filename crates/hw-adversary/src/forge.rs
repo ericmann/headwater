@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The forgeries scenario S11 asks for. Each one is signed with the recovered
-//! classical key and is valid as a signature; only the protocol refuses it.
+//! The forgeries the scenarios ask for (S11, S13, S16). Each carries signatures that are
+//! valid as signatures; only the protocol refuses it.
 
 use crate::escrow::Recovered;
+use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::lane_scheme;
+use hw_crypto::traits::Attestor;
 use hw_ledger::build::{first_commitment, new_submission};
-use hw_ledger::hashes::{command_hash, delegation_hash, tx_hash};
+use hw_ledger::hashes::{batch_hash, command_hash, delegation_hash, tx_hash};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Entry, Evidence};
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
@@ -70,6 +72,18 @@ fn sign_submission(
 /// A new submission signed with an already-revealed key `sk_i`, at the index it was
 /// revealed for.
 pub fn reuse_key(
+    r: &Recovered,
+    v: &Victim,
+    submission_id: SubmissionId,
+    max_sequencing_time: u64,
+    command: Command,
+) -> Envelope {
+    sign_submission(r, v, r.index, submission_id, max_sequencing_time, command)
+}
+
+/// A key revealed on one domain, used on the party's lane on another: `v` names that
+/// other lane. A party has one root everywhere, and a chain per domain.
+pub fn cross_domain_reuse(
     r: &Recovered,
     v: &Victim,
     submission_id: SubmissionId,
@@ -152,4 +166,12 @@ pub fn forged_evidence(
         header: genuine.header.clone(),
         attestation: genuine.attestation.clone(),
     }
+}
+
+/// A genuine bundle re-attested by a key the adversary made: the same entry, path and
+/// header, still naming the source domain, signed by somebody who is not its operator.
+pub fn reattest_with_fresh_key(genuine: &Evidence, seed: &[u8; 32]) -> Evidence {
+    let mut forged = genuine.clone();
+    forged.attestation = MlDsa65Attestor::from_seed(seed).attest(&batch_hash(&forged.header));
+    forged
 }

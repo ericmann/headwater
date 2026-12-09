@@ -11,6 +11,13 @@ pub const SEEDS: [u64; 32] = [
     2_178_309, 3_524_578,
 ];
 
+/// The seeds run on `sim.domains` domains: primes, distinct from the list above.
+#[allow(dead_code)]
+pub const MULTI_DOMAIN_SEEDS: [u64; 32] = [
+    101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193,
+    197, 199, 211, 223, 227, 229, 239, 241, 251, 257, 263, 269, 271,
+];
+
 /// Steps per seed in the test profile.
 pub const TEST_STEPS: u64 = 120;
 
@@ -32,6 +39,7 @@ pub fn run_seeds(applier: Arc<dyn Applier>, stop_at_first: bool) -> Vec<RunResul
         steps: TEST_STEPS,
         parties: config.sim.parties as usize,
         fault_rate_ppm: config.sim.fault_rate_ppm,
+        domains: 1,
     };
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);

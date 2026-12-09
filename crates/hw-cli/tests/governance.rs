@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod cli_network;
+
+use cli_network::{LABELS, Network, hw, network};
 use hw_cli::demo::env::DemoEnv;
 use hw_cli::demo::inproc::InProcEnv;
 use hw_cli::governance::{THRESHOLD_FILE, init, parse_at};
@@ -174,4 +177,80 @@ fn in_process_genesis_carries_governance_keys_and_threshold() {
     assert_eq!(distinct.len(), g.governance.len());
     let mut env = InProcEnv::new(&[("HW_GOVERNANCE_MEMBERS".into(), "4".into())]).unwrap();
     assert_eq!(env.genesis().governance.len(), 4);
+}
+
+async fn quantum_day(n: &Network, domains: &str, effective: &str, sign: &[&str]) -> (bool, String) {
+    let map = n.map();
+    let dir = n.dir.path().to_str().unwrap().to_string();
+    let mut args = vec![
+        "governance",
+        "quantum-day",
+        "--network",
+        &map,
+        "--governance",
+        &dir,
+        "--domains",
+        domains,
+        "--effective",
+        effective,
+    ];
+    if !sign.is_empty() {
+        args.push("--sign");
+        args.extend(sign);
+    }
+    hw(&args).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quantum_day_domains_submits_one_record_per_domain_signed_by_its_members() {
+    let n = network().await;
+    // The sequencers' clock is a test clock; any later record time will do.
+    let effective = "9000000000000000";
+    let (ok, text) = quantum_day(&n, "coop,bank", effective, &[]).await;
+    assert!(ok, "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    for (line, label) in lines.iter().zip(["coop", "bank"]) {
+        assert!(
+            line.starts_with(&format!("{label}: Accepted effective={effective} height=")),
+            "{text}"
+        );
+    }
+    let mut seen = Vec::new();
+    for (d, label) in LABELS.iter().enumerate().take(2) {
+        let records = n.quantum_days(d);
+        assert_eq!(records.len(), 1, "{label}");
+        let (record, outcome) = &records[0];
+        assert_eq!(*outcome, Outcome::Accepted);
+        assert_eq!(record.effective_record_time.to_string(), effective);
+        assert_eq!(record.domain, hw_ledger::hashes::domain_id(&n.genesis(d)));
+        assert_eq!(record.approvals.len() as u32, n.config.governance.threshold);
+        seen.push(record.clone());
+    }
+    // Different members, so different signatures and nonces.
+    assert_ne!(seen[0].approvals[0].sig, seen[1].approvals[0].sig);
+    assert_ne!(seen[0].nonce, seen[1].nonce);
+    assert!(n.quantum_days(2).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quantum_day_domains_exits_nonzero_if_any_record_is_rejected() {
+    let n = network().await;
+    // `coop` takes the day; a second command that includes it again with one approval
+    // is refused there while `bank` is still tried.
+    let (ok, text) = quantum_day(&n, "coop", "9000000000000000", &[]).await;
+    assert!(ok, "{text}");
+    let (ok, text) = quantum_day(&n, "coop,bank", "9000000000000001", &["0"]).await;
+    assert!(!ok, "{text}");
+    assert!(text.contains("coop: E_GOVERNANCE"), "{text}");
+    assert!(text.contains("bank: E_GOVERNANCE"), "{text}");
+    assert_eq!(n.quantum_days(1).len(), 1);
+    // A `+ms` time is read once: every domain gets the same one.
+    let (_, text) = quantum_day(&n, "bank,main", "+600000", &[]).await;
+    let times: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.split("effective=").nth(1)?.split(' ').next())
+        .collect();
+    assert_eq!(times.len(), 2, "{text}");
+    assert_eq!(times[0], times[1]);
 }

@@ -6,12 +6,12 @@ a pure function of one `u64` seed and its parameters: it reads no clock and no
 operating-system randomness.
 
 ```text
-hw-sim run --seed <u64> [--steps n] [--parties n] [--fault-rate-ppm n]
+hw-sim run --seed <u64> [--steps n] [--parties n] [--fault-rate-ppm n] [--domains n]
 hw-sim soak [--seeds <n>] [--from <u64>]
 ```
 
 Values not given come from `Config` (`sim.steps`, `sim.parties`, `sim.fault_rate_ppm`,
-`sim.soak_seeds`; the `HW_SIM_*` variables apply). A run that ends in a violation prints
+`sim.soak_seeds`, `sim.domains`; the `HW_SIM_*` variables apply). A run that ends in a violation prints
 the invariant, the step, `seed=<n>` and the exact command that replays it, and exits 1.
 `soak` prints one line per failing seed and a last line `soak: <n> seeds, <k> failed`.
 
@@ -163,3 +163,73 @@ order what was queued before moving time past `submit.max_sequencing_ms`; the wo
 naming what a dropped, held or re-signed command touches; the deadline guard of the workload is
 three batch intervals (a command is sequenced up to one interval after it was issued); I7 does
 not demand an exact code for a step a fault was recorded against.
+
+## Several domains (0.3)
+
+A world holds `sim.domains` domains. Each has its own sequencer, genesis (labelled `d0`,
+`d1`, …), governance keys and test clock; domain `k`'s clock starts `k` years after the
+first's, so that code comparing two domains' record times breaks a seed. Each node runs one
+participant per domain over one keystore. Each step picks a domain and is generated from
+that domain's model. A one-domain run is byte for byte what it was before domains existed.
+`hw-sim soak` runs its even-indexed seeds on one domain and its odd-indexed ones on
+`sim.domains`, and prints how many of each. `crates/hw-sim/tests/fixed_seeds.rs` runs a
+second list of 32 seeds on `sim.domains` domains.
+
+### Kinds
+
+Drawn only with more than one domain: link (sometimes accepting post-quantum moves only,
+sometimes short of approvals), unlink, relink, registration relay, unassign, assign,
+reclaim, swap create (one submission authorized by both parties), settle and renew. An
+assign may be presented by a party that is no stakeholder, on a classical or a `Static`
+lane, with tampered evidence, or with a second attestation by the source's own key of a
+contract already on the target (what a dishonest operator can sign, and the only way to
+reach PROTO 15.2 step 7).
+
+### Assign faults
+
+Rolled at `sim.fault_rate_ppm` where an assign is about to be sent; one of those that fire
+is applied.
+
+| Fault | What happens |
+|---|---|
+| `assign-dropped` | the submission never reaches the sequencer |
+| `assign-duplicated` | it is delivered twice |
+| `assign-delayed-past-unlink` | it is held, and the target unlinks the source before it arrives |
+| `assign-wrong-domain` | it is presented to a domain other than its target |
+| `assign-crash-between` | every participant of the node is restarted from disk, then the assign is presented |
+| `assign-quantum-day-between` | the target schedules a quantum day that takes effect before the assign is presented |
+
+A network command that is held, retried or signed again may meet a state in which it is
+valid (a registration since relayed, a link since restored). It is then held only to taking
+effect at most once.
+
+### Invariants across domains
+
+Checked on each domain's state replayed from its log, once every domain is up to date.
+
+| Id | Statement | Checked by |
+|---|---|---|
+| I9 | a contract id is active on at most one domain | `invariants::check_i9` |
+| I10 | a target's decision on a reassignment never changes, and a source reactivates a contract only when that decision is `Refused` | `invariants::DecisionBook::check_i10` |
+| I11 | per issuer, `Iou` amounts in every store and in every `outbound` entry not decided `Assigned` equal issued minus redeemed | `invariants::DecisionBook::check_i11` |
+| I12 | after a domain's quantum day nothing it accepts was authorized classically, here or on the source of an assign, and an assign rejected `E_QUANTUM_DAY` recorded `Refused` | `invariants::check_i12` |
+
+I1 to I8 hold per domain. I3 counts what arrived and what left.
+
+### Sabotage across domains
+
+| Sabotage | Behaviour | Caught by |
+|---|---|---|
+| skips assign step 3 | forgets its decision before applying an `Assign` | I9 in a targeted workload (the contract goes on to a third domain, then the first assign is presented again); in whole runs I11 reports it first |
+| skips assign step 6 | applies an `Assign` with the quantum day and the link policy put aside | I12 in a targeted workload with a quantum day between unassign and assign |
+| reclaims on any rejection | brings the contract home on any proven `Assign` that was not accepted | I10, in a whole run |
+
+### What it does not cover
+
+The participant's reassignment orchestrator is bypassed: the simulation builds and presents
+each unassign, assign and reclaim itself. The orchestrator and its journal are tested in
+`crates/hw-participant/tests/`, by scenario S17 and by `scripts/recovery.sh`.
+
+No defect in `hw-types`, `hw-contracts`, `hw-ledger`, `hw-sequencer` or `hw-participant`
+was found by the multi-domain simulation while it was built; the corrections made were to
+the simulation's own expectations.

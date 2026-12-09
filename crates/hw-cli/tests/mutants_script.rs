@@ -339,3 +339,25 @@ fn script_starts_with_strict_mode() {
         .find(|l| !l.trim().is_empty() && !l.starts_with('#'));
     assert_eq!(first, Some("set -euo pipefail"));
 }
+
+#[test]
+fn reassign_scope_mutates_only_the_0_3_files() {
+    let c = checkout();
+    let o = c.run(
+        &[],
+        &[("FAKE_MUTANTS_VERSION", "x"), ("MUTANTS_SCOPE", "reassign")],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    let run = c.calls().into_iter().find(|l| l.contains(" -o ")).unwrap();
+    for needle in [
+        "-f crates/hw-ledger/src/{links,reassign}.rs",
+        "-f crates/hw-contracts/src/{swap,interpreter,iou,treasury,proposal}.rs",
+        // Whole files for three of them, single functions of the rest.
+        "--re (links|reassign|swap)\\.rs:|reassigners|Renew|fetch",
+    ] {
+        assert!(run.contains(needle), "{needle} is not in {run}");
+    }
+    for absent in ["**", "hw-types/src", "lane_key.rs"] {
+        assert!(!run.contains(absent), "{absent} is in {run}");
+    }
+}

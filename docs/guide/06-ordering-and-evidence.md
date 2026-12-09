@@ -12,6 +12,8 @@ This page covers how the ordering service assigns record time and builds atteste
 
 A submitter's `max_sequencing_time` must be at most `submit.max_sequencing_ms` after the participant's own clock at signing time. The ledger does not enforce that upper bound, since it cannot know when a submission was signed; it enforces rule 8 of `PROTO §6.1` (`05-submissions.md`).
 
+Each domain has its own ordering service and its own record time (`PROTO §7`, `PROTO §14.1`). The three rules hold within a domain, and no rule of the protocol compares a record time of one domain with a record time of another. A record time from a peer appears in one place, as bytes inside a `reassignment_id` (`18-reassignment.md`).
+
 The window of every lane, the cutover of a quantum day and the expiry of a proposal are all compared with record time. That is why a replica that replays the same batches reaches the same outcomes without a clock of its own.
 
 ## What the ordering service decides
@@ -25,6 +27,8 @@ A queued envelope is validated only enough to decode it. A body that does not de
 ## Batches
 
 A **batch** is a header, a list of entries and an attestation (`PROTO §8`). Rejected envelopes stay in the batch: their outcome is part of what the replicas agree on. An empty batch is never produced.
+
+A domain link (`PROTO §14.2`) is an envelope like the others: it is ordered, appears in a batch with its outcome and takes effect at its record time. So a participant learns a domain's links by replaying its batches. The link state and the two reassignment maps are not part of `state_digest`; replicas agree on them because they follow from the log and decide outcomes the replicas compare.
 
 ### Batch header
 
@@ -92,6 +96,10 @@ Verification does not depend on any classical signature being unforgeable: the o
 
 What a bundle shows is the outcome and record time the ordering service attested. It does not show the state after the entry, and it does not show that the ordering service ordered honestly; it shows what it signed.
 
+### Evidence between domains
+
+An evidence bundle is also the only proof one domain accepts about another. An `Assign` carries the bundle of the source's `Unassign`, and a `Reclaim` carries the bundle of the target's refusal. The ledger verifies each inside `apply`, with the same function `hw evidence verify` calls, under the ordering key recorded in its link for that peer (`17-domains-and-links.md`). A domain does not replay a peer's history, so what the peer's ordering key signed is accepted as fact (`PROTO §14.3`). `hw evidence verify <bundle> --ordering-pk <file>` checks the same bundle with nothing but the key (S15).
+
 ## Genesis and the domain
 
 **Genesis** is the one record that creates a domain (`PROTO §12`):
@@ -104,10 +112,10 @@ What a bundle shows is the outcome and record time the ordering service attested
 | `seal_x25519_pk` | The X25519 public key for sealed submissions |
 | `seal_mlkem_pk` | The ML-KEM-768 public key for sealed submissions |
 | `governance` | The ML-DSA-65 public keys of the governance members; the index is the member number |
-| `threshold` | How many distinct members must approve a quantum day |
+| `threshold` | How many distinct members must approve a quantum day or a domain link |
 | `created_at` | A `u64` timestamp |
 
-The **domain** id is `H("hw/domain/v1", canonical Genesis)`. Every record that names a domain names this hash, so changing any genesis field, including the ordering key, creates a different domain. A participant fetches genesis once at start with `GET /v1/genesis`.
+The **domain** id is `H("hw/domain/v1", canonical Genesis)`. Every record that names a domain names this hash, so changing any genesis field, including the ordering key, creates a different domain. A participant fetches the genesis of each domain it follows at start, with `GET /v1/genesis`.
 
 ## The path of one submission
 
@@ -158,7 +166,7 @@ sequenceDiagram
 
 The sequencer keeps `ordering.key`, `seal.key`, `genesis.bin` and `batches.log` in its data directory. `batches.log` is an append-only file of frames, each a `u32` length followed by one canonical batch, flushed to disk before the batch is served. On a restart the sequencer loads the keys and genesis and replays every logged batch through the same verification a participant uses; record time continues above the last logged `last_time`. A log that does not replay stops the start.
 
-A participant keeps a keystore and its own verified copy of the batches in `batches.log`. On a restart it fetches genesis, replays its copy and then fetches what is missing. It rebuilds its lanes from the keystore and the replayed ledger state, with two rules:
+A participant keeps one keystore and, for each domain it follows, its own verified copy of the batches in a `batches.log` (the layout is in `21-running-the-network.md`). On a restart it does the following for each domain: it fetches genesis, replays its copy and then fetches what is missing. It rebuilds its lanes from the keystore and the replayed ledger state, with two rules:
 
 - An open `Static` lane is usable as it is, because replay protection is the submission id.
 - An open `Chain` lane comes back stopped. After a restart the participant cannot know that nothing it signed on the lane is still unsequenced, so the holder rule of `PROTO §6.2` requires it to stop using the lane and to supersede it. A lane the ledger no longer has open comes back stopped and already replaced.

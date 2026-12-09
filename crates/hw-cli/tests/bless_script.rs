@@ -13,22 +13,35 @@ fn repo_root() -> PathBuf {
         .unwrap()
 }
 
-/// A fake `cargo` that behaves as `FAKE_BLESS` says: `ok` writes two normalised
-/// transcripts into the directory after `--transcripts`, `none` writes nothing and
-/// succeeds, `fail` exits 1.
+/// A fake `cargo`. `demo --list` prints two legacy ids, two ids after S12 and one
+/// compose-only id. A demo run behaves as `FAKE_BLESS` says: `ok` writes a normalised
+/// transcript for every id it was given, `none` writes nothing and succeeds, `fail`
+/// exits 1.
 const FAKE_CARGO: &str = r#"#!/usr/bin/env bash
+while [ "$#" -gt 0 ] && [ "$1" != "demo" ]; do shift; done
+shift
+if [ "${1:-}" = "--list" ]; then
+  printf 'S1\tone\nS2\ttwo\nS13\tthirteen\nS17\tseventeen\tcompose-only\nS20\ttwenty\tin-process\n'
+  exit 0
+fi
 dir=""
+ids=()
 while [ "$#" -gt 0 ]; do
-  if [ "$1" = "--transcripts" ]; then dir="$2"; fi
+  case "$1" in
+    --transcripts) dir="$2"; shift ;;
+    --*) ;;
+    *) ids+=("$1") ;;
+  esac
   shift
 done
 case "${FAKE_BLESS:-ok}" in
   fail) echo "fake cargo: the demo failed" >&2; exit 1 ;;
   none) exit 0 ;;
   ok)
-    printf '[S1] new first line\n[S1] PASS one\n' > "$dir/S1.norm.txt"
-    printf '[S2] PASS two\n' > "$dir/S2.norm.txt"
-    printf 'raw\n' > "$dir/S1.txt"
+    for id in "${ids[@]}"; do
+      printf '[%s] new first line\n[%s] PASS\n' "$id" "$id" > "$dir/$id.norm.txt"
+      printf 'raw\n' > "$dir/$id.txt"
+    done
     ;;
 esac
 "#;
@@ -48,7 +61,7 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn run(&self, mode: &str) -> Output {
+    fn run(&self, mode: &str, args: &[&str]) -> Output {
         let path = format!(
             "{}:{}",
             self.bin.path().display(),
@@ -56,7 +69,9 @@ impl Fixture {
         );
         Command::new("bash")
             .arg(repo_root().join("scripts/bless-transcripts.sh"))
+            .arg("--root")
             .arg(self.root.path())
+            .args(args)
             .env("PATH", path)
             .env("FAKE_BLESS", mode)
             .output()
@@ -65,6 +80,18 @@ impl Fixture {
 
     fn golden_dir(&self) -> PathBuf {
         self.root.path().join("docs").join("transcripts")
+    }
+
+    /// The golden file names written, sorted.
+    fn written(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.golden_dir()) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
     }
 }
 
@@ -77,21 +104,87 @@ fn text(o: &Output) -> String {
 }
 
 #[test]
+fn refuses_a_legacy_id_without_the_flag() {
+    let fx = fixture();
+    for id in ["S1", "s12"] {
+        let o = fx.run("ok", &["S13", id]);
+        assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+        let want = format!(
+            "bless-transcripts: refusing legacy id {} (S1 to S12 are the regression test)",
+            id.to_uppercase()
+        );
+        assert!(text(&o).contains(&want), "{}", text(&o));
+        assert!(fx.written().is_empty());
+    }
+}
+
+#[test]
+fn allow_legacy_blesses_a_legacy_id() {
+    let fx = fixture();
+    let o = fx.run("ok", &["--allow-legacy", "S1"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(fx.written(), ["S1.txt"]);
+}
+
+#[test]
+fn without_ids_blesses_only_ids_after_s12() {
+    let fx = fixture();
+    let o = fx.run("ok", &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(fx.written(), ["S13.txt", "S20.txt"]);
+}
+
+#[test]
+fn without_ids_skips_compose_only_ids() {
+    let fx = fixture();
+    let o = fx.run("ok", &["--allow-legacy"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(fx.written(), ["S1.txt", "S13.txt", "S2.txt", "S20.txt"]);
+}
+
+#[test]
+fn from_copies_named_ids_from_a_directory() {
+    let fx = fixture();
+    let run = tempfile::tempdir().unwrap();
+    std::fs::write(run.path().join("S17.norm.txt"), "[S17] from compose\n").unwrap();
+    // `fail` proves nothing is run.
+    let from = run.path().to_str().unwrap();
+    let o = fx.run("fail", &["--from", from, "S17"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(fx.written(), ["S17.txt"]);
+    assert_eq!(
+        std::fs::read_to_string(fx.golden_dir().join("S17.txt")).unwrap(),
+        "[S17] from compose\n"
+    );
+    let o = fx.run("fail", &["--from", from, "S17", "S18"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+}
+
+#[test]
+fn from_without_ids_is_a_usage_error() {
+    let fx = fixture();
+    let run = tempfile::tempdir().unwrap();
+    let o = fx.run("ok", &["--from", run.path().to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(fx.written().is_empty());
+}
+
+#[test]
 fn fails_when_the_demo_run_fails() {
     let fx = fixture();
-    let o = fx.run("fail");
-    assert!(!o.status.success());
+    let o = fx.run("fail", &["S13"]);
+    assert_eq!(o.status.code(), Some(1));
     assert!(text(&o).contains("the demo run failed"), "{}", text(&o));
     assert!(!fx.golden_dir().exists());
 }
 
 #[test]
-fn fails_when_no_transcript_was_produced() {
+fn fails_when_a_named_id_produced_no_transcript() {
     let fx = fixture();
-    let o = fx.run("none");
-    assert!(!o.status.success());
+    let o = fx.run("none", &["S13"]);
+    assert_eq!(o.status.code(), Some(1));
     assert!(
-        text(&o).contains("no normalised transcript"),
+        text(&o).contains("S13 produced no normalised transcript"),
         "{}",
         text(&o)
     );
@@ -104,26 +197,19 @@ fn writes_one_golden_per_scenario_under_the_given_root() {
     // An existing golden with a different first line: the script prints the diff.
     let dir = fx.golden_dir();
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("S1.txt"), "[S1] old first line\n[S1] PASS one\n").unwrap();
-    let o = fx.run("ok");
+    std::fs::write(dir.join("S13.txt"), "[S13] old first line\n[S13] PASS\n").unwrap();
+    let o = fx.run("ok", &["S13", "S14"]);
     assert!(o.status.success(), "{}", text(&o));
     let out = text(&o);
-    assert!(out.contains("-[S1] old first line"), "{out}");
-    assert!(out.contains("+[S1] new first line"), "{out}");
-    assert!(out.contains("S2 is new"), "{out}");
+    assert!(out.contains("-[S13] old first line"), "{out}");
+    assert!(out.contains("+[S13] new first line"), "{out}");
+    assert!(out.contains("S14 is new"), "{out}");
+    assert!(out.contains("wrote 2 files, 2 changed"), "{out}");
     assert_eq!(
-        std::fs::read_to_string(dir.join("S1.txt")).unwrap(),
-        "[S1] new first line\n[S1] PASS one\n"
+        std::fs::read_to_string(dir.join("S13.txt")).unwrap(),
+        "[S13] new first line\n[S13] PASS\n"
     );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("S2.txt")).unwrap(),
-        "[S2] PASS two\n"
-    );
-    let written = std::fs::read_dir(&dir).unwrap().count();
-    assert_eq!(
-        written, 2,
-        "one golden per normalised transcript, no others"
-    );
+    assert_eq!(fx.written(), ["S13.txt", "S14.txt"]);
 }
 
 #[test]

@@ -10,7 +10,7 @@ macro_rules! rejects {
         pub enum Reject { $($v),+ }
 
         impl Reject {
-            pub const ALL: [Reject; 25] = [$(Reject::$v),+];
+            pub const ALL: [Reject; 28] = [$(Reject::$v),+];
 
             /// The exact code string.
             pub fn as_str(self) -> &'static str {
@@ -46,10 +46,13 @@ rejects!(
     Duplicate => "E_DUPLICATE",
     Governance => "E_GOVERNANCE",
     Malformed => "E_MALFORMED",
+    UnknownDomain => "E_UNKNOWN_DOMAIN",
+    NotReassignable => "E_NOT_REASSIGNABLE",
+    BadEvidence => "E_BAD_EVIDENCE",
 );
 
 impl Reject {
-    /// 1 for `E_WRONG_DOMAIN` up to 25 for `E_MALFORMED`.
+    /// 1 for `E_WRONG_DOMAIN` up to 28 for `E_BAD_EVIDENCE`, in PROTO 6.3 order.
     pub fn index(self) -> u8 {
         self as u8 + 1
     }

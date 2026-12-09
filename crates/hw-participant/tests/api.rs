@@ -5,25 +5,28 @@ use axum::body::{Body, to_bytes as body_bytes};
 use axum::http::{Request, StatusCode};
 use hw_contracts::iou::IouArgs;
 use hw_crypto::mldsa::MlDsa65Attestor;
-use hw_crypto::registry::seal;
-use hw_crypto::traits::Attestor;
+use hw_crypto::registry::{root_scheme, seal};
+use hw_crypto::traits::{Attestor, RootScheme};
+use hw_ledger::build::{approve_domain_link, new_domain_link};
 use hw_ledger::evidence::verify_evidence;
-use hw_participant::{ApiState, InMemoryLink, Participant, router};
+use hw_participant::{ApiState, Domains, InMemoryLink, Participant, parse_domains, router};
 use hw_sequencer::{Sequencer, TestClock, make_genesis};
+use hw_types::alg::AlgId;
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::hexfmt;
 use hw_types::ids::PartyId;
-use hw_types::records::{Authorization, Command};
+use hw_types::records::{Authorization, Command, Envelope, Inbound};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const START: u64 = 5_000_000_000;
 
 struct Rig {
     seq: Arc<Mutex<Sequencer>>,
-    node: Arc<Mutex<Participant>>,
+    domains: Arc<Mutex<Domains>>,
     router: Router,
 }
 
@@ -61,12 +64,14 @@ fn rig_with(mut config: Config, debug_held: bool) -> Rig {
         entropy(),
     )
     .unwrap();
-    let node = Arc::new(Mutex::new(node));
-    let router = router(ApiState {
-        node: node.clone(),
-        debug_held,
-    });
-    Rig { seq, node, router }
+    let state = ApiState::single(node, debug_held);
+    let domains = state.domains.clone();
+    let router = router(state);
+    Rig {
+        seq,
+        domains,
+        router,
+    }
 }
 
 fn rig() -> Rig {
@@ -94,10 +99,16 @@ impl Rig {
         (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
     }
 
+    fn on_node<T>(&self, f: impl FnOnce(&mut Participant) -> T) -> T {
+        let mut domains = self.domains.lock().unwrap();
+        let id = domains.resolve(None).unwrap();
+        f(domains.node_mut(&id).unwrap())
+    }
+
     /// Order what is queued and let the node verify it.
     fn settle(&self) {
         self.seq.lock().unwrap().tick();
-        self.node.lock().unwrap().sync(0).unwrap();
+        self.on_node(|n| n.sync(0).unwrap());
     }
 
     async fn party_with_lanes(&self, lanes: u64) -> String {
@@ -308,7 +319,7 @@ async fn health_reports_height_and_digest() {
     r.party_with_lanes(1).await;
     let (_, v2) = r.json("GET", "/v1/health", None).await;
     assert_eq!(v2["height"], 1);
-    let want = hexfmt::encode(&r.node.lock().unwrap().health().1);
+    let want = hexfmt::encode(&r.on_node(|n| n.health().1));
     assert_eq!(v2["state_digest"], want);
 }
 
@@ -393,4 +404,473 @@ async fn lanes_listing_reports_root_signatures_and_reanchors() {
         .filter(|l| l["status"] == "revoked")
         .count();
     assert_eq!(revoked, 1);
+}
+
+/// A router over two domains, `east` and `west`, with their sequencers.
+fn two_domains() -> (Rig, Arc<Mutex<Sequencer>>) {
+    two_domains_with(Config::default())
+}
+
+fn two_domains_with(mut config: Config) -> (Rig, Arc<Mutex<Sequencer>>) {
+    config.algs.root = "ml-dsa-65".into();
+    let clock = Arc::new(TestClock::new(START));
+    let governance: Vec<_> = (0..3u8)
+        .map(|i| {
+            common_root()
+                .keygen(&vec![60 + i; common_root().seed_len()])
+                .unwrap()
+        })
+        .collect();
+    let seqs: Vec<Arc<Mutex<Sequencer>>> = [(5u8, "east"), (6, "west")]
+        .iter()
+        .map(|(seed, label)| {
+            let mut config = config.clone();
+            config.domain.label = (*label).into();
+            let attestor = MlDsa65Attestor::from_seed(&[*seed; 32]);
+            let seal_keys = seal().keygen(&[7; 96]);
+            let genesis = make_genesis(
+                &config,
+                &attestor.public_key(),
+                &seal_keys,
+                governance.iter().map(|k| k.pk.clone()).collect(),
+                START,
+            );
+            Arc::new(Mutex::new(Sequencer::new(
+                genesis,
+                config,
+                Box::new(MlDsa65Attestor::from_seed(&[*seed; 32])),
+                seal_keys,
+                clock.clone(),
+            )))
+        })
+        .collect();
+    let specs = parse_domains("east=0,west=1", "0").unwrap();
+    let domains = Domains::open(
+        &specs,
+        &config,
+        None,
+        clock,
+        |spec| {
+            let index: usize = spec.url.parse().unwrap();
+            Box::new(InMemoryLink::new(seqs[index].clone()))
+        },
+        entropy,
+    )
+    .unwrap();
+    let domains = Arc::new(Mutex::new(domains));
+    let router = router(ApiState {
+        domains: domains.clone(),
+        debug_held: true,
+    });
+    let rig = Rig {
+        seq: seqs[0].clone(),
+        domains,
+        router,
+    };
+    (rig, seqs[1].clone())
+}
+
+fn settle_both(rig: &Rig, west: &Arc<Mutex<Sequencer>>) {
+    rig.seq.lock().unwrap().tick();
+    west.lock().unwrap().tick();
+    let mut domains = rig.domains.lock().unwrap();
+    for id in domains.ids() {
+        domains.node_mut(&id).unwrap().sync(0).unwrap();
+    }
+}
+
+fn common_root() -> &'static dyn RootScheme {
+    root_scheme(AlgId::MlDsa65).unwrap()
+}
+
+/// Every route of 0.2, with a body that is well formed enough to reach the domain.
+fn old_routes() -> Vec<(&'static str, String, Option<Value>)> {
+    let party = "11".repeat(32);
+    let sid = "22".repeat(16);
+    let command = hexfmt::encode(&to_bytes(&Command::Create {
+        template: "Iou".into(),
+        args: Vec::new(),
+    }));
+    vec![
+        ("POST", "/v1/parties".into(), Some(json!({"label": "A"}))),
+        (
+            "POST",
+            format!("/v1/parties/{party}/lanes"),
+            Some(json!({})),
+        ),
+        ("GET", format!("/v1/parties/{party}/lanes"), None),
+        (
+            "POST",
+            format!("/v1/parties/{party}/revoke"),
+            Some(json!({"delegation_id": party})),
+        ),
+        (
+            "POST",
+            "/v1/commands".into(),
+            Some(json!({"party": party, "command_hex": command})),
+        ),
+        (
+            "POST",
+            "/v1/authorize".into(),
+            Some(json!({"party": party, "signing_input": {
+                "submission_id": sid, "max_sequencing_time": 1, "command_hex": command}})),
+        ),
+        ("GET", format!("/v1/submissions/{sid}"), None),
+        ("GET", "/v1/contracts".into(), None),
+        ("GET", format!("/v1/evidence/{sid}"), None),
+        ("GET", "/v1/health".into(), None),
+        ("GET", "/debug/held".into(), None),
+    ]
+}
+
+#[tokio::test]
+async fn every_0_2_route_accepts_a_domain_query() {
+    let (r, _west) = two_domains();
+    for (method, uri, body) in old_routes() {
+        let (status, value) = r
+            .json(method, &format!("{uri}?domain=west"), body.clone())
+            .await;
+        // Past domain selection: whatever it answers, it is not the domain error.
+        assert!(value.get("domains").is_none(), "{method} {uri}: {value}");
+        assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {uri}");
+        let (status, value) = r.json(method, &format!("{uri}?domain=north"), body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {uri}: {value}");
+        assert_eq!(value["domains"], json!(["east", "west"]), "{method} {uri}");
+    }
+    // A hex id names a domain as well as its label does.
+    let (_, list) = r.json("GET", "/v1/domains", None).await;
+    let id = list[1]["domain_id"].as_str().unwrap();
+    let (status, _) = r
+        .json("GET", &format!("/v1/health?domain={id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_route_without_domain_on_two_domains_answers_400_with_the_labels() {
+    let (r, _west) = two_domains();
+    for (method, uri, body) in old_routes() {
+        let (status, value) = r.json(method, &uri, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {uri}: {value}");
+        assert_eq!(value["domains"], json!(["east", "west"]), "{method} {uri}");
+        assert!(value["error"].as_str().unwrap().contains("east, west"));
+    }
+    for uri in ["/v1/links"] {
+        let (status, value) = r.json("GET", uri, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    }
+}
+
+#[tokio::test]
+async fn domains_route_lists_label_id_height_and_digest() {
+    let (r, west) = two_domains();
+    let (status, _) = r
+        .json(
+            "POST",
+            "/v1/parties?domain=west",
+            Some(json!({"label": "A"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    settle_both(&r, &west);
+    let (status, list) = r.json("GET", "/v1/domains", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let want: Vec<Value> = r
+        .domains
+        .lock()
+        .unwrap()
+        .summaries()
+        .iter()
+        .map(|d| {
+            json!({
+                "label": d.label,
+                "domain_id": d.domain_id.to_hex(),
+                "height": d.height,
+                "state_digest": hexfmt::encode(&d.state_digest),
+            })
+        })
+        .collect();
+    assert_eq!(list, Value::Array(want));
+    assert_eq!(list[0]["label"], "east");
+    assert_eq!(list[0]["height"], 0);
+    assert_eq!(list[1]["height"], 1);
+}
+
+#[tokio::test]
+async fn links_route_reports_the_link_state() {
+    let (r, west) = two_domains();
+    let (_, list) = r.json("GET", "/v1/links?domain=east", None).await;
+    assert_eq!(list, json!([]));
+    let (east_id, peer) = {
+        let domains = r.domains.lock().unwrap();
+        let east = domains.resolve(Some("east")).unwrap();
+        let west_id = domains.resolve(Some("west")).unwrap();
+        (east, domains.node(&west_id).unwrap().genesis().clone())
+    };
+    let mut link = new_domain_link(east_id, peer.clone(), Inbound::PqOnly, true, [3; 16]);
+    for i in 0..2u8 {
+        let keys = common_root()
+            .keygen(&vec![60 + i; common_root().seed_len()])
+            .unwrap();
+        approve_domain_link(&mut link, u32::from(i), &keys);
+    }
+    r.seq
+        .lock()
+        .unwrap()
+        .submit_bytes(&to_bytes(&Envelope::DomainLink(link)), false)
+        .unwrap();
+    settle_both(&r, &west);
+    let (status, list) = r.json("GET", "/v1/links?domain=east", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let west_id = r.domains.lock().unwrap().resolve(Some("west")).unwrap();
+    assert_eq!(
+        list,
+        json!([{
+            "peer_id": west_id.to_hex(),
+            "ordering_pk": hexfmt::encode(&peer.ordering_pk),
+            "inbound": "pq-only",
+            "active": true,
+        }])
+    );
+}
+
+#[tokio::test]
+async fn registration_export_and_relay_round_trip() {
+    let (r, west) = two_domains();
+    let (_, made) = r
+        .json(
+            "POST",
+            "/v1/parties?domain=east",
+            Some(json!({"label": "A"})),
+        )
+        .await;
+    let party = made["party_id"].as_str().unwrap().to_string();
+    let (status, exported) = r
+        .json("GET", &format!("/v1/parties/{party}/registration"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{exported}");
+    let (status, relayed) = r
+        .json(
+            "POST",
+            "/v1/registrations?domain=west",
+            Some(json!({"registration": exported["registration"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{relayed}");
+    assert_eq!(relayed["party_id"], json!(party));
+    assert_eq!(relayed["submission_id"].as_str().unwrap().len(), 32);
+    settle_both(&r, &west);
+    let bytes: [u8; 32] = hexfmt::decode(&party).unwrap().try_into().unwrap();
+    let registered = {
+        let domains = r.domains.lock().unwrap();
+        let id = domains.resolve(Some("west")).unwrap();
+        domains
+            .node(&id)
+            .unwrap()
+            .party_status(&PartyId(bytes))
+            .registered
+    };
+    assert!(registered);
+    // What is not a registration is refused, and an unknown party has none to export.
+    let (status, _) = r
+        .json(
+            "POST",
+            "/v1/registrations?domain=west",
+            Some(json!({"registration": "00ff"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = r
+        .json(
+            "GET",
+            &format!("/v1/parties/{}/registration", "33".repeat(32)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// One party on both of two linked domains, with an `Iou` of its own on `east`.
+async fn ready_to_move(r: &Rig, west: &Arc<Mutex<Sequencer>>) -> (String, String) {
+    let (_, made) = r
+        .json(
+            "POST",
+            "/v1/parties?domain=east",
+            Some(json!({"label": "A"})),
+        )
+        .await;
+    let party = made["party_id"].as_str().unwrap().to_string();
+    let (_, exported) = r
+        .json("GET", &format!("/v1/parties/{party}/registration"), None)
+        .await;
+    r.json(
+        "POST",
+        "/v1/registrations?domain=west",
+        Some(json!({"registration": exported["registration"]})),
+    )
+    .await;
+    settle_both(r, west);
+    for domain in ["east", "west"] {
+        let (status, v) = r
+            .json(
+                "POST",
+                &format!("/v1/parties/{party}/lanes?domain={domain}"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+    }
+    settle_both(r, west);
+    for (from, to, nonce) in [("east", "west", 1u8), ("west", "east", 2)] {
+        link(r, from, to, Inbound::Any, nonce);
+    }
+    settle_both(r, west);
+    let bytes: [u8; 32] = hexfmt::decode(&party).unwrap().try_into().unwrap();
+    let command = Command::Create {
+        template: "Iou".into(),
+        args: IouArgs {
+            issuer: PartyId(bytes),
+            owner: PartyId(bytes),
+            amount: 5,
+        }
+        .to_bytes(),
+    };
+    let (status, v) = r
+        .json(
+            "POST",
+            "/v1/commands?domain=east",
+            Some(json!({"party": party, "command_hex": hexfmt::encode(&to_bytes(&command))})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    settle_both(r, west);
+    let (_, contracts) = r.json("GET", "/v1/contracts?domain=east", None).await;
+    let contract = contracts[0]["id"].as_str().unwrap().to_string();
+    (party, contract)
+}
+
+fn link(r: &Rig, from: &str, to: &str, inbound: Inbound, nonce: u8) {
+    let mut domains = r.domains.lock().unwrap();
+    let own = domains.resolve(Some(from)).unwrap();
+    let peer = domains.resolve(Some(to)).unwrap();
+    let genesis = domains.node(&peer).unwrap().genesis().clone();
+    let mut record = new_domain_link(own, genesis, inbound, true, [nonce; 16]);
+    for i in 0..2u8 {
+        let keys = common_root()
+            .keygen(&vec![60 + i; common_root().seed_len()])
+            .unwrap();
+        approve_domain_link(&mut record, u32::from(i), &keys);
+    }
+    domains
+        .node_mut(&own)
+        .unwrap()
+        .submit_envelope(&Envelope::DomainLink(record))
+        .unwrap();
+}
+
+/// Keep ordering both domains and running the orchestrator, as the binary's pollers do.
+async fn pump(r: &Rig, west: &Arc<Mutex<Sequencer>>) {
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        settle_both(r, west);
+        r.domains.lock().unwrap().step_reassignments().unwrap();
+    }
+}
+
+fn move_body(contract: &str, party: &str) -> Value {
+    json!({"contract_id": contract, "from": "east", "to": "west", "party": party})
+}
+
+#[tokio::test]
+async fn reassign_route_answers_the_journal_entry() {
+    let (r, west) = two_domains();
+    let (party, contract) = ready_to_move(&r, &west).await;
+    let body = move_body(&contract, &party);
+    let ((status, entry), ()) =
+        tokio::join!(r.json("POST", "/v1/reassign", Some(body)), pump(&r, &west));
+    assert_eq!(status, StatusCode::OK, "{entry}");
+    assert_eq!(entry["contract_id"], json!(contract));
+    assert_eq!(entry["from"], "east");
+    assert_eq!(entry["to"], "west");
+    assert_eq!(entry["party"], json!(party));
+    assert_ne!(entry["state"], "Started");
+    assert_eq!(entry["states"][0], "Started");
+    assert_eq!(entry["reassignment_id"].as_str().unwrap().len(), 64);
+    // Not on the source any more, so it cannot be moved from there again.
+    let (status, v) = r
+        .json("POST", "/v1/reassign", Some(move_body(&contract, &party)))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{v}");
+}
+
+#[tokio::test]
+async fn reassign_route_answers_started_after_wait_ms() {
+    let mut config = Config::default();
+    config.reassign.wait_ms = 30;
+    let (r, west) = two_domains_with(config);
+    let (party, contract) = ready_to_move(&r, &west).await;
+    // Nothing is ordered while the request waits.
+    let (status, entry) = r
+        .json("POST", "/v1/reassign", Some(move_body(&contract, &party)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{entry}");
+    assert_eq!(entry["state"], "Started");
+    assert_eq!(entry["reassignment_id"], Value::Null);
+    pump(&r, &west).await;
+    let (_, v) = r.json("GET", "/v1/reassignments?domain=west", None).await;
+    assert_eq!(v["journal"][0]["state"], "Assigned", "{v}");
+}
+
+#[tokio::test]
+async fn reclaim_route_reclaims_a_refused_reassignment() {
+    let (r, west) = two_domains();
+    let (party, contract) = ready_to_move(&r, &west).await;
+    link(&r, "west", "east", Inbound::PqOnly, 3);
+    settle_both(&r, &west);
+    let body = move_body(&contract, &party);
+    let (_, ()) = tokio::join!(r.json("POST", "/v1/reassign", Some(body)), pump(&r, &west));
+    let (_, v) = r.json("GET", "/v1/reassignments?domain=east", None).await;
+    assert_eq!(v["journal"][0]["state"], "Refused", "{v}");
+    assert_eq!(v["journal"][0]["code"], "E_QUANTUM_DAY");
+    let id = v["journal"][0]["reassignment_id"].clone();
+    let body = json!({"reassignment_id": id, "party": party});
+    let ((status, entry), ()) = tokio::join!(
+        r.json("POST", "/v1/reclaim", Some(body.clone())),
+        pump(&r, &west)
+    );
+    assert_eq!(status, StatusCode::OK, "{entry}");
+    assert_eq!(entry["state"], "Reclaimed");
+    let (status, _) = r.json("POST", "/v1/reclaim", Some(body)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn reassignments_route_lists_outbound_inbound_and_journal() {
+    let (r, west) = two_domains();
+    let (party, contract) = ready_to_move(&r, &west).await;
+    let (_, before) = r.json("GET", "/v1/reassignments?domain=east", None).await;
+    assert_eq!(
+        before,
+        json!({"outbound": [], "inbound": [], "journal": []})
+    );
+    let body = move_body(&contract, &party);
+    let (_, ()) = tokio::join!(r.json("POST", "/v1/reassign", Some(body)), pump(&r, &west));
+    let (_, east) = r.json("GET", "/v1/reassignments?domain=east", None).await;
+    let (_, westward) = r.json("GET", "/v1/reassignments?domain=west", None).await;
+    let id = east["journal"][0]["reassignment_id"].clone();
+    assert_eq!(
+        east["outbound"],
+        json!([{"reassignment_id": id, "contract_id": contract}])
+    );
+    assert_eq!(east["inbound"], json!([]));
+    assert_eq!(
+        westward["inbound"],
+        json!([{"reassignment_id": id, "decision": "Assigned"}])
+    );
+    assert_eq!(westward["outbound"], json!([]));
+    assert_eq!(westward["journal"], east["journal"]);
+    assert_eq!(
+        east["journal"][0]["states"],
+        json!(["Started", "Unassigned", "Assigned"])
+    );
 }

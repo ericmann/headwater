@@ -9,6 +9,6 @@ fn main() {
     let mut out = std::io::stdout();
     if let Err(e) = run(&cli, &mut out) {
         eprintln!("hw: {e}");
-        std::process::exit(1);
+        std::process::exit(e.exit_status());
     }
 }

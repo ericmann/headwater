@@ -129,6 +129,8 @@ pub struct Transcript {
     registered: Vec<String>,
     /// Greater than zero while inside `env_dependent`.
     env_depth: usize,
+    /// Files written beside the transcript, as `<id>.<name>`.
+    attachments: Vec<(String, String)>,
 }
 
 impl Transcript {
@@ -147,6 +149,7 @@ impl Transcript {
             finished: false,
             registered: Vec::new(),
             env_depth: 0,
+            attachments: Vec::new(),
         }
     }
 
@@ -441,6 +444,12 @@ impl Transcript {
     }
 
     /// Write `<dir>/<id>.txt`, `<dir>/<id>.json` and `<dir>/<id>.norm.txt`.
+    /// Have `write_to` also write `content` as `<id>.<name>`: what a scenario observed,
+    /// for a check that runs again without the environment.
+    pub fn attach(&mut self, name: &str, content: String) {
+        self.attachments.push((name.to_string(), content));
+    }
+
     pub fn write_to(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let mut f = std::fs::File::create(dir.join(format!("{}.txt", self.id)))?;
@@ -455,6 +464,9 @@ impl Transcript {
         for line in self.normalized() {
             writeln!(n, "{line}")?;
         }
+        for (name, content) in &self.attachments {
+            std::fs::write(dir.join(format!("{}.{name}", self.id)), content)?;
+        }
         Ok(())
     }
 }
@@ -468,6 +480,17 @@ pub const fn known_gap_title() -> &'static str {
 /// The verdict line of scenario S12 after the scenario tag, as scenarios.md gives it.
 pub fn known_gap_verdict() -> String {
     format!("PASS {}", known_gap_title())
+}
+
+/// The title of scenario S21's verdict line, which like S12's shows a limitation rather
+/// than a defence.
+pub const fn known_limitation_title() -> &'static str {
+    "known limitation demonstrated: a contract waits in transit while its target refuses the link"
+}
+
+/// The verdict line of scenario S21 after the scenario tag, as scenarios.md gives it.
+pub fn known_limitation_verdict() -> String {
+    format!("PASS {}", known_limitation_title())
 }
 
 /// The last line `hw demo` prints.

@@ -7,7 +7,7 @@ use hw_types::tags;
 use std::collections::BTreeSet;
 
 /// PROTO section 6.3, in order.
-const PROTO_CODES: [&str; 25] = [
+const PROTO_CODES: [&str; 28] = [
     "E_WRONG_DOMAIN",
     "E_UNKNOWN_PARTY",
     "E_UNKNOWN_DELEGATION",
@@ -33,11 +33,14 @@ const PROTO_CODES: [&str; 25] = [
     "E_DUPLICATE",
     "E_GOVERNANCE",
     "E_MALFORMED",
+    "E_UNKNOWN_DOMAIN",
+    "E_NOT_REASSIGNABLE",
+    "E_BAD_EVIDENCE",
 ];
 
 #[test]
 fn reject_strings_match_protocol_list() {
-    assert_eq!(Reject::ALL.len(), 25);
+    assert_eq!(Reject::ALL.len(), 28);
     for (r, want) in Reject::ALL.iter().zip(PROTO_CODES) {
         assert_eq!(r.as_str(), want);
         assert_eq!(r.to_string(), want);
@@ -49,13 +52,17 @@ fn reject_strings_match_protocol_list() {
 #[test]
 fn reject_index_roundtrip() {
     assert_eq!(Reject::WrongDomain.index(), 1);
+    // `E_MALFORMED` keeps its index, so a 0.2 log's outcome bytes keep their meaning.
     assert_eq!(Reject::Malformed.index(), 25);
+    assert_eq!(Reject::UnknownDomain.index(), 26);
+    assert_eq!(Reject::NotReassignable.index(), 27);
+    assert_eq!(Reject::BadEvidence.index(), 28);
     for (i, r) in Reject::ALL.iter().enumerate() {
         assert_eq!(r.index() as usize, i + 1);
         assert_eq!(Reject::from_index(r.index()), Some(*r));
     }
     assert_eq!(Reject::from_index(0), None);
-    assert_eq!(Reject::from_index(26), None);
+    assert_eq!(Reject::from_index(29), None);
 }
 
 #[test]
@@ -69,7 +76,7 @@ fn outcome_u8_roundtrip() {
         assert_eq!(Outcome::from_u8(o.to_u8()), Some(o));
         assert_eq!(o.to_string(), r.as_str());
     }
-    assert_eq!(Outcome::from_u8(26), None);
+    assert_eq!(Outcome::from_u8(29), None);
 }
 
 #[test]
@@ -111,10 +118,10 @@ fn only_p256_and_ed25519_are_classical() {
 }
 
 #[test]
-fn all_sixteen_tags_present_and_distinct() {
-    assert_eq!(tags::ALL.len(), 16);
+fn all_nineteen_tags_present_and_distinct() {
+    assert_eq!(tags::ALL.len(), 19);
     let set: BTreeSet<&str> = tags::ALL.iter().copied().collect();
-    assert_eq!(set.len(), 16);
+    assert_eq!(set.len(), 19);
     for t in tags::ALL {
         assert!(t.starts_with("hw/") && t.ends_with("/v1"), "{t}");
     }

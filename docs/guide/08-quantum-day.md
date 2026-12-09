@@ -1,10 +1,12 @@
 # Quantum day
 
-This page covers the scheduled cutover after which classical lanes stop being valid: who may schedule it, what the record contains and what each approval signs, the three acceptance rules and their tests, moving a pending date, what changes at the effective time and what provably does not, and the switch to `Static` lanes. It explains `PROTO §9`, with `PROTO §6.1` rule 11 and `PROTO §4.2` where they apply the date, and it follows scenarios S8 and S9 of `docs/scenarios.md`.
+This page covers the scheduled cutover after which classical lanes stop being valid: who may schedule it, what the record contains and what each approval signs, the three acceptance rules and their tests, moving a pending date, what changes at the effective time and what provably does not, and the switch to `Static` lanes. It explains `PROTO §9`, with `PROTO §6.1` rule 11 and `PROTO §4.2` where they apply the date, and it follows scenarios S8 and S9 of `docs/scenarios.md`. Everything here is about one domain; what happens when linked domains cut over at different times is on `19-quantum-day-across-domains.md`.
 
 ## Who decides
 
 A **governance member** holds one `ml-dsa-65` key. The public keys of all members are listed in the genesis record (`PROTO §12`), in order, and a member is named in a record by its index in that list. The genesis also fixes the threshold: at least `governance.threshold` distinct members must sign a record for it to count. The defaults are `governance.members` = 3 and `governance.threshold` = 2. Governance is k individual signatures, counted by the ledger; there is no threshold signature scheme (`PROTO §9`).
+
+A quantum day belongs to one domain. Each domain has its own members and decides its own date; there is no network-wide record (`PROTO §16`). `hw governance quantum-day` proposes one date to several domains, as one record per domain.
 
 The ledger accepts a **quantum day** record from anyone who can submit an envelope: the approvals are the authority, not the submitter. `hw quantum-day schedule` signs a record with the member keys in the governance volume and sends it to the ordering service with `POST /v1/submit`; it then reads the batch feed (`GET /v1/batches`) until the record's outcome appears and prints it.
 
@@ -74,10 +76,11 @@ Scenario S9 is this diagram: `S9-E1` is the move to T' with classical submission
 
 ## What changes at the effective time
 
-A quantum day is effective at `t` when an accepted record has `effective_record_time <= t`. The **effective time** is judged on record time (`PROTO §7`), never on a clock the submitter claims. From then on two rules apply:
+A quantum day is effective at `t` when an accepted record has `effective_record_time <= t`. The **effective time** is judged on record time (`PROTO §7`), never on a clock the submitter claims. From then on these rules apply, on this domain:
 
-1. Rule 11 of `PROTO §6.1` rejects every authorization made with a classical algorithm, with `E_QUANTUM_DAY`. Its tests are `rule_6_1_11_classical_lane_rejected_at_and_after_effective_time`, `rule_6_1_11_classical_lane_accepted_one_microsecond_before`, `rule_6_1_11_static_post_quantum_lane_unaffected`, `rule_6_1_11_keeps_link_consumed` and `rule_6_1_11_applies_to_ed25519_lanes`. The boundary is exact: a classical submission one microsecond before is accepted and one at the effective time is not. The link of a rejected classical submission is still consumed (rule 7 ran first, and `PROTO §6.1` says a link is consumed on sequencing whatever the outcome).
+1. Rule 11 of `PROTO §6.1` rejects every authorization made with a classical algorithm, with `E_QUANTUM_DAY` (an `Assign` is the exception, covered by item 3 below). Its tests are `rule_6_1_11_classical_lane_rejected_at_and_after_effective_time`, `rule_6_1_11_classical_lane_accepted_one_microsecond_before`, `rule_6_1_11_static_post_quantum_lane_unaffected`, `rule_6_1_11_keeps_link_consumed` and `rule_6_1_11_applies_to_ed25519_lanes`. The boundary is exact: a classical submission one microsecond before is accepted and one at the effective time is not. The link of a rejected classical submission is still consumed (rule 7 ran first, and `PROTO §6.1` says a link is consumed on sequencing whatever the outcome).
 2. `PROTO §4.2` rejects every new `Chain` delegation with `E_QUANTUM_DAY`, so a party cannot open a fresh classical lane. The tests are `rule_4_2_chain_delegation_rejected_after_quantum_day` and `rule_4_2_static_delegation_accepted_after_quantum_day`.
+3. Step 6 of `PROTO §15.2` refuses an `Assign` unless every authorization of the source's unassign and of the assign itself was on a `Static` lane, and records the refusal so the contract can be reclaimed (`19-quantum-day-across-domains.md`).
 
 Scenario S8 shows both: `S8-E3` is a `Chain` submission and a new `Chain` delegation after the effective time, each rejected with `E_QUANTUM_DAY`.
 

@@ -6,7 +6,7 @@
 use super::env::{DemoEnv, Who, submission_entry};
 use super::s08::{NOTICE_MARGIN_MS, effective_after_notice, submit_when_ready, wait_until};
 use super::transcript::{IdKind, Transcript};
-use super::{Scenario, new_party};
+use super::{Run, Scenario, Topology, new_party};
 use crate::client::{
     ApiError, CommandRequest, ContractView, Health, LaneListing, ParticipantApi, SubmissionView,
 };
@@ -73,7 +73,8 @@ pub fn scenario() -> Scenario {
         title: TITLE,
         settings: SETTINGS,
         assertions: ASSERTIONS,
-        run,
+        topology: Topology::Single,
+        run: Run::Single(run),
     }
 }
 
@@ -165,7 +166,7 @@ impl ParticipantApi for Via<'_, '_> {
 }
 
 /// The one active contract of a template.
-fn only(env: &mut dyn DemoEnv, template: &str) -> Result<ContractId, String> {
+pub(super) fn only(env: &mut dyn DemoEnv, template: &str) -> Result<ContractId, String> {
     env.participant(Who::A)
         .contracts(Some(template), None)
         .map_err(|e| e.to_string())?
@@ -174,7 +175,7 @@ fn only(env: &mut dyn DemoEnv, template: &str) -> Result<ContractId, String> {
         .ok_or_else(|| format!("no active {template} in the store"))
 }
 
-fn exercise(contract: ContractId, choice: &str, args: Vec<u8>) -> Command {
+pub(super) fn exercise(contract: ContractId, choice: &str, args: Vec<u8>) -> Command {
     Command::Exercise {
         contract_id: contract,
         choice: choice.into(),
@@ -182,7 +183,7 @@ fn exercise(contract: ContractId, choice: &str, args: Vec<u8>) -> Command {
     }
 }
 
-fn lane_uses(env: &mut dyn DemoEnv, who: Who, party: PartyId) -> Result<u64, String> {
+pub(super) fn lane_uses(env: &mut dyn DemoEnv, who: Who, party: PartyId) -> Result<u64, String> {
     Ok(env
         .participant(who)
         .lanes(party)
@@ -193,15 +194,15 @@ fn lane_uses(env: &mut dyn DemoEnv, who: Who, party: PartyId) -> Result<u64, Str
         .sum())
 }
 
-struct Members {
-    t: PartyId,
-    a: PartyId,
-    b: PartyId,
-    c: PartyId,
+pub(super) struct Members {
+    pub(super) t: PartyId,
+    pub(super) a: PartyId,
+    pub(super) b: PartyId,
+    pub(super) c: PartyId,
 }
 
 impl Members {
-    fn host(&self, party: PartyId) -> Who {
+    pub(super) fn host(&self, party: PartyId) -> Who {
         if party == self.b {
             Who::B
         } else if party == self.c {
@@ -213,7 +214,7 @@ impl Members {
 }
 
 /// One exercise by `party`, on its own participant; returns the ledger's outcome.
-fn act(
+pub(super) fn act(
     env: &mut dyn DemoEnv,
     t: &mut Transcript,
     m: &Members,
@@ -293,7 +294,11 @@ fn propose_approve_approve_execute(
 }
 
 /// Collect T's, A's, B's and C's authorizations for `command` and submit it once.
-fn assemble(env: &mut dyn DemoEnv, m: &Members, command: &Command) -> Result<SubmissionId, String> {
+pub(super) fn assemble(
+    env: &mut dyn DemoEnv,
+    m: &Members,
+    command: &Command,
+) -> Result<SubmissionId, String> {
     let config = env.config().clone();
     let now = env.now_micros();
     let cell = RefCell::new(env);

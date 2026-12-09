@@ -52,15 +52,15 @@ impl SequencerLink for TapLink {
 /// The in-process stand-in for the sequencer's batch timer: time passes in steps, and
 /// the sequencer ticks each time a whole `batch.interval_ms` has elapsed since its
 /// last tick (a settle also counts as a tick).
-struct Pacer {
-    seq: Arc<Mutex<Sequencer>>,
-    clock: Arc<TestClock>,
-    interval_micros: u64,
-    since_tick: Mutex<u64>,
+pub(super) struct Pacer {
+    pub(super) seq: Arc<Mutex<Sequencer>>,
+    pub(super) clock: Arc<TestClock>,
+    pub(super) interval_micros: u64,
+    pub(super) since_tick: Mutex<u64>,
 }
 
 impl Pacer {
-    fn tick(&self) {
+    pub(super) fn tick(&self) {
         if let Ok(mut s) = self.seq.lock() {
             s.tick();
         }
@@ -69,7 +69,7 @@ impl Pacer {
         }
     }
 
-    fn pass(&self, micros: u64) {
+    pub(super) fn pass(&self, micros: u64) {
         let mut remaining = micros;
         while remaining > 0 {
             let due = {

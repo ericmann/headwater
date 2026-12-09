@@ -4,7 +4,7 @@ use hw_contracts::iou::IouArgs;
 use hw_ledger::Canonical;
 use hw_participant::{LaneKind, LaneRequest};
 use hw_sim::faults::HOLD_MAX_STEPS;
-use hw_sim::{Fault, FaultPlan, Params, RunResult, World, run};
+use hw_sim::{AssignFault, Fault, FaultPlan, Params, RunResult, World, run};
 use hw_types::config::Config;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
 use hw_types::records::{Command, Envelope};
@@ -19,6 +19,7 @@ fn go(seed: u64, steps: u64, rate: u32) -> RunResult {
             steps,
             parties: 4,
             fault_rate_ppm: rate,
+            domains: 1,
         },
         &Config::default(),
         Arc::new(Canonical),
@@ -270,4 +271,126 @@ fn seeds_with_network_faults_hold_every_invariant() {
     for kind in ["drop", "duplicate", "hold-late", "feed-delay"] {
         assert!(kinds.contains(kind), "no {kind} was injected: {kinds:?}");
     }
+}
+
+// ---- the assign faults, over runs of three domains --------------------------------------
+
+/// A rate high enough that every kind fires within a few seeds.
+const ASSIGN_FAULT_PPM: u32 = 60_000;
+
+fn network_runs() -> &'static [RunResult] {
+    static RUNS: std::sync::OnceLock<Vec<RunResult>> = std::sync::OnceLock::new();
+    RUNS.get_or_init(|| {
+        let threads: Vec<_> = [2u64, 3, 5, 8, 13, 21, 34, 55]
+            .into_iter()
+            .map(|seed| {
+                std::thread::spawn(move || {
+                    let dir = tempfile::tempdir().unwrap();
+                    let params = Params {
+                        steps: 450,
+                        parties: 3,
+                        fault_rate_ppm: ASSIGN_FAULT_PPM,
+                        domains: 3,
+                    };
+                    run(
+                        seed,
+                        &params,
+                        &Config::default(),
+                        Arc::new(Canonical),
+                        dir.path(),
+                    )
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    })
+}
+
+/// The intents a fault of this name was recorded against, with the outcomes of their
+/// submissions in the logs.
+fn hit(name: &str) -> Vec<(&'static RunResult, &'static hw_sim::Intent, Vec<u8>)> {
+    let mut out = Vec::new();
+    for r in network_runs() {
+        for f in r.faults.iter().filter(|f| f.kind == name) {
+            let intent = &r.intents[(f.step_no - 1) as usize];
+            let outcomes = r
+                .batches
+                .iter()
+                .flat_map(|b| &b.entries)
+                .filter(|e| match &e.envelope {
+                    Envelope::Submission(s) => intent.submissions.contains(&s.submission_id),
+                    _ => false,
+                })
+                .map(|e| e.outcome)
+                .collect();
+            out.push((r, intent, outcomes));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_reassignment_fault_fires_over_the_multi_domain_seeds() {
+    for r in network_runs() {
+        assert!(
+            r.violations.is_empty(),
+            "seed {}: {:?}",
+            r.seed,
+            r.violations
+        );
+    }
+    for fault in AssignFault::ALL {
+        assert!(
+            !hit(fault.name()).is_empty(),
+            "{} never fired",
+            fault.name()
+        );
+    }
+}
+
+#[test]
+fn an_assign_to_the_wrong_domain_is_not_accepted() {
+    let mut sequenced = 0;
+    for (_, intent, outcomes) in hit(AssignFault::WrongDomain.name()) {
+        assert!(!outcomes.contains(&0), "{:?}", intent.step);
+        sequenced += outcomes.len();
+    }
+    assert!(sequenced > 0);
+}
+
+#[test]
+fn a_crash_between_unassign_and_assign_loses_nothing() {
+    let mut accepted = 0;
+    for (r, intent, outcomes) in hit(AssignFault::CrashBefore.name()) {
+        // Another fault on the same step (a drop, a withheld feed) is its own story.
+        let other = r.faults.iter().any(|f| {
+            f.step_no == intent.step_no
+                && f.kind != AssignFault::CrashBefore.name()
+                && f.kind != "restart-participant"
+        });
+        if intent.expect == hw_sim::Expect::Accepted && !other {
+            assert_eq!(
+                outcomes.iter().filter(|o| **o == 0).count(),
+                1,
+                "seed {}: {:?}",
+                r.seed,
+                intent.step
+            );
+            accepted += 1;
+        }
+    }
+    assert!(accepted > 0);
+}
+
+#[test]
+fn a_quantum_day_between_refuses_a_classical_assign() {
+    let refused = Outcome::Rejected(Reject::QuantumDay).to_u8();
+    let mut seen = 0;
+    for (_, intent, outcomes) in hit(AssignFault::QuantumDayBetween.name()) {
+        if intent.expect == hw_sim::Expect::Rejected(Reject::QuantumDay) {
+            assert!(!outcomes.contains(&0), "{:?}", intent.step);
+            seen += usize::from(outcomes.contains(&refused));
+        }
+    }
+    assert!(seen > 0);
 }

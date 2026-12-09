@@ -1,0 +1,29 @@
+[S14] t=<t0> coop links main, one approval short
+[S14] t=<t0> outcome=E_GOVERNANCE batch=<batch>
+[S14] assert S14-E1 held: below the threshold (expected E_GOVERNANCE, got E_GOVERNANCE)
+[S14] t=<t1> coop links main
+[S14] t=<t1> outcome=Accepted batch=<batch>
+[S14] assert S14-E2 held: the record is accepted and coop lists main as active, taking anything
+[S14] t=<t2> the accepted record again, byte for byte
+[S14] t=<t2> outcome=E_DUPLICATE batch=<batch>
+[S14] assert S14-E3 held: a resubmitted link (expected E_DUPLICATE, got E_DUPLICATE)
+[S14] t=<t3> coop links itself
+[S14] t=<t3> outcome=E_BAD_ARGS batch=<batch>
+[S14] assert S14-E4 held: a link whose peer is the domain itself (expected E_BAD_ARGS, got E_BAD_ARGS)
+[S14] t=<t4> Iou.Create by CU for M on coop
+[S14] t=<t4> outcome=Accepted batch=<batch>
+[S14] t=<t5> Unassign by M on coop, toward bank
+[S14] t=<t5> outcome=E_UNKNOWN_DOMAIN batch=<batch>
+[S14] assert S14-E5 held: no link for bank: the unassign is refused and the contract stays on coop
+[S14] t=<t6> Unassign by M on coop, toward main
+[S14] t=<t6> outcome=Accepted batch=<batch>
+[S14] t=<t7> Assign by M on main, which has no link for coop
+[S14] t=<t7> outcome=E_UNKNOWN_DOMAIN batch=<batch>
+[S14] t=<t8> main links coop
+[S14] t=<t8> outcome=Accepted batch=<batch>
+[S14] t=<t9> the same Assign by M on main
+[S14] t=<t9> outcome=Accepted batch=<batch>
+[S14] assert S14-E6 held: the contract leaves coop, is refused until main links coop, and then arrives
+[S14] measured elapsed_secs=<dur>
+[S14] expect held: the scenario finished within its time budget
+[S14] PASS links are a governance decision

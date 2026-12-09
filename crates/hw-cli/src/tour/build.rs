@@ -12,7 +12,8 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// The working title of the tour.
-pub const TITLE: &str = "Post-Quantum Ledgers at Contemporary Speed";
+pub const TITLE: &str =
+    "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed";
 
 /// Significant figures a measured number is stated to.
 const FIGURES: i32 = 3;

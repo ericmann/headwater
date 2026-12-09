@@ -8,8 +8,8 @@ post-quantum signature from the ordering service. "Headwater" is a working name.
 
 It is for engineers and reviewers who want to run the design, see each claimed property pass
 or fail on their own machine, and reproduce the size and throughput numbers. It is not a
-product: there is one ordering operator, no authentication on the HTTP APIs, and no
-persistence beyond an append-only batch log.
+product: each domain has one ordering operator, there is no authentication on the HTTP APIs,
+and nothing persists beyond append-only logs.
 
 The reference documentation, with the actors, the cryptography, every protocol flow and the
 code map, starts at [the guide](docs/guide/README.md).
@@ -23,7 +23,7 @@ inside the image.
 # one ordering service and three participants, running
 docker compose -f deploy/compose.yaml up
 
-# scenarios S1 to S12, each in a fresh environment, with a readable transcript
+# scenarios S1 to S21, each in a fresh environment, with a readable transcript
 ./scripts/demo.sh all
 
 # the benchmarks (about ten minutes); writes docs/bench/RESULTS.md
@@ -33,6 +33,69 @@ docker compose -f deploy/compose.yaml up
 `./scripts/demo.sh <id>...` runs only the scenarios you name and writes each transcript to
 `out/transcripts/<id>.txt`. It exits non-zero unless every scenario it ran passed. The
 benchmark report, `docs/bench/RESULTS.md`, states the machine and commit it was measured on.
+
+## The network of domains
+
+A **domain** is one ordering service, one record time, one governance and one contract store.
+Domains here are federated: independently governed, and synchronized only through the links
+their operators choose. The network topology (`deploy/compose.network.yaml`) has three of
+them and three participants:
+
+| Participant | Follows |
+|---|---|
+| a | `coop` (a tributary domain) and `main` (the shared domain) |
+| b | `bank` (a tributary domain) and `main` |
+| c | `main` |
+
+No link is part of any genesis. Each domain's governance records the peers it accepts, and the
+demo runner sets the links a scenario needs: `coop` and `main` accept each other, and so do
+`bank` and `main`. The two tributary domains have no link. A party has one post-quantum root
+on every domain and separate lanes on each; a contract moves between linked domains by
+reassignment, an unassign on the source and then an assign on the target that carries the
+source's attested evidence. <!-- claim: C-39, C-40, C-41 -->
+
+The scenario that shows the point of it is S18, where a credit-union member on `coop` settles
+with a bank customer on `bank` over `main`:
+
+```sh
+./scripts/demo.sh S18
+```
+
+To walk through a move by hand, with every command run inside the image:
+
+```sh
+docker compose -f deploy/compose.yaml build
+docker compose -f deploy/compose.network.yaml up -d --wait
+hw() { docker compose -f deploy/compose.network.yaml run --rm -T demo hw "$@"; }
+A=http://participant-a:7100
+
+# each side's governance accepts the other
+hw link --domain coop --peer main
+hw link --domain main --peer coop
+hw links --participant $A --domain coop
+
+# one identity: register on coop, relay the same registration to main, a lane on each
+hw party create --participant $A --domain coop --label M       # prints party_id=<M>
+hw party registration --participant $A --party <M> --out /work/out/M.registration
+hw register --participant $A --domain main --relay /work/out/M.registration
+hw lane create --participant $A --domain coop --party <M>
+hw lane create --participant $A --domain main --party <M>
+
+# a contract on coop, moved to main
+hw iou issue --participant $A --domain coop --issuer <M> --owner <M> --amount 100
+hw contracts --participant $A --domain coop --template Iou     # prints id=<contract>
+hw reassign --participant $A --contract <contract> --from coop --to main --party <M>
+hw contracts --participant $A --domain main --template Iou
+hw reassignments --participant $A --domain main
+
+docker compose -f deploy/compose.network.yaml down -v
+```
+
+On a p256 lane the unassign is a 367-byte envelope and the assign 4319 bytes, most of which is the source domain's post-quantum attestation. <!-- claim: C-59, C-63, C-65 -->
+
+Through compose on one machine, the median time from submitting an unassign to seeing its assign accepted was 293 ms. <!-- claim: C-81 -->
+
+One domain sequenced 1050 transactions per second there and three domains 2720 in total; domains on one host share its cores, so this is not a prediction for separate hosts, and none of these is a production number. <!-- claim: C-83, C-85 -->
 
 ## The scenarios
 
@@ -51,15 +114,27 @@ steps). Its last line is a verdict; the expected one is below.
 - **S10: two-of-three without threshold signatures.** A treasury contract with three members executes after two approvals; an early execute and a repeated approval are `E_CHOICE_FAILED`; an execute past its expiry fails; the same flow works on `Static` lanes after a quantum day, and the workspace links no threshold, MPC or aggregate signature crate.
 - **S11: an adversary who has the key.** Given a classical private key, the adversary's reused-key submission and backdated submission are `E_COMMITMENT_MISMATCH`, its forged delegation is `E_BAD_ROOT_SIGNATURE`, its forged evidence fails to verify, and a tap sees no key early when submissions are sealed.
 - **S12: the gap this proof of concept does not close.** A dishonest ordering operator with a fast machine wins the race: `PASS known gap demonstrated: a dishonest ordering operator with a fast machine wins`. Below the batch interval the forgery goes first; above it the honest submission does.
+- **S13: one identity, three domains.** The same registration is accepted on a tributary domain and on the shared one under one party id; a delegation or a submission made for one domain is `E_WRONG_DOMAIN` on another, and a key revealed there opens nothing here: `E_COMMITMENT_MISMATCH`.
+- **S14: links are a governance decision.** A link short of approvals is `E_GOVERNANCE`, the same record twice `E_DUPLICATE`, a link to oneself `E_BAD_ARGS`; without a link an unassign or an assign is `E_UNKNOWN_DOMAIN`, and each end decides for itself.
+- **S15: a contract moves from a tributary domain to the shared domain.** `hw reassign` unassigns on `coop` and assigns on `main` with the evidence bundle; the contract keeps its id, the three participants of `main` agree on its state, the bundle verifies with `coop`'s ordering key alone, and the new owner can be paid there.
+- **S16: a reassignment cannot be forged, replayed or bent.** A contract in transit cannot be spent at its source; a changed contract, a flipped bit, evidence of a rejected unassign or an attestation by another key are `E_BAD_EVIDENCE`; a stranger is `E_AUTHORIZATION`, a second delivery `E_REPLAY`, a proposal `E_NOT_REASSIGNABLE`.
+- **S17: the participant finishes what it started** (over compose only). A participant stopped after the unassign and before the assign reads its journal when it comes back and sends the assign: accepted once on `main`, and the contract is active there and nowhere else.
+- **S18: a credit-union member settles with a bank customer.** The two tributary domains have no link; each side moves its `Iou` to `main`, one `Swap` settles both legs or neither, and the bank's paper goes home with the credit-union member to `coop`; summed over the three domains, nothing is created or lost.
+- **S19: domains reach quantum day at different times.** A classical move into a domain past its day is refused and recorded as refused, and only then can the source take the contract back; a post-quantum move goes through; each domain's day is its own record and its own time, and the contract store does not change across it.
+- **S20: accumulating authorization, and a proposal that lapses.** Each approval is its own transaction with one signer and an evidence bundle; the proposal has a new contract id after every step; past its expiry it cannot be executed, `Renew` brings it back with no approvals, and the treasury party signs nothing after the treasury exists.
+- **S21: a contract left in transit.** A target that unlinks the source after the unassign leaves the contract active nowhere, and a rejected assign proves nothing the source can act on: `PASS known limitation demonstrated: a contract waits in transit while its target refuses the link`. When the link returns, the same assign is accepted.
 
 ## Limitations
 
 Stated so nobody reads this as more than it is (the protocol's section 13, in substance):
 
-- A single ordering operator with no fault tolerance. It is trusted for liveness and, as S12 shows, not defended against for key theft.
+- A single ordering operator per domain with no fault tolerance. It is trusted for liveness and, as S12 shows, not defended against for key theft.
 - No root key rotation or recovery.
-- No payload confidentiality: every participant sees every contract. Sealed submissions are the only encryption.
-- No cross-domain reassignment: there is one domain.
+- No payload confidentiality: every participant of a domain sees every contract on it. Sealed submissions are the only encryption.
+- No way to verify a peer domain's history beyond its ordering attestation (the protocol's section 14.3).
+- No recovery for a contract left in transit by an unlinked or unavailable target (the protocol's section 15.5).
+- No rotation of a domain's ordering key.
+- No pruning of reassignment bookkeeping.
 - No formal security proof.
 
 Two more limits come from what the scenarios show:
@@ -76,11 +151,12 @@ saving the design claims is bytes per transaction, not CPU time.
 
 ## How to cite
 
-The design is described in the white paper "Post-Quantum Financial Ledgers at Contemporary
-Speed" by Eric Mann. To cite this implementation, name the paper, the author and the
-repository, with the commit you ran:
+The design is described in the white paper
+"Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed" by Eric
+Mann. To cite this implementation, name the paper, the author and the repository, with the
+commit you ran:
 
-> Eric Mann. Headwater: a proof-of-concept post-quantum ledger. https://github.com/ericmann/headwater, commit `<hash>`. Reference implementation of "Post-Quantum Financial Ledgers at Contemporary Speed".
+> Eric Mann. Headwater: a proof-of-concept post-quantum ledger. https://github.com/ericmann/headwater, commit `<hash>`. Reference implementation of "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed".
 
 ## License
 

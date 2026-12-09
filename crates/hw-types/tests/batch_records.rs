@@ -178,6 +178,8 @@ fn entry_outcome_zero_is_accepted() {
     assert_eq!(e.outcome(), Some(Outcome::Rejected(Reject::WrongDomain)));
     e.outcome = 25;
     assert_eq!(e.outcome(), Some(Outcome::Rejected(Reject::Malformed)));
-    e.outcome = 26;
+    e.outcome = 28;
+    assert_eq!(e.outcome(), Some(Outcome::Rejected(Reject::BadEvidence)));
+    e.outcome = 29;
     assert_eq!(e.outcome(), None);
 }

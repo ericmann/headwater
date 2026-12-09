@@ -15,6 +15,7 @@ fn params(steps: u64) -> Params {
         steps,
         parties: 3,
         fault_rate_ppm: 0,
+        domains: 1,
     }
 }
 
@@ -141,4 +142,124 @@ fn a_panicking_step_is_an_i8_violation() {
         .expect("an I8 violation");
     assert!(v.detail.contains("panicked"), "{v:?}");
     assert!(v.step.is_some() || v.detail.contains("drain"), "{v:?}");
+}
+
+/// Everything a run did, hashed: each intent's step and submissions, each fault and each
+/// batch header (which carries the entry root and the state digest).
+fn fingerprint(seed: u64, steps: u64, fault_rate_ppm: u32) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let params = Params {
+        steps,
+        parties: 3,
+        fault_rate_ppm,
+        domains: 1,
+    };
+    let r = run(
+        seed,
+        &params,
+        &Config::default(),
+        Arc::new(Canonical),
+        dir.path(),
+    );
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    let mut seen = Vec::new();
+    for i in &r.intents {
+        seen.extend(
+            format!(
+                "{} {:?} {:?} {:?} {:?} {:?}\n",
+                i.step_no, i.step, i.expect, i.submissions, i.refused_at_intake, i.not_submitted
+            )
+            .into_bytes(),
+        );
+    }
+    for f in &r.faults {
+        seen.extend(format!("{f:?}\n").into_bytes());
+    }
+    seen.extend(headers(&r).concat());
+    hw_types::hexfmt::encode(&hw_crypto::hash::h("sim-fingerprint", &seen))
+}
+
+/// The fingerprints of three one-domain runs, taken before the world gained domains.
+#[test]
+fn one_domain_runs_are_unchanged() {
+    for (seed, steps, rate, want) in [
+        (
+            11,
+            150,
+            20_000,
+            "46869d3407e32d55581765c7f705f40ac96fffbc5b317eb78a1626eeb454ceb4",
+        ),
+        (
+            21,
+            150,
+            200_000,
+            "1d167ea0d8beddcaa48ef1f55605a90c8ccb99d76003d72678f15c2281a0ae42",
+        ),
+        (
+            610,
+            120,
+            20_000,
+            "b06601ba7688935996c82f83219928b60293ab64f57b78f7ca10abdd0dc6f54d",
+        ),
+    ] {
+        assert_eq!(fingerprint(seed, steps, rate), want, "seed {seed}");
+    }
+}
+
+#[test]
+fn i1_to_i8_hold_per_domain_on_a_short_multi_domain_run() {
+    for (seed, rate) in [(7, 0), (8, 60_000)] {
+        let dir = tempfile::tempdir().unwrap();
+        let params = Params {
+            steps: 120,
+            parties: 3,
+            fault_rate_ppm: rate,
+            domains: 3,
+        };
+        let r = run(
+            seed,
+            &params,
+            &Config::default(),
+            Arc::new(Canonical),
+            dir.path(),
+        );
+        assert!(r.violations.is_empty(), "seed {seed}: {:?}", r.violations);
+        assert_eq!(r.logs.len(), 3);
+        // Every domain was worked on and has its own log.
+        for (d, log) in r.logs.iter().enumerate() {
+            assert!(!log.batches.is_empty(), "domain {d}");
+            assert!(r.intents.iter().any(|i| i.domain == d), "domain {d}");
+        }
+        let total: usize = r.logs.iter().map(|l| l.batches.len()).sum();
+        assert_eq!(total, r.batches.len());
+        // Something was accepted on each domain.
+        for log in &r.logs {
+            assert!(
+                log.batches
+                    .iter()
+                    .flat_map(|b| &b.entries)
+                    .any(|e| { matches!(e.envelope, Envelope::Submission(_)) && e.outcome == 0 })
+            );
+        }
+    }
+}
+
+#[test]
+fn replay_command_names_the_domain_count() {
+    let params = Params {
+        steps: 10,
+        parties: 3,
+        fault_rate_ppm: 5,
+        domains: 3,
+    };
+    assert_eq!(
+        hw_sim::cli::replay_command(42, &params),
+        "hw-sim run --seed 42 --steps 10 --parties 3 --fault-rate-ppm 5 --domains 3"
+    );
+    let config = Config::default();
+    assert_eq!(hw_sim::cli::soak_params(4, &config).domains, 1);
+    assert_eq!(
+        hw_sim::cli::soak_params(5, &config).domains,
+        config.sim.domains as usize
+    );
 }

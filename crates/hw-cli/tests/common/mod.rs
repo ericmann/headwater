@@ -4,6 +4,11 @@
 //! and alters one value on its way out, so a test can check that the assertion that
 //! reads that value notices.
 
+// Each test binary uses its own half of this module.
+#![allow(dead_code)]
+
+pub mod net;
+
 use hw_cli::client::{
     ApiError, CommandRequest, ContractView, Health, LaneListing, ParticipantApi, SubmissionView,
 };
@@ -390,11 +395,15 @@ pub fn run_tampered(id: &str, rules: Rules) -> Tampered {
         Ok(Box::new(Tamper::new(Box::new(inner), rules)))
     })
     .unwrap();
-    let text = std::fs::read_to_string(dir.path().join(format!("{id}.txt"))).unwrap();
-    let json: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(dir.path().join(format!("{id}.json"))).unwrap(),
-    )
-    .unwrap();
+    tampered(id, dir.path(), summary.all_passed())
+}
+
+/// What a run behind a tamper wrote.
+pub fn tampered(id: &str, dir: &std::path::Path, passed: bool) -> Tampered {
+    let text = std::fs::read_to_string(dir.join(format!("{id}.txt"))).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap())
+            .unwrap();
     let failed = json["events"]
         .as_array()
         .unwrap()
@@ -403,7 +412,7 @@ pub fn run_tampered(id: &str, rules: Rules) -> Tampered {
         .map(|e| e["assertion"].as_str().unwrap().to_string())
         .collect();
     Tampered {
-        passed: summary.all_passed(),
+        passed,
         lines: text.lines().map(str::to_string).collect(),
         failed,
     }

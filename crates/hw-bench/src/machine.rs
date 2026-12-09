@@ -4,6 +4,7 @@
 
 use crate::model::Machine;
 use std::fs;
+use std::process::Command;
 
 const UNKNOWN: &str = "unknown";
 
@@ -30,6 +31,23 @@ fn memory_bytes() -> Option<u64> {
     let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
     let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
     Some(kib.saturating_mul(1024))
+}
+
+/// One `sysctl -n` value, for hosts without `/proc` (macOS).
+fn sysctl(name: &str) -> Option<String> {
+    let out = Command::new("sysctl").args(["-n", name]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// The CPU model: `/proc/cpuinfo` where it exists, otherwise `sysctl`.
+fn cpu_model() -> Option<String> {
+    cpuinfo("model name")
+        .or_else(|| cpuinfo("Model"))
+        .or_else(|| cpuinfo("Hardware"))
+        .or_else(|| sysctl("machdep.cpu.brand_string"))
 }
 
 /// The container's CPU limit from the cgroup files: v2 `cpu.max`, then v1 quota and period.
@@ -74,12 +92,11 @@ pub fn describe() -> Machine {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| UNKNOWN.to_string());
     Machine {
-        cpu_model: cpuinfo("model name")
-            .or_else(|| cpuinfo("Model"))
-            .or_else(|| cpuinfo("Hardware"))
-            .unwrap_or_else(|| UNKNOWN.to_string()),
+        cpu_model: cpu_model().unwrap_or_else(|| UNKNOWN.to_string()),
         cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u64),
-        memory_bytes: memory_bytes().unwrap_or(0),
+        memory_bytes: memory_bytes()
+            .or_else(|| sysctl("hw.memsize")?.parse().ok())
+            .unwrap_or(0),
         kernel,
         container_cpu_limit: cpu_limit(),
         container_memory_limit: memory_limit(),

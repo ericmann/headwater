@@ -84,8 +84,8 @@ shows = [
 [[scene]]
 id = "limits"
 title = "What it does not do"
-narration = "Now what it does not do. The twelfth scenario is a failure I leave in on purpose. The ordering operator reads submissions before it orders them, so one with a fast machine can recover a key and put its own transaction first. This build does not defend against it. There is one ordering operator with no fault tolerance. There is no root key rotation or recovery. There is no payload confidentiality or cross-domain reassignment. There is no formal security proof, only an argument. I would rather you hear it from me."
-claims = ["C-33", "C-34", "C-35", "C-36", "C-37", "C-38"]
+narration = "Now what it does not do. The twelfth scenario is a failure I leave in on purpose. The ordering operator reads submissions before it orders them, so one with a fast machine can recover a key and put its own transaction first. This build does not defend against it. There is one ordering operator with no fault tolerance. There is no root key rotation or recovery. There is no payload confidentiality inside a domain. There is no formal security proof, only an argument. I would rather you hear it from me."
+claims = ["C-33", "C-34", "C-35", "C-37", "C-38", "C-54", "C-55", "C-56", "C-57"]
 shows = [{ transcript = "S12-E1" }, { file = "docs/protocol.md", section = "13" }]
 
 [[scene]]

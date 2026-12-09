@@ -4,26 +4,31 @@ use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_crypto::traits::{Attestor, KeyPair, RootScheme};
 use hw_ledger::build::{
-    ChainSigner, DelegationParams, StaticSigner, first_commitment, id_of, new_delegation,
-    new_registration, new_revocation, new_submission, party_of,
+    ChainSigner, DelegationParams, StaticSigner, commitment_at, first_commitment, id_of,
+    new_delegation, new_registration, new_revocation, new_submission, party_of,
 };
 use hw_ledger::hashes::{batch_hash, leaf_hash};
 use hw_ledger::merkle::merkle_root;
 use hw_ledger::state::genesis_state;
-use hw_ledger::{State, apply, state_digest, verify_and_replay};
+use hw_ledger::{LinkState, State, apply, state_digest, verify_and_replay};
 use hw_types::alg::AlgId;
-use hw_types::batch::{Batch, BatchHeader, Entry};
+use hw_types::batch::{Batch, BatchHeader, Entry, Evidence};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
+use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
-    Approval, Authorization, Command, Delegation, DelegationKind, Envelope, PartyRegistration,
-    QuantumDay, Revocation, Scope, Submission,
+    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, Envelope, Inbound,
+    PartyRegistration, QuantumDay, Revocation, Scope, Submission,
 };
 use hw_types::reject::Outcome;
 use proptest::prelude::*;
 use std::sync::OnceLock;
+
+/// A peer the fixture holds a link record for, so that generated evidence can get past
+/// the first step of a reassignment.
+const PEER: DomainId = DomainId([77; 32]);
 
 fn config() -> Config {
     Config::default()
@@ -50,6 +55,15 @@ struct Fixture {
 
 fn build_fixture() -> Fixture {
     let mut st = genesis_state(&genesis(), &config());
+    st.links.insert(
+        PEER,
+        LinkState {
+            ordering_pk: MlDsa65Attestor::from_seed(&[77; 32]).public_key(),
+            inbound: Inbound::Any,
+            active: true,
+            used_nonces: Default::default(),
+        },
+    );
     let scheme = root_scheme(AlgId::MlDsa65).unwrap();
     let mut parties: Vec<(KeyPair, PartyId)> = Vec::new();
     for seed in [1u8, 2] {
@@ -221,13 +235,105 @@ fn bytes(max: usize) -> impl Strategy<Value = Vec<u8>> {
     prop::collection::vec(any::<u8>(), 0..max)
 }
 
-fn arb_command() -> impl Strategy<Value = Command> {
+/// Evidence whose entry holds `command`: attested by the linked peer's key or not,
+/// under the peer's domain or another.
+fn arb_evidence(
+    command: impl Strategy<Value = Command> + 'static,
+) -> impl Strategy<Value = Evidence> {
+    (
+        command,
+        (arr::<32>(), any::<bool>(), any::<bool>()),
+        (any::<u64>(), any::<u8>(), any::<u32>()),
+        prop::collection::vec(arr::<32>(), 0..3),
+    )
+        .prop_map(
+            |(command, (other, from_peer, signed), (record_time, outcome, index), path)| {
+                let entry = Entry {
+                    record_time,
+                    envelope: Envelope::Submission(Submission {
+                        domain: DomainId(other),
+                        submission_id: SubmissionId([6; 16]),
+                        max_sequencing_time: u64::MAX,
+                        command,
+                        authorizations: Vec::new(),
+                    }),
+                    outcome,
+                };
+                let header = BatchHeader {
+                    domain: if from_peer { PEER } else { DomainId(other) },
+                    height: 1,
+                    prev_hash: [0; 32],
+                    first_time: record_time,
+                    last_time: record_time,
+                    entry_root: merkle_root(&[leaf_hash(&entry)]).unwrap_or([0; 32]),
+                    state_digest: [0; 32],
+                    count: 1,
+                };
+                let attestation = if signed {
+                    MlDsa65Attestor::from_seed(&[77; 32]).attest(&batch_hash(&header))
+                } else {
+                    Vec::new()
+                };
+                Evidence {
+                    entry,
+                    index: index % 2,
+                    path,
+                    header,
+                    attestation,
+                }
+            },
+        )
+}
+
+fn arb_contract() -> impl Strategy<Value = Contract> {
+    (
+        arr::<32>(),
+        prop_oneof![Just("Iou".to_string()), ".{0,8}"],
+        bytes(80),
+        prop::collection::btree_set(arr::<32>().prop_map(PartyId), 0..3),
+        any::<u64>(),
+    )
+        .prop_map(|(id, template, args, parties, created_at)| Contract {
+            id: ContractId(id),
+            template,
+            args,
+            signatories: parties.clone(),
+            observers: parties,
+            created_at,
+        })
+}
+
+fn arb_plain_command() -> impl Strategy<Value = Command> {
     prop_oneof![
         (".{0,8}", bytes(80)).prop_map(|(template, args)| Command::Create { template, args }),
         (arr::<32>(), ".{0,8}", bytes(40)).prop_map(|(c, choice, args)| Command::Exercise {
             contract_id: ContractId(c),
             choice,
             args
+        }),
+        (arr::<32>(), arr::<32>(), arr::<32>()).prop_map(|(c, t, d)| Command::Unassign {
+            contract_id: ContractId(c),
+            target: DomainId(t),
+            contract_digest: d,
+        }),
+    ]
+}
+
+fn arb_assign() -> impl Strategy<Value = Command> {
+    (arb_contract(), arb_evidence(arb_plain_command())).prop_map(|(contract, evidence)| {
+        Command::Assign {
+            contract,
+            evidence: Box::new(evidence),
+        }
+    })
+}
+
+fn arb_command() -> impl Strategy<Value = Command> {
+    prop_oneof![
+        3 => arb_plain_command(),
+        1 => arb_assign(),
+        1 => arb_evidence(arb_assign()).prop_map(|evidence| Command::Reclaim {
+            evidence: Box::new(evidence),
         }),
     ]
 }
@@ -339,7 +445,35 @@ fn arb_envelope() -> impl Strategy<Value = Envelope> {
                     .collect(),
             })
         });
-    prop_oneof![reg, deleg, revoke, sub, qd]
+    let link = (
+        (arr::<32>(), ".{0,8}", any::<u8>(), bytes(70)),
+        (any::<bool>(), any::<bool>(), arr::<16>()),
+        prop::collection::vec((any::<u32>(), bytes(70)), 0..3),
+    )
+        .prop_map(
+            |((dom, label, ordering_alg, ordering_pk), (pq_only, active, nonce), approvals)| {
+                let mut peer = genesis();
+                peer.domain_label = label;
+                peer.ordering_alg = ordering_alg;
+                peer.ordering_pk = ordering_pk;
+                Envelope::DomainLink(DomainLink {
+                    domain: DomainId(dom),
+                    peer_genesis: peer,
+                    inbound: if pq_only {
+                        Inbound::PqOnly
+                    } else {
+                        Inbound::Any
+                    },
+                    active,
+                    nonce,
+                    approvals: approvals
+                        .into_iter()
+                        .map(|(member, sig)| Approval { member, sig })
+                        .collect(),
+                })
+            },
+        );
+    prop_oneof![reg, deleg, revoke, sub, qd, link]
 }
 
 /// A correctly signed fixture envelope with one byte of its encoding changed.
@@ -365,12 +499,50 @@ fn arb_any_envelope() -> impl Strategy<Value = Envelope> {
     ]
 }
 
+/// `command` under a fresh authorization of the first fixture party's `Chain` lane.
+fn signed(command: Command) -> Envelope {
+    let state = &fixtures().0.base;
+    let (id, lane) = state
+        .lanes
+        .iter()
+        .find(|(_, l)| matches!(l.delegation.kind, DelegationKind::Chain { alg, .. } if alg == AlgId::P256.to_u8()))
+        .unwrap();
+    let signer = ChainSigner::new(AlgId::P256, [11; 32], lane.delegation.party, *id);
+    let sid = SubmissionId([9; 16]);
+    let next = commitment_at(AlgId::P256, &[11; 32], 2);
+    let a = signer.authorize_at(1, next, &state.domain, &sid, u64::MAX, &command);
+    Envelope::Submission(new_submission(
+        state.domain,
+        sid,
+        u64::MAX,
+        command,
+        vec![a],
+    ))
+}
+
 fn cfg() -> ProptestConfig {
     ProptestConfig::with_cases(96)
 }
 
 proptest! {
     #![proptest_config(cfg())]
+
+    #[test]
+    fn apply_never_panics(
+        env in arb_any_envelope(),
+        data in bytes(600),
+        command in arb_command(),
+        t in any::<u64>(),
+    ) {
+        let mut st = fixtures().0.base.clone();
+        let _ = apply(&mut st, t, &env);
+        // The same reassignment commands, signed validly on a fixture lane, reach
+        // interpretation.
+        let _ = apply(&mut st, 20, &signed(command));
+        if let Ok(env) = from_bytes::<Envelope>(&data, max_bytes()) {
+            let _ = apply(&mut st, t, &env);
+        }
+    }
 
     #[test]
     fn apply_returns_for_arbitrary_bytes(data in bytes(600), t in any::<u64>()) {
@@ -406,6 +578,9 @@ proptest! {
                 prop_assert_eq!(&st.contracts, &before.contracts);
                 prop_assert_eq!(&st.domain, &before.domain);
                 prop_assert_eq!(&st.quantum_day, &before.quantum_day);
+                prop_assert_eq!(&st.links, &before.links);
+                prop_assert_eq!(&st.outbound, &before.outbound);
+                prop_assert_eq!(&st.inbound, &before.inbound);
                 prop_assert_eq!(st.lanes.len(), before.lanes.len());
                 for (id, lane) in &st.lanes {
                     let old = &before.lanes[id];

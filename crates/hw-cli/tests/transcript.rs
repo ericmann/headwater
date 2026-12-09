@@ -16,7 +16,8 @@ fn registered(
         title: "a test scenario",
         settings: "",
         assertions,
-        run,
+        topology: hw_cli::demo::Topology::Single,
+        run: hw_cli::demo::Run::Single(run),
     }
 }
 

@@ -8,6 +8,9 @@
 #   MUTANTS_TIMEOUT_SECS   per-mutant test timeout (default 120)
 #   MUTANTS_JOBS           parallel jobs (default 2)
 #   MUTANTS_SCOPE=restricted   mutate only crates/hw-ledger/ and hw-types' canon.rs
+#   MUTANTS_SCOPE=reassign     mutate only the 0.3 ledger and contract code: links.rs,
+#                              reassign.rs, swap.rs and the reassigners, Renew and fetch
+#                              functions
 # Installs cargo-mutants at the pinned version when it is absent. Not a verify command.
 set -euo pipefail
 
@@ -39,7 +42,16 @@ if ! cargo mutants --version 2>/dev/null | grep -q "cargo-mutants $version"; the
 fi
 
 # The files each package contributes, as globs; the same table drives --list.
-if [ "${MUTANTS_SCOPE:-}" = "restricted" ]; then
+re_args=()
+if [ "${MUTANTS_SCOPE:-}" = "reassign" ]; then
+  names=(hw-ledger hw-contracts)
+  globs=(
+    "crates/hw-ledger/src/{links,reassign}.rs"
+    "crates/hw-contracts/src/{swap,interpreter,iou,treasury,proposal}.rs"
+  )
+  # Whole files for links, reassign and swap; by function in the others.
+  re_args=(--re '(links|reassign|swap)\.rs:|reassigners|Renew|fetch')
+elif [ "${MUTANTS_SCOPE:-}" = "restricted" ]; then
   names=(hw-ledger hw-types)
   globs=("crates/hw-ledger/src/**/*.rs" "crates/hw-types/src/canon.rs")
 else
@@ -64,7 +76,7 @@ count_lines() {
 
 if [ "$mode" = "list" ]; then
   for i in "${!names[@]}"; do
-    n="$(cargo mutants --list --line-col false -f "${globs[$i]}" 2>/dev/null | grep -c . || true)"
+    n="$(cargo mutants --list --line-col false -f "${globs[$i]}" ${re_args[@]+"${re_args[@]}"} 2>/dev/null | grep -c . || true)"
     echo "${names[$i]}: $n"
   done
   exit 0
@@ -154,7 +166,7 @@ fi
 
 mkdir -p out/mutants
 set +e
-cargo mutants --timeout "$timeout_secs" --jobs "$jobs" -o out/mutants "${file_args[@]}" "${test_args[@]}"
+cargo mutants --timeout "$timeout_secs" --jobs "$jobs" -o out/mutants "${file_args[@]}" ${re_args[@]+"${re_args[@]}"} "${test_args[@]}"
 st=$?
 set -e
 # 0 all caught, 2 some missed, 3 some timed out are results; anything else is a failure.

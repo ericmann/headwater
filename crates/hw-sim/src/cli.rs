@@ -38,6 +38,9 @@ enum Command {
         /// `sim.fault_rate_ppm`.
         #[arg(long)]
         fault_rate_ppm: Option<u32>,
+        /// Domains in the world; default `sim.domains`.
+        #[arg(long)]
+        domains: Option<usize>,
     },
     /// Run many seeds on a pool of threads.
     Soak {
@@ -53,8 +56,8 @@ enum Command {
 /// The command that replays `seed` with exactly these parameters.
 pub fn replay_command(seed: u64, p: &Params) -> String {
     format!(
-        "hw-sim run --seed {seed} --steps {} --parties {} --fault-rate-ppm {}",
-        p.steps, p.parties, p.fault_rate_ppm
+        "hw-sim run --seed {seed} --steps {} --parties {} --fault-rate-ppm {} --domains {}",
+        p.steps, p.parties, p.fault_rate_ppm, p.domains
     )
 }
 
@@ -67,6 +70,7 @@ fn one_run(seed: u64, params: &Params, config: &Config, applier: Arc<dyn Applier
             params: params.clone(),
             intents: Vec::new(),
             batches: Vec::new(),
+            logs: Vec::new(),
             faults: Vec::new(),
             violations: vec![Violation {
                 invariant: "setup".into(),
@@ -232,6 +236,7 @@ pub fn run_cli_with(
             steps,
             parties,
             fault_rate_ppm,
+            domains,
         } => {
             let mut params = Params::from_config(config);
             if let Some(s) = steps {
@@ -242,6 +247,9 @@ pub fn run_cli_with(
             }
             if let Some(f) = fault_rate_ppm {
                 params.fault_rate_ppm = f;
+            }
+            if let Some(d) = domains {
+                params.domains = d;
             }
             run_one(seed, &params, config, applier, out)
         }
@@ -263,10 +271,11 @@ fn run_one(
     say(
         out,
         &format!(
-            "hw-sim: seed={seed} steps={} parties={} fault_rate_ppm={} batches={} faults={}",
+            "hw-sim: seed={seed} steps={} parties={} fault_rate_ppm={} domains={} batches={} faults={}",
             params.steps,
             params.parties,
             params.fault_rate_ppm,
+            params.domains,
             r.batches.len(),
             r.faults.len()
         ),
@@ -285,8 +294,17 @@ fn run_one(
     }
 }
 
+/// The parameters `soak` runs its `index`-th seed with: even indexes on one domain, odd
+/// ones on `sim.domains`, so that half of a soak is multi-domain.
+pub fn soak_params(index: u64, config: &Config) -> Params {
+    let mut params = Params::from_config(config);
+    if index.is_multiple_of(2) {
+        params.domains = 1;
+    }
+    params
+}
+
 fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut dyn Write) -> i32 {
-    let params = Params::from_config(config);
     let next = AtomicU64::new(0);
     let failures: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
     let totals: Mutex<FaultStats> = Mutex::new(FaultStats::default());
@@ -304,6 +322,7 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
                         break;
                     }
                     let seed = from.wrapping_add(i);
+                    let params = soak_params(i, config);
                     let r = one_run(seed, &params, config, applier.clone());
                     if let Ok(mut t) = totals.lock() {
                         t.add(&FaultStats::of(&r));
@@ -336,6 +355,15 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
             say(out, &line);
         }
     }
+    let multi = n / 2;
+    say(
+        out,
+        &format!(
+            "domains: {} seeds on one domain, {multi} on {}",
+            n - multi,
+            config.sim.domains
+        ),
+    );
     say(out, &format!("soak: {n} seeds, {} failed", failed.len()));
     i32::from(!failed.is_empty() || n == 0)
 }
