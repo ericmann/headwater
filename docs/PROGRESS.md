@@ -19,7 +19,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-01 No scheme named outside the algorithm table
 - [x] P1-02 Roles, profiles, Genesis2 and DomainParams
 - [x] P1-03 The ledger reads DomainParams; E_ALGORITHM
-- [ ] P1-04 Per-algorithm retirement and the algorithm sunset
+- [x] P1-04 Per-algorithm retirement and the algorithm sunset
 - [ ] P1-05 DomainLink2 and the peer's ordering algorithm
 - [ ] P1-06 Apply properties and the record size on the cnsa profile
 - [ ] P1-07 hw-sim: version-2 worlds
@@ -116,3 +116,7 @@ Added Genesis2 (hand Decode with Reader::ascending_u8_list, CanonError::Unsorted
 ### P1-03 — d318033
 
 Reject::Algorithm (E_ALGORITHM, 29) added; vocab pinned at 29. State gains params: DomainParams, Rules.static_lane_alg removed. genesis_state(&Genesis,&Config) wraps genesis_state_params(domain, &params, &Config); also genesis_state_of(&DomainGenesis). Registration order label->algorithm->root sig->duplicate; delegation order party, domain, algorithm, shape, root sig. Attestation verified under state.params.ordering_alg; approvals under governance_alg. Tests: ledger/tests/algorithm.rs (14), common v2_domain/cnsa_params/V2Domain helpers. Interpretation: genesis_state_params takes the DomainId first (params cannot rebuild it); governance signers in build.rs choose the scheme from the key pair's pk size; unlisted Static (incl. classical w/o allow flag) is now E_ALGORITHM; old tests in registration.rs, delegation.rs, state.rs, batch_records.rs updated for it; sim model/oracle and links.rs needed no change. Guide row + glossary count updated. Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-04 — 1996a43
+
+State.quantum_day replaced by retirement: BTreeMap<AlgId,u64> (not in digest). hw_ledger::quantum_day: retired_at, quantum_day_effective, quantum_day_time (effective_at removed). v1 records keep 0.3 checks (E_MALFORMED unless exactly p256+ed25519), set both times; v2 follows PROTO 9 order WRONG_DOMAIN, BAD_ARGS, threshold, notice, DUPLICATE; whole record rejected if any named alg retired. Rule 11, Chain delegation (E_QUANTUM_DAY) and Assign step 6 (gate also on PqOnly/effective/any Assign auth on a retired lane - D2) use it. Tests: retirement.rs (21), reassign_assign rule_15_2_06_* (4), old tests migrated. Verify: tests, demo all, smoke, recovery, soak green; one clippy needless_borrow fixed after (retested participant tests). Interpretation: D2 ledger tests on a v1 target poke State.retirement via Net::retire (v1 record cannot name one alg); participant cutover_effective uses quantum_day_effective. Spec issue for owner: D2. Manual check: none; covered by ./scripts/preflight.sh
