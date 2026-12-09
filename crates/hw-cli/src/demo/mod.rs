@@ -34,6 +34,7 @@ pub mod s20;
 pub mod s21;
 pub mod s22;
 pub mod s23;
+pub mod s24;
 pub mod transcript;
 
 use crate::client::CommandRequest;
@@ -131,6 +132,7 @@ pub fn registered() -> Vec<Scenario> {
         s21::scenario(),
         s22::scenario(),
         s23::scenario(),
+        s24::scenario(),
     ]
 }
 

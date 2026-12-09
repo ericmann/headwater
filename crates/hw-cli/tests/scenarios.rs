@@ -180,6 +180,11 @@ fn scenario_s19_in_process() {
 }
 
 #[test]
+fn scenario_s24_in_process() {
+    assert_passes("S24", hw_cli::demo::s24::TITLE);
+}
+
+#[test]
 fn scenario_s23_in_process() {
     assert_passes("S23", hw_cli::demo::s23::TITLE);
 }

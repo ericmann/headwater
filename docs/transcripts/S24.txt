@@ -1,0 +1,26 @@
+[S24] t=<t0> Iou.Create issuer=A owner=B
+[S24] t=<t0> outcome=Accepted batch=<batch>
+[S24] expect held: an Iou is created (expected Accepted, got Accepted)
+[S24] measured effective_record_time=<t1>
+[S24] expect held: governance schedules the quantum day (expected Accepted, got Accepted)
+[S24] t=<t2> Iou.Create on a Chain lane
+[S24] t=<t2> outcome=Accepted batch=<batch>
+[S24] assert S24-E1 held: a Chain submission before the effective time (expected Accepted, got Accepted)
+[S24] expect held: that submission was sequenced before the effective time
+[S24] t=<t3> Iou.Transfer by B on its Chain lane
+[S24] t=<t3> outcome=E_QUANTUM_DAY batch=<batch>
+[S24] assert S24-E1 held: a Chain submission after the effective time (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S24] t=<t4> Delegation party=A kind=Chain
+[S24] t=<t4> outcome=E_QUANTUM_DAY batch=<batch>
+[S24] assert S24-E1 held: a new Chain delegation after the effective time (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S24] measured state_digest_before=<digest-1>
+[S24] measured state_digest_after=<digest-1>
+[S24] assert S24-E2 held: the state digest is unchanged across the effective time
+[S24] t=<t5> Iou.Transfer on a Static lane
+[S24] t=<t5> outcome=Accepted batch=<batch>
+[S24] assert S24-E3 held: B's transfer from a Static lane (expected Accepted, got Accepted)
+[S24] measured authorization_bytes_chain_before=257
+[S24] measured authorization_bytes_static_after=4739
+[S24] measured elapsed_secs=<dur>
+[S24] expect held: the scenario finished within its time budget
+[S24] PASS quantum day on the larger set

@@ -15,7 +15,7 @@ fn repo_file(rel: &str) -> PathBuf {
 }
 
 /// Scenarios of `docs/scenarios.md` that are not built yet; each scenario task removes its id.
-const NOT_YET_BUILT: &[&str] = &["S24", "S25", "S26"];
+const NOT_YET_BUILT: &[&str] = &["S25", "S26"];
 
 fn built(n: usize) -> bool {
     !NOT_YET_BUILT.contains(&format!("S{n}").as_str())

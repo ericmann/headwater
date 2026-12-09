@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// How many events each scenario marks environment-dependent. A line that differs
 /// between an in-process and a compose run is wrapped in `env_dependent` and counted
 /// here, so the count cannot grow unnoticed.
-const ENV_DEPENDENT_LINES: [(&str, usize); 22] = [
+const ENV_DEPENDENT_LINES: [(&str, usize); 23] = [
     ("S1", 0),
     ("S2", 0),
     ("S3", 0),
@@ -37,6 +37,7 @@ const ENV_DEPENDENT_LINES: [(&str, usize); 22] = [
     ("S21", 0),
     ("S22", 0),
     ("S23", 0),
+    ("S24", 0),
 ];
 
 fn golden_dir() -> PathBuf {

@@ -1003,3 +1003,44 @@ fn negative_s23_e4() {
         .push(Box::new(|outcome| *outcome = Outcome::Accepted));
     assert_control("S23", "S23-E4", rules);
 }
+
+#[test]
+fn negative_s24_e1() {
+    assert_control("S24", "S24-E1", accept_all_with(Reject::QuantumDay));
+}
+
+#[test]
+fn negative_s24_e2() {
+    // The batches that hold the quantum-day rejections report another contract-store digest.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            if b.entries
+                .iter()
+                .any(|e| e.outcome == code(Reject::QuantumDay))
+            {
+                b.header.state_digest[0] ^= 1;
+            }
+        }
+    }));
+    assert_control("S24", "S24-E2", rules);
+}
+
+#[test]
+fn negative_s24_e3() {
+    // The transfer from the post-quantum lane is the one accepted exercise.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if let Envelope::Submission(s) = &e.envelope
+                    && matches!(s.command, hw_types::records::Command::Exercise { .. })
+                    && e.outcome == Outcome::Accepted.to_u8()
+                {
+                    e.outcome = Outcome::Rejected(Reject::Malformed).to_u8();
+                }
+            }
+        }
+    }));
+    assert_control("S24", "S24-E3", rules);
+}
