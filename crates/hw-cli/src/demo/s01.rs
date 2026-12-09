@@ -74,7 +74,7 @@ pub fn setup(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<World, String>
 }
 
 /// `setup`, with its three outcome checks numbered `id` when given.
-fn setup_checked(
+pub(super) fn setup_checked(
     env: &mut dyn DemoEnv,
     t: &mut Transcript,
     id: Option<&str>,

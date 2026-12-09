@@ -180,6 +180,11 @@ fn scenario_s19_in_process() {
 }
 
 #[test]
+fn scenario_s22_in_process() {
+    assert_passes("S22", hw_cli::demo::s22::TITLE);
+}
+
+#[test]
 fn scenario_s21_in_process() {
     assert_passes("S21", known_limitation_title());
 }

@@ -879,3 +879,80 @@ fn negative_s20_e7() {
     }));
     assert_control("S20", "S20-E7", rules);
 }
+
+#[test]
+fn negative_s22_e1() {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if matches!(e.envelope, Envelope::PartyRegistration(_)) {
+                    e.outcome = Outcome::Rejected(Reject::Malformed).to_u8();
+                }
+            }
+        }
+    }));
+    assert_control("S22", "S22-E1", rules);
+}
+
+#[test]
+fn negative_s22_e2() {
+    // One byte more in a revealed signature.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if let Envelope::Submission(s) = &mut e.envelope {
+                    for a in s.authorizations.iter_mut() {
+                        a.sig.push(0);
+                    }
+                }
+            }
+        }
+    }));
+    assert_control("S22", "S22-E2", rules);
+}
+
+#[test]
+fn negative_s22_e3() {
+    // A flipped byte in every batch attestation.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            if let Some(first) = b.attestation.first_mut() {
+                *first ^= 1;
+            }
+        }
+    }));
+    assert_control("S22", "S22-E3", rules);
+}
+
+#[test]
+fn negative_s22_e4() {
+    let mut rules = Rules::default();
+    rules.health.push(Box::new(|who, h| {
+        if who == Who::C {
+            h.state_digest[0] ^= 1;
+        }
+    }));
+    assert_control("S22", "S22-E4", rules);
+}
+
+#[test]
+fn negative_s22_e5() {
+    assert_control("S22", "S22-E5", accept_all_with(Reject::CommitmentMismatch));
+}
+
+#[test]
+fn negative_s22_e6() {
+    // The bundle the participant hands out carries a damaged attestation to begin with.
+    let mut rules = Rules::default();
+    rules.evidence.push(Box::new(|_, ev| {
+        if let Some(ev) = ev
+            && let Some(last) = ev.attestation.last_mut()
+        {
+            *last ^= 1;
+        }
+    }));
+    assert_control("S22", "S22-E6", rules);
+}

@@ -10,7 +10,7 @@ use crate::governance;
 use hw_types::batch::{Batch, decode_batches};
 use hw_types::canon::from_bytes;
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis, SealedForm};
 use hw_types::reject::{Outcome, Reject};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -187,8 +187,40 @@ impl DemoEnv for HttpEnv {
     }
 
     fn genesis(&mut self) -> Genesis {
-        let (_, body) = self.get("/v1/genesis").unwrap_or((0, Vec::new()));
+        let (status, body) = self.get("/v1/genesis").unwrap_or((0, Vec::new()));
+        assert!(status != 404, "version-2 domain: use domain_genesis()");
         from_bytes(&body, u32::MAX).expect("the sequencer's genesis decodes")
+    }
+
+    fn domain_genesis(&mut self) -> DomainGenesis {
+        // A version-2 genesis first; a version-1 domain answers 404 there (D11).
+        if let Ok((200, body)) = self.get("/v1/genesis2") {
+            return DomainGenesis::V2(
+                from_bytes(&body, u32::MAX).expect("the sequencer's genesis decodes"),
+            );
+        }
+        DomainGenesis::V1(self.genesis())
+    }
+
+    fn submit_sealed_raw(&mut self, form: SealedForm, bytes: &[u8]) -> Result<(), String> {
+        let content_type = match form {
+            SealedForm::Plain => "application/octet-stream",
+            SealedForm::Sealed => "application/x-hw-sealed",
+            SealedForm::Sealed2 => "application/x-hw-sealed2",
+        };
+        let mut resp = self
+            .agent
+            .post(format!("{}/v1/submit", self.sequencer))
+            .header("content-type", content_type)
+            .send(bytes)
+            .map_err(|e| e.to_string())?;
+        let status = resp.status().as_u16();
+        let body = resp.body_mut().read_to_vec().unwrap_or_default();
+        if status == 202 {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&body).into_owned())
+        }
     }
 
     fn submit_raw(&mut self, bytes: &[u8]) -> Result<(), String> {

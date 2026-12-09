@@ -23,7 +23,7 @@ inside the image.
 # one ordering service and three participants, running
 docker compose -f deploy/compose.yaml up
 
-# scenarios S1 to S21, each in a fresh environment, with a readable transcript
+# scenarios S1 to S22, each in a fresh environment, with a readable transcript
 ./scripts/demo.sh all
 
 # the benchmarks (about ten minutes); writes docs/bench/RESULTS.md
@@ -123,6 +123,7 @@ steps). Its last line is a verdict; the expected one is below.
 - **S19: domains reach quantum day at different times.** A classical move into a domain past its day is refused and recorded as refused, and only then can the source take the contract back; a post-quantum move goes through; each domain's day is its own record and its own time, and the contract store does not change across it.
 - **S20: accumulating authorization, and a proposal that lapses.** Each approval is its own transaction with one signer and an evidence bundle; the proposal has a new contract id after every step; past its expiry it cannot be executed, `Renew` brings it back with no approvals, and the treasury party signs nothing after the treasury exists.
 - **S21: a contract left in transit.** A target that unlinks the source after the unassign leaves the contract active nowhere, and a rejected assign proves nothing the source can act on: `PASS known limitation demonstrated: a contract waits in transit while its target refuses the link`. When the link returns, the same assign is accepted.
+- **S22: the first scenario again, on the larger set.** On a domain whose genesis names the `cnsa` choices, a party with an `ml-dsa-87` root registers, delegates a `p384` lane and creates an `Iou`, every submission sealed: the revealed key, signature and next commitment, the canonical authorization and envelope and the delegation record are printed beside their S1 values, the attestation is checked under the genesis ordering key, and a spent key and a damaged bundle are refused: `PASS the first scenario again, on the larger set`.
 
 ## Limitations
 

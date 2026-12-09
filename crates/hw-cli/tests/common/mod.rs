@@ -15,7 +15,7 @@ use hw_cli::client::{
 use hw_cli::demo::adversary_api::{AdversaryApi, FrontRunView, ObservedView};
 use hw_cli::demo::env::{DemoEnv, Who};
 use hw_cli::demo::inproc::InProcEnv;
-use hw_cli::demo::{DEFAULT_SETTINGS, parse_settings, registered, run_scenarios_in};
+use hw_cli::demo::{registered, run_scenarios_in, settings_of};
 use hw_participant::LaneRequest;
 use hw_types::batch::{Batch, Evidence};
 use hw_types::config::Config;
@@ -334,6 +334,18 @@ impl DemoEnv for Tamper {
         self.inner.borrow_mut().genesis()
     }
 
+    fn domain_genesis(&mut self) -> hw_types::genesis::DomainGenesis {
+        self.inner.borrow_mut().domain_genesis()
+    }
+
+    fn submit_sealed_raw(
+        &mut self,
+        form: hw_types::genesis::SealedForm,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        self.inner.borrow_mut().submit_sealed_raw(form, bytes)
+    }
+
     fn submit_raw(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.inner.borrow_mut().submit_raw(bytes)
     }
@@ -388,8 +400,7 @@ pub fn run_tampered(id: &str, rules: Rules) -> Tampered {
     let dir = tempfile::tempdir().unwrap();
     let mut rules = Some(rules);
     let summary = run_scenarios_in(&[scenario], Some(dir.path()), &mut |sc| {
-        let mut settings = parse_settings(DEFAULT_SETTINGS);
-        settings.extend(parse_settings(sc.settings));
+        let settings = settings_of(sc);
         let inner = InProcEnv::new(&settings)?;
         let rules = rules.take().ok_or("the environment is built once")?;
         Ok(Box::new(Tamper::new(Box::new(inner), rules)))

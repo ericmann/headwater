@@ -1,0 +1,33 @@
+[S22] t=<t0> PartyRegistration party=A
+[S22] t=<t0> outcome=Accepted batch=<batch>
+[S22] assert S22-E1 held: A's registration (expected Accepted, got Accepted)
+[S22] t=<t1> Delegation party=A kind=Chain
+[S22] t=<t1> outcome=Accepted batch=<batch>
+[S22] assert S22-E1 held: A's delegation (expected Accepted, got Accepted)
+[S22] t=<t2> Iou.Create party=A owner=B index=1
+[S22] t=<t2> outcome=Accepted batch=<batch>
+[S22] assert S22-E1 held: the create (expected Accepted, got Accepted)
+[S22] measured revealed_bytes=177 (49 + 96 + 32)
+[S22] measured revealed_bytes_s1=129
+[S22] measured canonical_authorization_bytes=257
+[S22] measured canonical_authorization_bytes_s1=209
+[S22] measured canonical_envelope_bytes=402
+[S22] measured canonical_envelope_bytes_s1=354
+[S22] assert S22-E2 held: the revealed key, signature and next commitment total 177 bytes
+[S22] measured attestation_bytes=4627
+[S22] measured delegation_record_bytes=4776
+[S22] assert S22-E3 held: the batch attestation is 4627 bytes and verifies under the genesis ordering key
+[S22] measured state_digest_a=<digest-1>
+[S22] measured state_digest_b=<digest-1>
+[S22] measured state_digest_c=<digest-1>
+[S22] assert S22-E4 held: participants a, b and c report the same state digest
+[S22] t=<t3> Iou.Create resubmitted byte for byte
+[S22] t=<t3> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S22] assert S22-E5 held: the resubmitted create (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S22] t=<t4> Iou.Create new command signed with the spent key
+[S22] t=<t4> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S22] assert S22-E5 held: the new command under the spent key (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S22] assert S22-E6 held: the bundle verifies, and does not with one attestation byte flipped
+[S22] measured elapsed_secs=<dur>
+[S22] expect held: the scenario finished within its time budget
+[S22] PASS the first scenario again, on the larger set
