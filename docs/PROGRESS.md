@@ -18,7 +18,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-11 Phase 0 end: quick preflight, push
 - [x] P1-01 No scheme named outside the algorithm table
 - [x] P1-02 Roles, profiles, Genesis2 and DomainParams
-- [~] P1-03 The ledger reads DomainParams; E_ALGORITHM
+- [x] P1-03 The ledger reads DomainParams; E_ALGORITHM
 - [ ] P1-04 Per-algorithm retirement and the algorithm sunset
 - [ ] P1-05 DomainLink2 and the peer's ordering algorithm
 - [ ] P1-06 Apply properties and the record size on the cnsa profile
@@ -112,3 +112,7 @@ Principle 26 clean-up done; constraint no-algorithm-names-outside-table clean; v
 ### P1-02 — 553d2ef
 
 Added Genesis2 (hand Decode with Reader::ascending_u8_list, CanonError::Unsorted), ParamsError, DomainParams (From<&Genesis> forces V1_* sets, TryFrom<&Genesis2>), accepts/classical_algs, DomainGenesis{V1,V2} (version, label, ordering_pk, params()->Result), Profile{Default,Cnsa} with row(role), is_classical now p256/ed25519/p384, is_root/is_chain_lane role tests; hashes::domain_id_v2, genesis_id. Vectors in hw-ledger/tests/vectors/genesis2.txt (independent Python check). Interpretation: identity.rs registration filter now uses alg::V1_ROOT_ALGS (not is_root) so v1 domains do not accept ml-dsa-87 roots before P1-03; Profile::row(Baseline)=fn-dsa-512. Old test only_p256_and_ed25519_are_classical replaced. Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-03 — d318033
+
+Reject::Algorithm (E_ALGORITHM, 29) added; vocab pinned at 29. State gains params: DomainParams, Rules.static_lane_alg removed. genesis_state(&Genesis,&Config) wraps genesis_state_params(domain, &params, &Config); also genesis_state_of(&DomainGenesis). Registration order label->algorithm->root sig->duplicate; delegation order party, domain, algorithm, shape, root sig. Attestation verified under state.params.ordering_alg; approvals under governance_alg. Tests: ledger/tests/algorithm.rs (14), common v2_domain/cnsa_params/V2Domain helpers. Interpretation: genesis_state_params takes the DomainId first (params cannot rebuild it); governance signers in build.rs choose the scheme from the key pair's pk size; unlisted Static (incl. classical w/o allow flag) is now E_ALGORITHM; old tests in registration.rs, delegation.rs, state.rs, batch_records.rs updated for it; sim model/oracle and links.rs needed no change. Guide row + glossary count updated. Manual check: none; covered by ./scripts/preflight.sh
