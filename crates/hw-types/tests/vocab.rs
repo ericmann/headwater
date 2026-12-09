@@ -121,14 +121,13 @@ fn alg_ids_match_protocol_rows() {
     assert!(!AlgId::P256.is_root());
     assert!(AlgId::P256.is_chain_lane() && AlgId::Ed25519.is_chain_lane());
     assert!(!AlgId::MlDsa44.is_chain_lane());
-    // The 0.3 predicates do not change in this task: nothing new is accepted.
-    for a in [
-        AlgId::MlDsa87,
-        AlgId::P384,
-        AlgId::StaticMlDsa65,
-        AlgId::StaticMlDsa87,
-    ] {
-        assert!(!a.is_root() && !a.is_chain_lane(), "{a}");
+    // The predicates are role tests from 0.4 on.
+    assert!(AlgId::MlDsa87.is_root() && AlgId::P384.is_chain_lane());
+    for a in [AlgId::StaticMlDsa65, AlgId::StaticMlDsa87, AlgId::MlDsa87] {
+        assert!(!a.is_chain_lane(), "{a}");
+    }
+    for a in [AlgId::P384, AlgId::StaticMlDsa65, AlgId::StaticMlDsa87] {
+        assert!(!a.is_root(), "{a}");
     }
 }
 
@@ -255,13 +254,47 @@ fn by_role_resolves_shared_names_in_their_role() {
 }
 
 #[test]
-fn only_p256_and_ed25519_are_classical() {
+fn classical_is_p256_ed25519_and_p384() {
     for a in AlgId::ALL {
         assert_eq!(
             a.is_classical(),
-            matches!(a, AlgId::P256 | AlgId::Ed25519),
+            matches!(a, AlgId::P256 | AlgId::Ed25519 | AlgId::P384),
             "{a}"
         );
+    }
+}
+
+#[test]
+fn profiles_match_the_protocol_section_3_table() {
+    use hw_types::alg::Profile;
+    assert_eq!(Profile::from_name("default"), Some(Profile::Default));
+    assert_eq!(Profile::from_name("cnsa"), Some(Profile::Cnsa));
+    assert_eq!(Profile::from_name("other"), None);
+    assert_eq!(Profile::Default.name(), "default");
+    assert_eq!(Profile::Cnsa.name(), "cnsa");
+    let rows = |p: Profile| {
+        [
+            Role::Root,
+            Role::ChainLane,
+            Role::StaticLane,
+            Role::Ordering,
+            Role::Governance,
+            Role::Seal,
+        ]
+        .map(|r| p.row(r).to_u8())
+    };
+    // Root, chain lane, static lane, ordering, governance, sealing.
+    assert_eq!(rows(Profile::Default), [0, 2, 4, 5, 6, 7]);
+    assert_eq!(rows(Profile::Cnsa), [9, 10, 12, 13, 14, 15]);
+    for p in Profile::ALL {
+        for r in [
+            Role::Root,
+            Role::ChainLane,
+            Role::StaticLane,
+            Role::Ordering,
+        ] {
+            assert_eq!(p.row(r).role(), r);
+        }
     }
 }
 

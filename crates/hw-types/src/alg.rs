@@ -214,9 +214,9 @@ impl AlgId {
         }
     }
 
-    /// Classical means `p256` and `ed25519`.
+    /// Classical means `p256`, `ed25519` and `p384` (PROTO section 3).
     pub fn is_classical(self) -> bool {
-        matches!(self, AlgId::P256 | AlgId::Ed25519)
+        matches!(self, AlgId::P256 | AlgId::Ed25519 | AlgId::P384)
     }
 
     /// True only for the hash-based root row, whose signatures cost about 160 ms.
@@ -226,12 +226,54 @@ impl AlgId {
 
     /// A party root scheme.
     pub fn is_root(self) -> bool {
-        matches!(self, AlgId::SlhDsaSha2_128s | AlgId::MlDsa65)
+        self.role() == Role::Root
     }
 
     /// A chain lane scheme.
     pub fn is_chain_lane(self) -> bool {
-        matches!(self, AlgId::P256 | AlgId::Ed25519)
+        self.role() == Role::ChainLane
+    }
+}
+
+/// A named choice of one row per role (PROTO section 3). A convenience of configuration;
+/// it does not appear on the ledger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Profile {
+    Default,
+    Cnsa,
+}
+
+impl Profile {
+    pub const ALL: [Profile; 2] = [Profile::Default, Profile::Cnsa];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Profile::Default => "default",
+            Profile::Cnsa => "cnsa",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Profile> {
+        Profile::ALL.iter().copied().find(|p| p.name() == s)
+    }
+
+    /// The row the profile chooses for `role`. The baseline role has one row and no choice.
+    pub fn row(self, role: Role) -> AlgId {
+        match (self, role) {
+            (_, Role::Baseline) => AlgId::FnDsa512,
+            (Profile::Default, Role::Root) => AlgId::SlhDsaSha2_128s,
+            (Profile::Default, Role::ChainLane) => AlgId::P256,
+            (Profile::Default, Role::StaticLane) => AlgId::MlDsa44,
+            (Profile::Default, Role::Ordering) => AlgId::OrderingMlDsa65,
+            (Profile::Default, Role::Governance) => AlgId::GovernanceMlDsa65,
+            (Profile::Default, Role::Seal) => AlgId::HybridSeal,
+            (Profile::Cnsa, Role::Root) => AlgId::MlDsa87,
+            (Profile::Cnsa, Role::ChainLane) => AlgId::P384,
+            (Profile::Cnsa, Role::StaticLane) => AlgId::StaticMlDsa87,
+            (Profile::Cnsa, Role::Ordering) => AlgId::OrderingMlDsa87,
+            (Profile::Cnsa, Role::Governance) => AlgId::GovernanceMlDsa87,
+            (Profile::Cnsa, Role::Seal) => AlgId::HybridSealP384,
+        }
     }
 }
 

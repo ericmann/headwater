@@ -6,7 +6,7 @@ use hw_crypto::hash::h;
 use hw_types::batch::{BatchHeader, Entry};
 use hw_types::canon::{Writer, to_bytes};
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis, Genesis2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{
     Authorization, Command, Delegation, DomainLink, PartyRegistration, QuantumDay, Revocation,
@@ -20,6 +20,19 @@ pub fn party_id(root_alg: u8, root_pk: &[u8]) -> PartyId {
 
 pub fn domain_id(genesis: &Genesis) -> DomainId {
     DomainId(h(tags::DOMAIN, &genesis.domain_preimage()))
+}
+
+/// `H("hw/domain/v2", canonical Genesis2)`.
+pub fn domain_id_v2(genesis: &Genesis2) -> DomainId {
+    DomainId(h(tags::DOMAIN_V2, &genesis.domain_preimage()))
+}
+
+/// The domain identifier of a genesis of either version.
+pub fn genesis_id(genesis: &DomainGenesis) -> DomainId {
+    match genesis {
+        DomainGenesis::V1(g) => domain_id(g),
+        DomainGenesis::V2(g) => domain_id_v2(g),
+    }
 }
 
 /// Also the value the root signs.

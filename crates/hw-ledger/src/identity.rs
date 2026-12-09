@@ -22,7 +22,7 @@ pub fn apply_registration(
     reg: &PartyRegistration,
 ) -> Outcome {
     let scheme = match AlgId::from_u8(reg.root_alg)
-        .filter(|a| a.is_root())
+        .filter(|a| alg::V1_ROOT_ALGS.contains(a))
         .and_then(root_scheme)
     {
         Some(s) => s,
