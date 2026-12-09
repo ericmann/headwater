@@ -60,6 +60,18 @@ pub struct SealKeyPair {
     pub mlkem_sk: Vec<u8>,
 }
 
+impl SealKeyPair {
+    /// The classical public key, as `Genesis.seal_classical_pk` carries it.
+    pub fn classical_pk(&self) -> &[u8; 32] {
+        &self.x25519_pk
+    }
+
+    /// The KEM public key, as `Genesis.seal_kem_pk` carries it.
+    pub fn kem_pk(&self) -> &[u8] {
+        &self.mlkem_pk
+    }
+}
+
 /// Hybrid sealed submissions (PROTO section 11).
 pub trait Seal: Sync {
     fn keygen(&self, seed: &[u8; 96]) -> SealKeyPair;

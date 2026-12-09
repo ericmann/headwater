@@ -6,7 +6,7 @@
 use crate::hashes::{domain_id, domain_link_hash};
 use crate::quantum_day::meets_threshold;
 use crate::state::{LinkState, State};
-use hw_types::alg::AlgId;
+use hw_types::alg;
 use hw_types::records::DomainLink;
 use hw_types::reject::{Outcome, Reject};
 
@@ -46,7 +46,7 @@ fn check(state: &State, link: &DomainLink) -> Result<(), Reject> {
     if peer == state.domain {
         return Err(Reject::BadArgs);
     }
-    if link.peer_genesis.ordering_alg != AlgId::OrderingMlDsa65.to_u8() {
+    if link.peer_genesis.ordering_alg != alg::V1_ORDERING.to_u8() {
         return Err(Reject::BadArgs);
     }
     if !meets_threshold(state, &domain_link_hash(link), &link.approvals) {

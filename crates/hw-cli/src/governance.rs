@@ -2,20 +2,20 @@
 
 //! Governance keys and quantum-day scheduling (SPEC 6.6, PROTO 9).
 //!
-//! `hw governance init` writes `member-<i>.key` (the 32-byte ML-DSA-65 seed, mode
+//! `hw governance init` writes `member-<i>.key` (the 32-byte governance seed, mode
 //! 0600) and `member-<i>.pub` (the raw public key) for each member, and the
 //! threshold as text. `hw quantum-day schedule` signs a `QuantumDay` record with
 //! chosen members and waits for its outcome in the batch feed.
 
 use crate::commands::CliError;
 use crate::demo::env::{DemoEnv, find_last_entry};
-use hw_crypto::registry::root_scheme;
+use hw_crypto::registry::governance_scheme;
 use hw_crypto::traits::KeyPair;
 use hw_ledger::build::{
     approve_domain_link, approve_quantum_day, new_domain_link, new_quantum_day,
 };
 use hw_ledger::hashes::domain_id;
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId};
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
 use hw_types::ids::DomainId;
@@ -44,11 +44,11 @@ fn pub_file(i: u32) -> String {
     format!("member-{i}.pub")
 }
 
-/// The ML-DSA-65 key pair for a member seed.
+/// The governance key pair for a member seed.
 pub fn member_keypair(seed: &[u8]) -> Result<KeyPair, CliError> {
-    root_scheme(AlgId::MlDsa65)
+    governance_scheme(alg::V1_GOVERNANCE)
         .and_then(|s| s.keygen(seed))
-        .ok_or_else(|| CliError::Usage("governance seed is not a valid ML-DSA-65 seed".into()))
+        .ok_or_else(|| CliError::Usage("governance seed is not a valid governance seed".into()))
 }
 
 /// Generate `members` fresh key pairs from `entropy`: `(seed, key pair)` each.
@@ -56,8 +56,8 @@ pub fn generate_members(
     members: u32,
     entropy: &mut dyn FnMut(&mut [u8]),
 ) -> Result<Vec<(Vec<u8>, KeyPair)>, CliError> {
-    let scheme =
-        root_scheme(AlgId::MlDsa65).ok_or_else(|| CliError::Usage("no ML-DSA-65 scheme".into()))?;
+    let scheme = governance_scheme(alg::V1_GOVERNANCE)
+        .ok_or_else(|| CliError::Usage("no governance scheme".into()))?;
     (0..members)
         .map(|_| {
             let mut seed = vec![0u8; scheme.seed_len()];
@@ -171,7 +171,7 @@ pub fn quantum_day_record(
     signers: &[u32],
     nonce: [u8; 16],
 ) -> Result<Envelope, CliError> {
-    let affected = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
+    let affected = alg::V1_CHAIN_ALGS.map(AlgId::to_u8).to_vec();
     let mut approvals = Vec::new();
     for m in signers {
         approvals.push(approve_quantum_day(

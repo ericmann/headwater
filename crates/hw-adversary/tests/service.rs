@@ -277,8 +277,8 @@ async fn tap_sees_no_key_early_when_sealed() {
     let tap_url = serve(tap.router()).await;
     let sealed = seal()
         .seal(
-            &s.seal_keys.seal_x25519_pk,
-            &s.seal_keys.seal_mlkem_pk,
+            &s.seal_keys.seal_classical_pk,
+            &s.seal_keys.seal_kem_pk,
             &revealing_body(&lab),
             &[1; 32],
             &[2; 32],

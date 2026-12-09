@@ -193,7 +193,7 @@ pub struct LinkClaim {
     pub wrong_domain: bool,
     /// The peer genesis is this domain's own.
     pub self_peer: bool,
-    /// The peer genesis names an ordering algorithm other than ML-DSA-65.
+    /// The peer genesis names an ordering algorithm other than the version-1 ordering row.
     pub bad_ordering_alg: bool,
     /// Fewer than `governance.threshold` distinct members signed it validly.
     pub below_threshold: bool,

@@ -344,8 +344,8 @@ impl Participant {
         (self.entropy)(&mut nonce);
         let sealed = seal()
             .seal(
-                &self.genesis.seal_x25519_pk,
-                &self.genesis.seal_mlkem_pk,
+                &self.genesis.seal_classical_pk,
+                &self.genesis.seal_kem_pk,
                 plain,
                 &eph_sk,
                 &kem_rnd,

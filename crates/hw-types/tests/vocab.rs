@@ -289,3 +289,36 @@ fn hex_roundtrip_and_rejects_odd_length() {
     assert_eq!(hexfmt::decode("zz"), None);
     assert_eq!(hexfmt::decode(""), Some(vec![]));
 }
+
+#[test]
+fn version_1_sets_are_the_protocol_section_12_lists() {
+    use hw_types::alg::{
+        V1_CHAIN_ALGS, V1_GOVERNANCE, V1_KEM_CT_LEN, V1_ORDERING, V1_ROOT_ALGS, V1_SEAL,
+        V1_STATIC_ALGS,
+    };
+    let ids = |v: &[AlgId]| v.iter().map(|a| a.to_u8()).collect::<Vec<_>>();
+    assert_eq!(ids(&V1_ROOT_ALGS), [0, 1]);
+    assert_eq!(ids(&V1_CHAIN_ALGS), [2, 3]);
+    assert_eq!(ids(&V1_STATIC_ALGS), [4]);
+    assert_eq!(V1_ORDERING.to_u8(), 5);
+    assert_eq!(V1_GOVERNANCE.to_u8(), 6);
+    assert_eq!(V1_SEAL.to_u8(), 7);
+    assert_eq!(V1_SEAL.kem_ct_len(), Some(V1_KEM_CT_LEN));
+    for a in V1_ROOT_ALGS {
+        assert_eq!(a.role(), Role::Root);
+    }
+    for a in V1_CHAIN_ALGS {
+        assert_eq!(a.role(), Role::ChainLane);
+    }
+    assert_eq!(V1_STATIC_ALGS[0].role(), Role::StaticLane);
+    assert_eq!(V1_ORDERING.role(), Role::Ordering);
+    assert_eq!(V1_GOVERNANCE.role(), Role::Governance);
+    assert_eq!(V1_SEAL.role(), Role::Seal);
+}
+
+#[test]
+fn only_the_slh_dsa_row_is_slow_to_sign() {
+    for a in AlgId::ALL {
+        assert_eq!(a.is_slow_to_sign(), a == AlgId::SlhDsaSha2_128s, "{a}");
+    }
+}

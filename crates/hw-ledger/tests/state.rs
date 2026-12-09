@@ -16,8 +16,8 @@ fn genesis() -> Genesis {
         domain_label: "test".into(),
         ordering_alg: 1,
         ordering_pk: vec![1, 2, 3],
-        seal_x25519_pk: [4; 32],
-        seal_mlkem_pk: vec![5, 6],
+        seal_classical_pk: [4; 32],
+        seal_kem_pk: vec![5, 6],
         governance: vec![vec![7], vec![8], vec![9]],
         threshold: 2,
         created_at: 10,
@@ -95,11 +95,11 @@ fn domain_id_changes_with_any_genesis_field() {
             ..base.clone()
         },
         Genesis {
-            seal_x25519_pk: [0; 32],
+            seal_classical_pk: [0; 32],
             ..base.clone()
         },
         Genesis {
-            seal_mlkem_pk: vec![0],
+            seal_kem_pk: vec![0],
             ..base.clone()
         },
         Genesis {

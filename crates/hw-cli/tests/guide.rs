@@ -1192,7 +1192,7 @@ fn cryptography_sizes_match_hw_crypto() {
                         &[1u8; 12],
                     )
                     .unwrap();
-                (keys.mlkem_pk.len(), sealed.mlkem_ct.len())
+                (keys.mlkem_pk.len(), sealed.kem_ct.len())
             }
             "fn-dsa-512" => {
                 let f = hw_crypto::falcon::Falcon512;

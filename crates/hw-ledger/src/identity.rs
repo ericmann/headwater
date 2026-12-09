@@ -6,7 +6,7 @@ use crate::hashes::{delegation_id, party_id, party_reg_hash, revocation_hash};
 use crate::quantum_day::effective_at;
 use crate::state::{Lane, PartyRecord, State};
 use hw_crypto::registry::{lane_scheme, root_scheme};
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId};
 use hw_types::records::{
     Delegation, DelegationKind, LaneState, LaneStatus, PartyRegistration, Revocation,
 };
@@ -102,15 +102,14 @@ fn delegation_shape_ok(state: &State, d: &Delegation) -> bool {
     }
     match &d.kind {
         DelegationKind::Chain { alg, .. } => {
-            matches!(AlgId::from_u8(*alg), Some(AlgId::P256 | AlgId::Ed25519))
+            AlgId::from_u8(*alg).is_some_and(|a| alg::V1_CHAIN_ALGS.contains(&a))
         }
         DelegationKind::Static { alg, pk } => {
             let Some(a) = AlgId::from_u8(*alg) else {
                 return false;
             };
             let allowed = a.to_u8() == state.rules.static_lane_alg
-                || (state.rules.allow_classical_static
-                    && matches!(a, AlgId::P256 | AlgId::Ed25519));
+                || (state.rules.allow_classical_static && alg::V1_CHAIN_ALGS.contains(&a));
             allowed && lane_scheme(a).is_some_and(|s| s.pk_len() == pk.len())
         }
     }

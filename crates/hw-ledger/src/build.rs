@@ -8,9 +8,9 @@ use crate::hashes::{
     party_reg_hash, quantum_day_hash, revocation_hash, tx_hash,
 };
 use hw_crypto::lane_key::{commit, derive_lane_key};
-use hw_crypto::registry::{lane_scheme, root_scheme};
+use hw_crypto::registry::{governance_scheme, lane_scheme};
 use hw_crypto::traits::{KeyPair, RootScheme};
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId};
 use hw_types::batch::Evidence;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
@@ -266,7 +266,7 @@ pub fn approve_quantum_day(
     nonce: [u8; 16],
 ) -> Approval {
     let q = new_quantum_day(domain, effective_record_time, affected, nonce, Vec::new());
-    let sig = root_scheme(AlgId::MlDsa65)
+    let sig = governance_scheme(alg::V1_GOVERNANCE)
         .and_then(|s| s.sign(&keys.sk, &quantum_day_hash(&q)))
         .unwrap_or_default();
     Approval { member, sig }
@@ -292,7 +292,7 @@ pub fn new_domain_link(
 
 /// Add one governance member's approval to a link record.
 pub fn approve_domain_link(link: &mut DomainLink, member: u32, keys: &KeyPair) {
-    let sig = root_scheme(AlgId::MlDsa65)
+    let sig = governance_scheme(alg::V1_GOVERNANCE)
         .and_then(|s| s.sign(&keys.sk, &domain_link_hash(link)))
         .unwrap_or_default();
     link.approvals.push(Approval { member, sig });

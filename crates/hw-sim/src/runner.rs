@@ -25,7 +25,7 @@ use hw_ledger::hashes::domain_id;
 use hw_ledger::state::genesis_state;
 use hw_ledger::{Applier, State};
 use hw_participant::{LaneKind as PartyLaneKind, LaneRequest, NodeError, SubmitError};
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId};
 use hw_types::batch::Batch;
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
@@ -1630,7 +1630,7 @@ impl Runner {
     /// A quantum-day record signed by `governance.threshold` of the world's members.
     fn schedule_quantum_day(&mut self, effective: u64) -> Result<(), Failure> {
         let domain = domain_id(self.world.genesis_of(self.at));
-        let affected = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
+        let affected = alg::V1_CHAIN_ALGS.map(AlgId::to_u8).to_vec();
         let mut nonce = [0u8; 16];
         self.signing.fill(&mut nonce);
         let threshold = self.config.governance.threshold as usize;

@@ -7,8 +7,7 @@
 
 use crate::faults::{Fault, FeedHold, Held, LinkControl, SharedControl};
 use crate::rng::SimRng;
-use hw_crypto::mldsa::MlDsa65Attestor;
-use hw_crypto::registry::{root_scheme, seal};
+use hw_crypto::registry::{attestor, governance_scheme, seal};
 use hw_crypto::traits::{Attestor, KeyPair};
 use hw_ledger::Applier;
 use hw_ledger::hashes::{batch_hash, domain_id, leaf_hash};
@@ -18,7 +17,7 @@ use hw_participant::{
 };
 use hw_sequencer::log::{BatchLog, read_batches};
 use hw_sequencer::{Clock, Sequencer, TestClock, make_genesis};
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId};
 use hw_types::batch::{Batch, BatchHeader, Entry, Evidence};
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
@@ -135,6 +134,20 @@ pub struct World {
     restarts: u64,
 }
 
+/// The ordering key signer of a domain, from its seed.
+fn ordering_attestor(seed: &[u8; 32]) -> Result<Box<dyn Attestor + Send>, String> {
+    attestor(alg::V1_ORDERING, seed).ok_or_else(|| "no scheme for the ordering row".to_string())
+}
+
+/// The root row the simulation uses: the first version-1 row that is not slow to sign.
+fn sim_root_alg() -> AlgId {
+    alg::V1_ROOT_ALGS
+        .iter()
+        .copied()
+        .find(|a| !a.is_slow_to_sign())
+        .unwrap_or(alg::V1_ROOT_ALGS[0])
+}
+
 fn node_error(e: NodeError) -> String {
     e.to_string()
 }
@@ -161,11 +174,11 @@ fn domain(
     let mut keys = SimRng::new(seed, stream);
     let mut ordering_seed = [0u8; 32];
     keys.fill(&mut ordering_seed);
-    let attestor = MlDsa65Attestor::from_seed(&ordering_seed);
+    let attestor = ordering_attestor(&ordering_seed)?;
     let mut seal_seed = [0u8; 96];
     keys.fill(&mut seal_seed);
     let seal_keys = seal().keygen(&seal_seed);
-    let scheme = root_scheme(AlgId::MlDsa65).ok_or("no ML-DSA-65 scheme")?;
+    let scheme = governance_scheme(alg::V1_GOVERNANCE).ok_or("no governance scheme")?;
     let mut governance = Vec::new();
     for _ in 0..config.governance.members {
         let mut member_seed = vec![0u8; scheme.seed_len()];
@@ -188,7 +201,7 @@ fn domain(
     let seq = Arc::new(Mutex::new(Sequencer::with_applier(
         genesis.clone(),
         config.clone(),
-        Box::new(MlDsa65Attestor::from_seed(&ordering_seed)),
+        ordering_attestor(&ordering_seed)?,
         seal_keys,
         clock.clone(),
         applier,
@@ -229,7 +242,7 @@ impl World {
     /// keys, the genesis, a clock and a sequencer that logs every batch under `dir`;
     /// and `parties` nodes with data directories `dir/p<i>`, each with one participant
     /// per domain over one keystore. The world runs its own copy of `config` with
-    /// `ML-DSA-65` roots, because SLH-DSA is too slow to simulate.
+    /// roots of the first version-1 row that is quick to sign (the hash-based row is too slow to simulate).
     pub fn with_domains(
         seed: u64,
         config: Config,
@@ -239,7 +252,7 @@ impl World {
         dir: &Path,
     ) -> Result<World, String> {
         let mut config = config;
-        config.algs.root = AlgId::MlDsa65.name().to_string();
+        config.algs.root = sim_root_alg().name().to_string();
         let count = domains.max(1);
         let domains = (0..count)
             .map(|k| domain(seed, &config, k, count, applier.clone(), dir))
@@ -487,13 +500,13 @@ impl World {
     pub fn restart_sequencer_of(&mut self, d: usize) -> Result<usize, String> {
         let domain = &self.domains[d];
         let batches = read_batches(&domain.log_path)?;
-        let attestor = MlDsa65Attestor::from_seed(&domain.ordering_seed);
+        let attestor = ordering_attestor(&domain.ordering_seed)?;
         let mut config = self.config.clone();
         config.domain.label = domain.genesis.domain_label.clone();
         let restored = Sequencer::restore_with_applier(
             domain.genesis.clone(),
             config,
-            Box::new(attestor),
+            attestor,
             seal().keygen(&domain.seal_seed),
             domain.clock.clone(),
             batches,
@@ -575,7 +588,8 @@ impl World {
             state_digest: [0; 32],
             count: 1,
         };
-        let attestor = MlDsa65Attestor::from_seed(&domain.ordering_seed);
+        let attestor =
+            ordering_attestor(&domain.ordering_seed).expect("the ordering row has a scheme");
         let attestation = attestor.attest(&batch_hash(&header));
         Evidence {
             entry,

@@ -6,9 +6,8 @@
 use crate::clock::Clock;
 use crate::core::{Sequencer, make_genesis};
 use crate::log::read_batches;
-use hw_crypto::mldsa::MlDsa65Attestor;
-use hw_crypto::registry::seal;
-use hw_crypto::traits::Attestor;
+use hw_crypto::registry::{attestor as make_attestor, seal};
+use hw_types::alg::V1_ORDERING;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
@@ -146,7 +145,8 @@ pub fn open_or_init(
         let mut seal_seed = [0u8; 96];
         entropy(&mut ordering_seed);
         entropy(&mut seal_seed);
-        let attestor = MlDsa65Attestor::from_seed(&ordering_seed);
+        let attestor =
+            make_attestor(V1_ORDERING, &ordering_seed).ok_or("no scheme for the ordering row")?;
         let seal_keys = seal().keygen(&seal_seed);
         let genesis = make_genesis(
             config,
@@ -167,12 +167,14 @@ pub fn open_or_init(
         .map_err(|e| format!("read {}: {e}", genesis_path.display()))?;
     let genesis: Genesis = from_bytes(&genesis_bytes, config.limits.max_record_bytes)
         .map_err(|e| format!("bad genesis.bin: {e:?}"))?;
-    let attestor = MlDsa65Attestor::from_seed(&ordering_seed);
+    let attestor =
+        make_attestor(V1_ORDERING, &ordering_seed).ok_or("no scheme for the ordering row")?;
     if attestor.public_key() != genesis.ordering_pk {
         return Err("ordering.key does not match genesis.bin".into());
     }
     let seal_keys = seal().keygen(&seal_seed);
-    if seal_keys.x25519_pk != genesis.seal_x25519_pk || seal_keys.mlkem_pk != genesis.seal_mlkem_pk
+    if *seal_keys.classical_pk() != genesis.seal_classical_pk
+        || seal_keys.kem_pk() != genesis.seal_kem_pk.as_slice()
     {
         return Err("seal.key does not match genesis.bin".into());
     }
@@ -181,12 +183,5 @@ pub fn open_or_init(
     } else {
         Vec::new()
     };
-    Sequencer::restore(
-        genesis,
-        config.clone(),
-        Box::new(attestor),
-        seal_keys,
-        clock,
-        batches,
-    )
+    Sequencer::restore(genesis, config.clone(), attestor, seal_keys, clock, batches)
 }

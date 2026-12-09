@@ -3,7 +3,7 @@
 //! The ledger state and its construction from genesis and configuration.
 
 use crate::hashes::domain_id;
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
@@ -73,7 +73,7 @@ pub struct State {
 pub fn genesis_state(genesis: &Genesis, config: &Config) -> State {
     // An unknown name falls back to the PROTO 3 static-lane scheme.
     let static_lane_alg = AlgId::from_name(&config.algs.static_lane)
-        .unwrap_or(AlgId::MlDsa44)
+        .unwrap_or(alg::V1_STATIC_ALGS[0])
         .to_u8();
     State {
         domain: domain_id(genesis),

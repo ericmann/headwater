@@ -63,7 +63,7 @@ pub fn governance_scheme(alg: AlgId) -> Option<&'static dyn RootScheme> {
 }
 
 /// The batch signer of an ordering row (5 or 13).
-pub fn attestor(alg: AlgId, seed: &[u8; 32]) -> Option<Box<dyn Attestor>> {
+pub fn attestor(alg: AlgId, seed: &[u8; 32]) -> Option<Box<dyn Attestor + Send>> {
     match alg {
         AlgId::OrderingMlDsa65 => Some(Box::new(MlDsa65Attestor::from_seed(seed))),
         AlgId::OrderingMlDsa87 => Some(Box::new(MlDsa87Attestor::from_seed(seed))),

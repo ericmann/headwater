@@ -48,7 +48,7 @@ fn sizes_match_protocol_table() {
     row(
         AlgId::HybridSeal.name(),
         keys.mlkem_pk.len(),
-        sealed.mlkem_ct.len(),
+        sealed.kem_ct.len(),
         1184,
         1088,
     );

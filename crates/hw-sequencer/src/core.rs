@@ -8,19 +8,23 @@ use hw_crypto::registry::seal;
 use hw_crypto::traits::{Attestor, SealKeyPair};
 use hw_ledger::state::genesis_state;
 use hw_ledger::{Applier, Canonical, State, build_batch_with, verify_and_replay_with};
-use hw_types::alg::AlgId;
+use hw_types::alg;
 use hw_types::batch::{Batch, BatchHeader};
 use hw_types::canon::from_bytes;
 use hw_types::config::Config;
-use hw_types::genesis::{Genesis, MLKEM_CT_LEN, Sealed};
+use hw_types::genesis::{Genesis, Sealed, V1_KEM_CT_LEN};
 use hw_types::records::Envelope;
 use hw_types::reject::Reject;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Bytes a sealed body adds to the envelope it carries: ephemeral key, ML-KEM
-/// ciphertext, nonce, the length prefix and the authentication tag.
-const SEAL_OVERHEAD: u32 = (32 + MLKEM_CT_LEN + 12 + 4 + 16) as u32;
+/// Bytes a sealed body adds to the envelope it carries: ephemeral key, KEM
+/// ciphertext (sizes from the algorithm table), nonce, the length prefix and the
+/// authentication tag.
+fn seal_overhead() -> u32 {
+    let eph = alg::V1_SEAL.classical_ephemeral_len().unwrap_or(0);
+    (eph + V1_KEM_CT_LEN + 12 + 4 + 16) as u32
+}
 
 /// The domain genesis for this configuration.
 pub fn make_genesis(
@@ -32,10 +36,10 @@ pub fn make_genesis(
 ) -> Genesis {
     Genesis {
         domain_label: config.domain.label.clone(),
-        ordering_alg: AlgId::OrderingMlDsa65.to_u8(),
+        ordering_alg: alg::V1_ORDERING.to_u8(),
         ordering_pk: ordering_pk.to_vec(),
-        seal_x25519_pk: seal_keys.x25519_pk,
-        seal_mlkem_pk: seal_keys.mlkem_pk.clone(),
+        seal_classical_pk: *seal_keys.classical_pk(),
+        seal_kem_pk: seal_keys.kem_pk().to_vec(),
         governance,
         threshold: config.governance.threshold,
         created_at,
@@ -162,7 +166,7 @@ impl Sequencer {
         let max = self.config.limits.max_record_bytes;
         let plain;
         let bytes: &[u8] = if sealed {
-            let s: Sealed = from_bytes(body, max.saturating_add(SEAL_OVERHEAD))
+            let s: Sealed = from_bytes(body, max.saturating_add(seal_overhead()))
                 .map_err(|_| Reject::Malformed)?;
             plain = seal().open(&self.seal_keys, &s).ok_or(Reject::Malformed)?;
             &plain

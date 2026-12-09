@@ -157,8 +157,8 @@ pub fn domain_id(genesis: &Genesis) -> DomainId {
     w.str(&genesis.domain_label)
         .u8(genesis.ordering_alg)
         .bytes(&genesis.ordering_pk)
-        .array(&genesis.seal_x25519_pk)
-        .bytes(&genesis.seal_mlkem_pk)
+        .array(&genesis.seal_classical_pk)
+        .bytes(&genesis.seal_kem_pk)
         .count(genesis.governance.len());
     for member in &genesis.governance {
         w.bytes(member);

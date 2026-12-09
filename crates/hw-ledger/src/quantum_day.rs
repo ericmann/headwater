@@ -4,8 +4,8 @@
 
 use crate::hashes::quantum_day_hash;
 use crate::state::State;
-use hw_crypto::registry::root_scheme;
-use hw_types::alg::AlgId;
+use hw_crypto::registry::governance_scheme;
+use hw_types::alg::{self, AlgId};
 use hw_types::records::{Approval, QuantumDay};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
@@ -16,7 +16,7 @@ pub fn effective_at(state: &State, t: u64) -> bool {
 }
 
 fn affected_ok(affected: &[u8]) -> bool {
-    let (a, b) = (AlgId::P256.to_u8(), AlgId::Ed25519.to_u8());
+    let [a, b] = alg::V1_CHAIN_ALGS.map(AlgId::to_u8);
     affected.len() == 2
         && affected.contains(&a)
         && affected.contains(&b)
@@ -24,9 +24,9 @@ fn affected_ok(affected: &[u8]) -> bool {
 }
 
 /// Whether at least `governance.threshold` distinct genesis members signed `digest`
-/// with their ML-DSA-65 keys. Used by every record governance approves.
+/// with their governance keys. Used by every record governance approves.
 pub(crate) fn meets_threshold(state: &State, digest: &[u8; 32], approvals: &[Approval]) -> bool {
-    let Some(scheme) = root_scheme(AlgId::MlDsa65) else {
+    let Some(scheme) = governance_scheme(alg::V1_GOVERNANCE) else {
         return false;
     };
     let mut seen = BTreeSet::new();

@@ -38,6 +38,21 @@ pub enum Role {
     Baseline,
 }
 
+/// PROTO section 12, version 1: the party root rows a version-1 domain accepts.
+pub const V1_ROOT_ALGS: [AlgId; 2] = [AlgId::SlhDsaSha2_128s, AlgId::MlDsa65];
+/// PROTO section 12, version 1: the chain lane rows (the classical ones).
+pub const V1_CHAIN_ALGS: [AlgId; 2] = [AlgId::P256, AlgId::Ed25519];
+/// PROTO section 12, version 1: the static lane rows.
+pub const V1_STATIC_ALGS: [AlgId; 1] = [AlgId::MlDsa44];
+/// PROTO section 12, version 1: the ordering row.
+pub const V1_ORDERING: AlgId = AlgId::OrderingMlDsa65;
+/// PROTO section 12, version 1: the governance row.
+pub const V1_GOVERNANCE: AlgId = AlgId::GovernanceMlDsa65;
+/// PROTO section 12, version 1: the seal row.
+pub const V1_SEAL: AlgId = AlgId::HybridSeal;
+/// Length of the key encapsulation ciphertext of the version-1 seal row (`V1_SEAL`).
+pub const V1_KEM_CT_LEN: usize = 1088;
+
 impl AlgId {
     pub const ALL: [AlgId; 16] = [
         AlgId::SlhDsaSha2_128s,
@@ -202,6 +217,11 @@ impl AlgId {
     /// Classical means `p256` and `ed25519`.
     pub fn is_classical(self) -> bool {
         matches!(self, AlgId::P256 | AlgId::Ed25519)
+    }
+
+    /// True only for the hash-based root row, whose signatures cost about 160 ms.
+    pub fn is_slow_to_sign(self) -> bool {
+        matches!(self, AlgId::SlhDsaSha2_128s)
     }
 
     /// A party root scheme.

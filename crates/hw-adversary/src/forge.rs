@@ -4,12 +4,10 @@
 //! valid as signatures; only the protocol refuses it.
 
 use crate::escrow::Recovered;
-use hw_crypto::mldsa::MlDsa65Attestor;
-use hw_crypto::registry::lane_scheme;
-use hw_crypto::traits::Attestor;
+use hw_crypto::registry::{attestor, lane_scheme};
 use hw_ledger::build::{first_commitment, new_submission};
 use hw_ledger::hashes::{batch_hash, command_hash, delegation_hash, tx_hash};
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId};
 use hw_types::batch::{Entry, Evidence};
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{Authorization, Command, Delegation, DelegationKind, Envelope, Scope};
@@ -172,6 +170,8 @@ pub fn forged_evidence(
 /// header, still naming the source domain, signed by somebody who is not its operator.
 pub fn reattest_with_fresh_key(genuine: &Evidence, seed: &[u8; 32]) -> Evidence {
     let mut forged = genuine.clone();
-    forged.attestation = MlDsa65Attestor::from_seed(seed).attest(&batch_hash(&forged.header));
+    forged.attestation = attestor(alg::V1_ORDERING, seed)
+        .map(|a| a.attest(&batch_hash(&forged.header)))
+        .unwrap_or_default();
     forged
 }
