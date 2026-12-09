@@ -11,9 +11,9 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
 - [x] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
 - [x] P0-06 Vectors with provenance for the new schemes
-- [ ] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
-- [ ] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
-- [ ] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
+- [~] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
+- [x] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
+- [~] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
 - [ ] P0-10 Registry wiring by role and identifier
 - [ ] P0-11 Phase 0 end: quick preflight, push
 - [ ] P1-01 No scheme named outside the algorithm table
@@ -83,3 +83,7 @@ Added p384 (ecdsa, ecdh) and aes-gcm deps (Cargo.lock: +7 packages as spiked), c
 ### P0-06 — 008035c
 
 New vector files: p384/{ecdsa_p384_rfc6979,ecdh_p384}.txt (RFC 6979 A.2.6 sample,test; RFC 5903 8.2), aesgcm/aes256gcm.txt (Wycheproof tc 91,100,130,152), mldsa/mldsa87_{keygen(tg3 51,52),siggen(tg5 63,70 empty ctx; sk is EXPANDED key),sigver(tg5 63,61,64,65)}.txt, mlkem/mlkem1024_{keygen(tg3),encap(tg3 51,52),decap(tg6 96,98)}.txt. extract.py formats added: acvp-mldsa-siggen, acvp-mlkem-encap, wycheproof-aes-gcm (NOT acvp-aes-gcm: ACVP file has no 256-bit keys), rfc6979-p384-sha384, rfc5903-ecdh-p384. vector_provenance.rs KNOWN_FORMATS now 13. check-vectors.sh online: 'check-vectors: ok (6 sources)'; offline ok. Stream tasks read: ecdsa_p384 fields sk,pk(49B compressed),msg,r,s (published s may be high-S); ecdh i,gix,giy,r,grx,gry,girx; aes key,iv,aad,msg,ct,tag,ok(01/00). Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-08 — 960682c
+
+Added MlDsa87Root, MlDsa87Lane, MlDsa65Lane, MlDsa87Attestor, verify_attestation_87 in mldsa.rs (governance uses MlDsa87Root). Tests: mldsa87_kat.rs, 7 tests, all pass; mldsa_kat.rs unchanged. Interpretation: siggen KAT vectors have expanded sk (only deprecated from_expanded accepts it, clippy -D warnings forbids), so siggen verifies the vector signature plus a tampered-bit negative instead of regenerating it. Manual check: none; covered by ./scripts/preflight.sh
