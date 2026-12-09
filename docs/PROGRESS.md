@@ -10,7 +10,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-03 Version 0.4.0, changelog entry, golden protection to S21
 - [x] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
 - [x] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
-- [ ] P0-06 Vectors with provenance for the new schemes
+- [x] P0-06 Vectors with provenance for the new schemes
 - [ ] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
 - [ ] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
 - [ ] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
@@ -79,3 +79,7 @@ Fixtures from v0.3.0 (cb90949) via scratch test in a throwaway worktree (removed
 ### P0-05 — 4603e0a
 
 Added p384 (ecdsa, ecdh) and aes-gcm deps (Cargo.lock: +7 packages as spiked), check-deps.sh and dep_direction.rs lists, AlgId rows 9-15 with Role, role(), by_role(), bare_name(), pk_len/sig_len/classical_pk_len/classical_ephemeral_len/kem_pk_len/kem_ct_len (Option<usize>); is_root/is_chain_lane/is_classical unchanged. Tags DOMAIN_V2, SEAL_V2 (ALL 21). Sealed2 + codec. traits: LaneScheme::candidate_len/keypair_from_candidate defaults, Seal2KeyPair, Seal2. Empty modules ecdsa_p384.rs, seal2.rs. Tests: vocab (4), records (3 sealed2), registry new_rows_have_no_scheme_yet, repo_docs spike_0_4_versions_match_cargo_lock. Interpretation: by_role accepts name() and PROTO bare identifier; 0.4 spike report's per-crate table moved to '## Crate facts' so the Versions parser works; vocab.rs uses include_str! (ledger-purity forbids std::fs in hw-types tests); guide 03 gets 7 rows, 2 tags, PROTO classical sentence (incl. p384) while is_classical stays 0.3 until P1-02. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-06 — 008035c
+
+New vector files: p384/{ecdsa_p384_rfc6979,ecdh_p384}.txt (RFC 6979 A.2.6 sample,test; RFC 5903 8.2), aesgcm/aes256gcm.txt (Wycheproof tc 91,100,130,152), mldsa/mldsa87_{keygen(tg3 51,52),siggen(tg5 63,70 empty ctx; sk is EXPANDED key),sigver(tg5 63,61,64,65)}.txt, mlkem/mlkem1024_{keygen(tg3),encap(tg3 51,52),decap(tg6 96,98)}.txt. extract.py formats added: acvp-mldsa-siggen, acvp-mlkem-encap, wycheproof-aes-gcm (NOT acvp-aes-gcm: ACVP file has no 256-bit keys), rfc6979-p384-sha384, rfc5903-ecdh-p384. vector_provenance.rs KNOWN_FORMATS now 13. check-vectors.sh online: 'check-vectors: ok (6 sources)'; offline ok. Stream tasks read: ecdsa_p384 fields sk,pk(49B compressed),msg,r,s (published s may be high-S); ecdh i,gix,giy,r,grx,gry,girx; aes key,iv,aad,msg,ct,tag,ok(01/00). Manual check: none; covered by ./scripts/preflight.sh
