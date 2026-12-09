@@ -25,7 +25,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [!] P1-07 hw-sim: version-2 worlds
 - [-] P1-08 hw-sim: algorithm workload
 - [-] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
-- [~] P1-10 Mutation pass over the 0.4 ledger code
+- [x] P1-10 Mutation pass over the 0.4 ledger code
 - [ ] P1-11 Phase 1 end: quick preflight and soak, push
 - [ ] P2-01 Config keys and profiles
 - [ ] P2-02 Sequencer: genesis version by configuration
@@ -140,3 +140,7 @@ SKIPPED: depends on P1-07
 ### P1-09 — skipped
 
 SKIPPED: depends on P1-08
+
+### P1-10 — 50d6701
+
+mutants.sh gained MUTANTS_SCOPE=algorithms (test algorithms_scope_mutates_only_the_0_4_files). Pass: 123 mutants, 99 killed, 3 survived, 0 timeouts, 21 unviable, 11 min wall (4 jobs). Survivors (ParamsError Display; DomainParams::accepts Governance/Seal arms) killed by new tests params_errors_name_the_field and accepts_decides_ordering_governance_and_seal_by_the_genesis_row in hw-types/tests/genesis2.rs; rows added under 'Killed by new tests' and a '## 0.4 pass' section in docs/testing/mutants.md; mutants.sh --check: 38 caught. Verify green on the second attempt (first workspace test run hit the 40 minute cap in slow hw-sim tests; environment, not a failure). Manual check: none; covered by ./scripts/preflight.sh
