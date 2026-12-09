@@ -1,6 +1,6 @@
 # Headwater 0.4 — Specification
 
-Version: 0.4 Status: draft, written before 0.3 landed. Re-read section 9 question 1 before flying.
+Version: 0.4 Status: ready to fly. 0.3 landed as `v0.3.0`; section 9 question 1 is answered in section 10.1, and section 10 holds the decisions the owner made before the flight. The flight is headless: nothing in it waits for a person.
 
 The Kūkulu planner reads this file in full and derives the build plan from it. `docs/protocol.md` is the normative protocol; this file cites it as `PROTO §n` and does not restate it. `docs/scenarios.md` lists the demo scenarios. Releases 0.1 to 0.3 are tagged; their specs, plans, reviews and summaries are archived under `docs/flights/` and cited here as `0.3 SPEC`, `0.3 SUMMARY` and so on.
 
@@ -33,7 +33,7 @@ The reason for the flight is that readers who know the CNSA suites will ask what
 - Non-goal: hardware security modules, FIPS 140 validation of any implementation, side-channel analysis beyond what the chosen crates document.
 - Non-goal: migrating a party from one root algorithm to another. `party_id` is the hash of the root key; S26 demonstrates the consequence and no task may make it go away.
 - Non-goal: making an algorithm sunset on a target domain inspect which classical algorithm authorized an unassignment on a peer (PROTO §16).
-- Non-goal: everything 0.3 SPEC section 2 lists as a non-goal, and the video storyboard.
+- Non-goal: everything 0.3 SPEC section 2 lists as a non-goal, the video storyboard and the explainer site in `walkthrough/`, which the owner updates and publishes separately.
 
 ## 3. Engineering principles
 
@@ -190,6 +190,44 @@ A wider hash, which changes every identifier. Root migration between algorithms,
 5. **AES-256-GCM nonce.** `Sealed2` carries a random 12-byte nonce under a key that is fresh per submission, so nonce reuse cannot occur across submissions. Do not add a counter.
 6. **Benchmark run time.** Two profiles roughly double `bench.sh`. If the full run exceeds the 0.3 time budget by more than half, halve `bench.duration_secs` for the `cnsa` profile through its config key in `bench.sh`, record it, and state it under the results table.
 7. **A version-2 genesis with an empty `chain_algs`.** Allowed: a domain that never accepts a classical lane. The quantum day is effective from genesis and no quantum-day record is ever valid on it (`E_BAD_ARGS`). Add a test; no scenario.
+
+## 10. Decisions made before the flight
+
+Made by the owner after 0.3 landed. The planner records each under Decisions in `PLAN.md`, does not reopen them, and writes no task that leaves one for a person.
+
+### 10.1 0.3 as built (answers question 1)
+
+- 0.3 changed no protocol rule. Its fifteen spec issues were readings, and it did not edit `docs/protocol.md`. The stop condition of question 1 does not apply.
+- Where this spec assumed otherwise, 0.3 as built wins: 28 `Reject` codes before `E_ALGORITHM` (29 after); `Scenario` topologies `single`, `network` and `compose-only`; domains `coop`, `bank` and `main`; `NetEnv` and `NetTamper`; the reassignment journal states `Started`, `Unassigned`, `Assigned`, `Refused`, `Reclaimed`, `Failed`; `hw-bench thresholds --only <prefix>`; the `figures` row of `preflight.sh`; claims up to C-85, so the next is C-86; guide pages up to 21, so the profiles page is `22-…`; `bench.reassign_count` is 400 in `config.rs`.
+
+### 10.2 Corrections made to the two owner documents
+
+The copies of `docs/protocol.md` and `docs/scenarios.md` that this spec was written against had dropped a few lines 0.3 settled late. They were restored before the flight, and only 0.4 additions differ from 0.3 as built: the paragraph after rule 12 that exempts the authorizations of an `Assign` from rule 11; the clause of §15.2 step 6 that covers the `Assign` submission's own authorizations; the last sentence of §15.3 step 2; the first bullet of §16; the setup of S14, the actor of the second action of S15, and the two actions and expectations of S19 about the refused assign and the reclaim. If any code, test or golden of 0.3 disagrees with the documents, 0.3 as built wins (principle 29).
+
+### 10.3 Decisions
+
+- **D1. Algorithm identifiers.** `u8(alg)` appears in hashed bytes, so the numbers are fixed here. The nine rows of 0.3 keep 0 to 8. The new rows take the next unused index in the order the new rows appear in PROTO §3, left to right where a cell lists two: 9 `ml-dsa-87` party root; 10 `p384` Chain lane; 11 `ml-dsa-65` Static lane; 12 `ml-dsa-87` Static lane; 13 `ml-dsa-87` ordering attestation; 14 `ml-dsa-87` governance; 15 `p384+ml-kem-1024` sealing. The identifier names a (role, scheme) row, as the existing 5, 6 and 7 do, so the same scheme has one identifier per role it can play. The table lives in `alg.rs` and the guide's cryptography page; a known-answer test pins each number.
+- **D2. An algorithm sunset and `Assign` (question 2 applies; `docs/protocol.md` is not edited).** PROTO §6.1 exempts the authorizations of an `Assign` from rule 11, and §15.2 step 6 refuses only on a `PqOnly` link or an effective quantum day. With per-algorithm retirement, an `Assign` authorized on a lane of a retired algorithm would be accepted whenever the quantum day is not effective, which breaks I14 and breaks the claim that an `E_QUANTUM_DAY` outcome on an `Assign` proves the target recorded `Refused`. Implement this reading: step 6's gate also fires when any authorization of the `Assign` submission is on a lane whose algorithm is retired on this domain at `t`; it then records `Refused` and the outcome is `E_QUANTUM_DAY`, exactly as for an effective quantum day. Tests named `rule_15_2_06_…` cover an `Assign` on a retired lane while another classical algorithm stays in service (refused, reclaimable) and on the surviving lane (accepted); the simulation's I14 covers it too. List it as a spec issue for the owner, who either amends §15.2 step 6 or keeps the reading.
+- **D3. A rejected assign is not resent.** The orchestrator's behaviour for an assign rejected with a code other than `E_UNKNOWN_PARTY` or `E_QUANTUM_DAY` stays as 0.3 built it, because changing it would change the S21 golden. The guide's page on reassignment already states it; add one limitation claim if none covers it.
+- **D4. Canton.** `docs/guide/15-prior-art.md` credits Canton, as 0.3 SPEC 6.10 required. `CLAUDE.md` states the exception. A reviewer does not raise it.
+- **D5. Benchmark hosts.** The first task of Phase 3 re-baselines every threshold key (`[sizes]`, `[full]`, `[quick]`, `[timings]`, `[machine]`) on the build host with the full `bench.sh`, records the machine in `docs/bench/RESULTS.md` (replacing "Machine: unknown") and in `thresholds.toml`, and says in its commit body which claims keep their older host's numbers. Every table that compares profiles uses one host's numbers only.
+- **D6. The explainer site.** `walkthrough/` and `walkthrough.yml` are not touched by this flight.
+- **D7. Golden protection.** The first task of Phase 0 after the spike extends the refusal list of `bless-transcripts.sh` from S1 to S12 to S1 to S21, with its exit-contract test updated.
+- **D8. `CLAUDE.md`.** The 0.4 notes and the corrections of the stale 0.3 lines are already committed. The "`CLAUDE.md` flight notes" of Phase 0 are met; the planner reads the file from disk, extends it only where this spec adds a rule, and never rewrites what is there.
+- **D10. `main` is red when the flight starts.** As in 0.3, the amended documents break tests that compare them with the code: the scenario coverage test (S22 to S26 have no code), the guide test (new codes, tags and §13 limitations the guide does not yet cover), the README limitation table (PROTO §13 has two new entries), and the `Reject` vocabulary test (PROTO lists 29 codes, the enum has 28). The first task makes the baseline green with interim lists that carry a self-check which fails once an entry is no longer needed, in the manner of 0.3's `NOT_YET_BUILT` and `PENDING_GUIDE_SECTIONS`, and the tasks that build each thing remove its entry. It adds nothing else and weakens no test.
+- **D9. Owed checks from 0.3.** Reading `docs/spikes/daml-lf.md` and looking at the figures are not carried into 0.4. The figures are covered by `./scripts/figures.sh` and `check-docs.sh`.
+
+### 10.4 Planning guidance for the length of the flight
+
+A task's verification takes about fifteen minutes whatever its size, and 0.3's 75 tasks ran about 24 hours, almost all of it waiting on commands. So:
+
+- Aim for 40 to 50 tasks. Combine a type, its tests and its guide line into one task wherever a single verify can cover them; the rule that tests ship with the code stands.
+- Use streams. After one serial task that adds the dependencies, module declarations and registry entries, run the P-384, ML-DSA-87 and ML-KEM-1024 with AES-256-GCM schemes as parallel streams touching only `hw-crypto` files and vector directories. Run the guide pages, figures and spike report as a stream in Phase 3.
+- Give a compose-based `extraVerify` a `from` task so it starts when a task can change scenario behaviour, not before. Do not weaken a phase-end gate.
+
+### 10.5 Halts, and what stays human
+
+A task blocks only when: no acceptable crate exists for a scheme (section 6.1); a protocol conflict cannot be settled by question 2 or D2; Docker is not running; the push fails because the signing agent is locked, which is logged and not worked around. Nothing else halts. The summary's list of what a human still owes holds only the merge, the tag and the release, the paper's own text, and the owner's decision under D2.
 
 ## Appendix: mockups and fixtures
 
