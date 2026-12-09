@@ -48,7 +48,7 @@ The algorithms `p256` and `ed25519`: those a quantum computer is assumed to brea
 
 ### command
 
-What a submission asks the ledger to do: create a contract from a template, or exercise a choice on a contract (`PROTO §5`).
+What a submission asks the ledger to do: create a contract from a template, exercise a choice on a contract, or unassign, assign or reclaim a contract between domains (`PROTO §5`).
 
 ### commitment
 
@@ -112,7 +112,7 @@ The Merkle root over the hashes of a batch's entries (`PROTO §8`).
 
 ### envelope
 
-What the ordering service orders: a registration, a delegation, a revocation, a submission or a quantum day (`PROTO §5`).
+What the ordering service orders: a registration, a delegation, a revocation, a submission, a quantum day or a domain link (`PROTO §5`).
 
 ### escrow
 
@@ -126,13 +126,17 @@ An entry, its index and Merkle path, its batch header and the attestation, which
 
 Anyone who checks an evidence bundle offline with only the ordering public key (`PROTO §8`).
 
+### federated ledger
+
+A set of independently governed domains that synchronize only through the links their operators choose. It is not federated Byzantine agreement: no vote is taken across domains (`PROTO §14`).
+
 ### genesis
 
 The record that fixes a domain: its label, the ordering key and algorithm, the sealing public keys, the governance keys, the governance threshold and the creation time (`PROTO §12`).
 
 ### governance member
 
-The holder of one of the ML-DSA-65 keys listed in genesis. A quantum-day record needs the signatures of at least `governance.threshold` distinct members (`PROTO §9`).
+The holder of one of the ML-DSA-65 keys listed in genesis. A quantum-day record or a domain link needs the signatures of at least `governance.threshold` distinct members of the domain it is ordered on (`PROTO §9`, `PROTO §14.2`).
 
 ### holder rule
 
@@ -188,7 +192,7 @@ The person who runs the stack and the `hw` commands. The operator has no special
 
 ### ordering service
 
-The one process that assigns record time, orders envelopes, builds and attests batches and decides each outcome by running the ledger (`PROTO §7`, `PROTO §8`). The same process as the sequencer.
+The one process of a domain that assigns record time, orders envelopes, builds and attests batches and decides each outcome by running the ledger (`PROTO §7`, `PROTO §8`). The same process as the sequencer.
 
 ### outcome
 
@@ -196,7 +200,7 @@ The result of applying one envelope: `Accepted`, or `Rejected` with a rejection 
 
 ### participant
 
-The process that holds the root keys and the lane seeds of the parties it serves, signs for them, submits to the ordering service and replays every batch (`PROTO §8`). The demonstration stack runs three, `a`, `b` and `c`.
+The process that holds the root keys and the lane seeds of the parties it serves, signs for them, submits to the ordering service and replays every batch (`PROTO §8`). It follows one or more domains. The demonstration stacks run three, `a`, `b` and `c`.
 
 ### party
 
@@ -312,11 +316,11 @@ The delay, `adversary.tau_ms`, between a public key appearing and the adversary 
 
 ### template
 
-A contract type, written in Rust and registered at build time: its argument type, signatories, observers, optional amount and choices (`PROTO §10`).
+A contract type, written in Rust and registered at build time: its argument type, signatories, observers, optional amount, reassigners and choices (`PROTO §10`).
 
 ### treasury member
 
-A party named in the `members` list of a `Treasury` contract. Members propose, approve, execute and expire proposals (`PROTO §10`).
+A party named in the `members` list of a `Treasury` contract. Members propose, approve, execute, expire and renew proposals (`PROTO §10`).
 
 ### treasury party
 
