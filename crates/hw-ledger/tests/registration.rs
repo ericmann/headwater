@@ -78,12 +78,12 @@ fn rule_4_1_label_too_long_is_malformed() {
 }
 
 #[test]
-fn rule_4_1_non_root_algorithm_is_malformed() {
+fn rule_4_1_non_root_algorithm_is_e_algorithm() {
     let mut st = state();
     for alg in [2u8, 3, 4, 5, 6, 7, 8, 9, 255] {
         let mut r = reg(AlgId::MlDsa65, 1, "a");
         r.root_alg = alg;
-        assert_eq!(run(&mut st, r), Outcome::Rejected(Reject::Malformed));
+        assert_eq!(run(&mut st, r), Outcome::Rejected(Reject::Algorithm));
     }
 }
 

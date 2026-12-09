@@ -18,7 +18,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-11 Phase 0 end: quick preflight, push
 - [x] P1-01 No scheme named outside the algorithm table
 - [x] P1-02 Roles, profiles, Genesis2 and DomainParams
-- [ ] P1-03 The ledger reads DomainParams; E_ALGORITHM
+- [~] P1-03 The ledger reads DomainParams; E_ALGORITHM
 - [ ] P1-04 Per-algorithm retirement and the algorithm sunset
 - [ ] P1-05 DomainLink2 and the peer's ordering algorithm
 - [ ] P1-06 Apply properties and the record size on the cnsa profile

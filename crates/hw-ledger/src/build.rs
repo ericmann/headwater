@@ -10,7 +10,7 @@ use crate::hashes::{
 use hw_crypto::lane_key::{commit, derive_lane_key};
 use hw_crypto::registry::{governance_scheme, lane_scheme};
 use hw_crypto::traits::{KeyPair, RootScheme};
-use hw_types::alg::{self, AlgId};
+use hw_types::alg::{AlgId, Role};
 use hw_types::batch::Evidence;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
@@ -256,6 +256,17 @@ pub fn new_quantum_day(
     }
 }
 
+/// The governance scheme a member's key pair belongs to: the governance row whose public
+/// key size the pair has, so one function signs for a domain of either parameter set.
+fn governance_signer(keys: &KeyPair) -> Option<&'static dyn RootScheme> {
+    AlgId::ALL
+        .iter()
+        .copied()
+        .filter(|a| a.role() == Role::Governance)
+        .find(|a| a.pk_len() == Some(keys.pk.len()))
+        .and_then(governance_scheme)
+}
+
 /// One governance member's approval of the record described by the arguments.
 pub fn approve_quantum_day(
     member: u32,
@@ -266,7 +277,7 @@ pub fn approve_quantum_day(
     nonce: [u8; 16],
 ) -> Approval {
     let q = new_quantum_day(domain, effective_record_time, affected, nonce, Vec::new());
-    let sig = governance_scheme(alg::V1_GOVERNANCE)
+    let sig = governance_signer(keys)
         .and_then(|s| s.sign(&keys.sk, &quantum_day_hash(&q)))
         .unwrap_or_default();
     Approval { member, sig }
@@ -292,7 +303,7 @@ pub fn new_domain_link(
 
 /// Add one governance member's approval to a link record.
 pub fn approve_domain_link(link: &mut DomainLink, member: u32, keys: &KeyPair) {
-    let sig = governance_scheme(alg::V1_GOVERNANCE)
+    let sig = governance_signer(keys)
         .and_then(|s| s.sign(&keys.sk, &domain_link_hash(link)))
         .unwrap_or_default();
     link.approvals.push(Approval { member, sig });

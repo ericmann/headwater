@@ -7,7 +7,7 @@ use hw_types::tags;
 use std::collections::BTreeSet;
 
 /// PROTO section 6.3, in order.
-const PROTO_CODES: [&str; 28] = [
+const PROTO_CODES: [&str; 29] = [
     "E_WRONG_DOMAIN",
     "E_UNKNOWN_PARTY",
     "E_UNKNOWN_DELEGATION",
@@ -36,11 +36,12 @@ const PROTO_CODES: [&str; 28] = [
     "E_UNKNOWN_DOMAIN",
     "E_NOT_REASSIGNABLE",
     "E_BAD_EVIDENCE",
+    "E_ALGORITHM",
 ];
 
 #[test]
 fn reject_strings_match_protocol_list() {
-    assert_eq!(Reject::ALL.len(), 28);
+    assert_eq!(Reject::ALL.len(), 29);
     for (r, want) in Reject::ALL.iter().zip(PROTO_CODES) {
         assert_eq!(r.as_str(), want);
         assert_eq!(r.to_string(), want);
@@ -57,12 +58,13 @@ fn reject_index_roundtrip() {
     assert_eq!(Reject::UnknownDomain.index(), 26);
     assert_eq!(Reject::NotReassignable.index(), 27);
     assert_eq!(Reject::BadEvidence.index(), 28);
+    assert_eq!(Reject::Algorithm.index(), 29);
     for (i, r) in Reject::ALL.iter().enumerate() {
         assert_eq!(r.index() as usize, i + 1);
         assert_eq!(Reject::from_index(r.index()), Some(*r));
     }
     assert_eq!(Reject::from_index(0), None);
-    assert_eq!(Reject::from_index(29), None);
+    assert_eq!(Reject::from_index(30), None);
 }
 
 #[test]
@@ -76,7 +78,11 @@ fn outcome_u8_roundtrip() {
         assert_eq!(Outcome::from_u8(o.to_u8()), Some(o));
         assert_eq!(o.to_string(), r.as_str());
     }
-    assert_eq!(Outcome::from_u8(29), None);
+    assert_eq!(
+        Outcome::from_u8(29),
+        Some(Outcome::Rejected(Reject::Algorithm))
+    );
+    assert_eq!(Outcome::from_u8(30), None);
 }
 
 /// The sixteen rows: (index, role, name as `name()` writes it, identifier as PROTO section 3 writes it).

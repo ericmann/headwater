@@ -217,7 +217,7 @@ fn chain_lane_algorithm_must_be_classical() {
     let p = register(&mut st, 1);
     for alg in [AlgId::MlDsa44.to_u8(), AlgId::MlDsa65.to_u8(), 200] {
         let kind = DelegationKind::Chain { alg, c1: [0; 32] };
-        assert_eq!(go(&mut st, &p, kind), rejected(Reject::Malformed));
+        assert_eq!(go(&mut st, &p, kind), rejected(Reject::Algorithm));
     }
 }
 
@@ -230,7 +230,7 @@ fn static_pk(alg: AlgId) -> Vec<u8> {
 fn rule_4_2_static_requires_configured_algorithm() {
     let mut st = state_with(&Config::default());
     let p = register(&mut st, 1);
-    let alg = st.rules.static_lane_alg;
+    let alg = st.params.static_algs[0].to_u8();
     let a = AlgId::from_u8(alg).unwrap();
     let ok = DelegationKind::Static {
         alg,
@@ -262,7 +262,7 @@ fn rule_4_2_static_requires_configured_algorithm() {
         },
     );
     prm.nonce = [5; 16];
-    assert_eq!(run(&mut st, deleg(&p, prm)), rejected(Reject::Malformed));
+    assert_eq!(run(&mut st, deleg(&p, prm)), rejected(Reject::Algorithm));
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn rule_4_2_classical_static_needs_allow_flag() {
     };
     let mut st = state_with(&Config::default());
     let p = register(&mut st, 1);
-    assert_eq!(go(&mut st, &p, kind()), rejected(Reject::Malformed));
+    assert_eq!(go(&mut st, &p, kind()), rejected(Reject::Algorithm));
     let mut cfg = Config::default();
     cfg.bench.allow_classical_static = true;
     let mut st = state_with(&cfg);

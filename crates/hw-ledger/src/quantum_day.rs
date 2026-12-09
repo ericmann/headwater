@@ -26,7 +26,7 @@ fn affected_ok(affected: &[u8]) -> bool {
 /// Whether at least `governance.threshold` distinct genesis members signed `digest`
 /// with their governance keys. Used by every record governance approves.
 pub(crate) fn meets_threshold(state: &State, digest: &[u8; 32], approvals: &[Approval]) -> bool {
-    let Some(scheme) = governance_scheme(alg::V1_GOVERNANCE) else {
+    let Some(scheme) = governance_scheme(state.params.governance_alg) else {
         return false;
     };
     let mut seen = BTreeSet::new();

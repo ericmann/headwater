@@ -4,6 +4,7 @@ use hw_crypto::hash::h;
 use hw_ledger::hashes::{contract_id, delegation_id, domain_id};
 use hw_ledger::state::{Lane, PartyRecord, genesis_state};
 use hw_ledger::state_digest;
+use hw_types::alg::AlgId;
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
@@ -71,7 +72,8 @@ fn genesis_state_takes_domain_and_rules_from_genesis_and_config() {
     assert_eq!(s.rules.governance_threshold, g.threshold);
     assert_eq!(s.rules.min_notice_ms, 99);
     assert!(s.rules.allow_classical_static);
-    assert_eq!(s.rules.static_lane_alg, 4);
+    assert_eq!(s.params.static_algs, vec![AlgId::MlDsa44]);
+    assert_eq!(s.params.version, 1);
     assert_eq!(s.governance, g.governance);
     assert!(s.parties.is_empty() && s.lanes.is_empty() && s.contracts.is_empty());
     assert_eq!(s.quantum_day, None);

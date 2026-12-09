@@ -181,5 +181,7 @@ fn entry_outcome_zero_is_accepted() {
     e.outcome = 28;
     assert_eq!(e.outcome(), Some(Outcome::Rejected(Reject::BadEvidence)));
     e.outcome = 29;
+    assert_eq!(e.outcome(), Some(Outcome::Rejected(Reject::Algorithm)));
+    e.outcome = 30;
     assert_eq!(e.outcome(), None);
 }

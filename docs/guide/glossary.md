@@ -248,7 +248,7 @@ The `u64` count of microseconds since the Unix epoch that the ordering service a
 
 ### rejection code
 
-One of the 28 closed, stable strings that name why an envelope was rejected, from `E_WRONG_DOMAIN` to `E_BAD_EVIDENCE` (`PROTO §6.3`).
+One of the 29 closed, stable strings that name why an envelope was rejected, from `E_WRONG_DOMAIN` to `E_ALGORITHM` (`PROTO §6.3`).
 
 ### revocation
 

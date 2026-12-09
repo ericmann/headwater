@@ -408,3 +408,90 @@ impl Net {
         }
     }
 }
+
+/// A single domain whose genesis is version 2: it states the algorithms it accepts, its
+/// ordering key signs under `ordering_alg` and its governance keys are `governance_alg`.
+pub struct V2Domain {
+    pub state: State,
+    pub genesis: hw_types::genesis::Genesis2,
+    pub attestor: Box<dyn Attestor + Send>,
+    pub governance: Vec<KeyPair>,
+    pub now: u64,
+    pub prev: Option<BatchHeader>,
+}
+
+/// The `cnsa` profile as parameters; tests edit the lists and rows they care about.
+pub fn cnsa_params() -> hw_types::genesis::DomainParams {
+    use hw_types::alg::{Profile, Role};
+    let p = Profile::Cnsa;
+    hw_types::genesis::DomainParams {
+        version: 2,
+        domain_label: "v2".into(),
+        ordering_alg: p.row(Role::Ordering),
+        ordering_pk: Vec::new(),
+        governance_alg: p.row(Role::Governance),
+        governance: Vec::new(),
+        threshold: THRESHOLD,
+        seal_alg: p.row(Role::Seal),
+        seal_classical_pk: vec![4; 49],
+        seal_kem_pk: vec![5],
+        root_algs: vec![p.row(Role::Root)],
+        chain_algs: vec![p.row(Role::ChainLane)],
+        static_algs: vec![p.row(Role::StaticLane)],
+        created_at: START,
+    }
+}
+
+/// A version-2 domain for `params`: the ordering and governance keys are made here from
+/// fixed seeds under the algorithms `params` names; the key fields of `params` are ignored.
+pub fn v2_domain(params: &hw_types::genesis::DomainParams) -> V2Domain {
+    use hw_crypto::registry::{attestor, governance_scheme};
+    use hw_ledger::hashes::domain_id_v2;
+    use hw_ledger::state::genesis_state_params;
+    use hw_types::genesis::{DomainParams, Genesis2};
+    let attestor = attestor(params.ordering_alg, &[60; 32]).unwrap();
+    let scheme = governance_scheme(params.governance_alg).unwrap();
+    let governance: Vec<KeyPair> = (0..GOVERNANCE_MEMBERS)
+        .map(|m| scheme.keygen(&vec![120 + m; scheme.seed_len()]).unwrap())
+        .collect();
+    let ids = |v: &[AlgId]| v.iter().map(|a| a.to_u8()).collect::<Vec<u8>>();
+    let genesis = Genesis2 {
+        domain_label: params.domain_label.clone(),
+        ordering_alg: params.ordering_alg.to_u8(),
+        ordering_pk: attestor.public_key(),
+        seal_alg: params.seal_alg.to_u8(),
+        seal_classical_pk: params.seal_classical_pk.clone(),
+        seal_kem_pk: params.seal_kem_pk.clone(),
+        governance_alg: params.governance_alg.to_u8(),
+        governance: governance.iter().map(|k| k.pk.clone()).collect(),
+        threshold: params.threshold,
+        root_algs: ids(&params.root_algs),
+        chain_algs: ids(&params.chain_algs),
+        static_algs: ids(&params.static_algs),
+        created_at: params.created_at,
+    };
+    let built = DomainParams::try_from(&genesis).unwrap();
+    V2Domain {
+        state: genesis_state_params(domain_id_v2(&genesis), &built, &Config::default()),
+        genesis,
+        attestor,
+        governance,
+        now: params.created_at,
+        prev: None,
+    }
+}
+
+impl V2Domain {
+    /// Order one envelope into an attested batch of its own; the batch and its outcome.
+    pub fn order(&mut self, envelope: Envelope) -> (Outcome, hw_types::batch::Batch) {
+        self.now += 1;
+        let batch = build_batch(
+            &mut self.state,
+            self.prev.as_ref(),
+            vec![(self.now, envelope)],
+            self.attestor.as_ref(),
+        );
+        self.prev = Some(batch.header.clone());
+        (batch.entries[0].outcome().unwrap(), batch)
+    }
+}
