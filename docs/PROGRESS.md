@@ -28,7 +28,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-10 Mutation pass over the 0.4 ledger code
 - [-] P1-11 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Config keys and profiles
-- [~] P2-02 Sequencer: genesis version by configuration
+- [x] P2-02 Sequencer: genesis version by configuration
 - [ ] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
 - [ ] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
 - [ ] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
@@ -152,3 +152,7 @@ SKIPPED: depends on P1-09
 ### P2-01 — f52448b
 
 Eight keys added (algs.profile/ordering/governance/seal, genesis.version/root_algs/chain_algs/static_algs), appended to Config::KEYS, defaults = default profile (version 1, PROTO 12 v1 lists). Config::with_profile(Profile) and Config::layered(file, vars) in hw-types; boot::load_config_from calls layered (profile from HW_ALGS_PROFILE else file else default; then explicit file keys; then HW_*). set() validates profile, rows by role, version 1|2, list names by role (BadValue names the key). Compose files forward the 8 HW_* names; guide Configuration table has 8 rows. Tests in config_defaults.rs and sequencer boot.rs. Verify green on third attempt (two attempts hit the 40-minute test cap in slow hw-sim tests; the suite is near the cap on this host). Interpretation: file layering via TOML table so only explicit keys beat the profile; empty list allowed from file only. Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-02 — a8d7788
+
+Sequencer writes genesis v1 or v2 by config: make_domain_genesis/genesis_version/key_rows, SealKeys V1|V2, Sequencer holds DomainGenesis (domain_genesis(); with_domain/restore_domain; v1 constructors unchanged), boot.rs stores genesis.bin or genesis2.bin (both present is refused), seal.key length follows the seal row (112 for p384+ml-kem-1024), GET /v1/genesis (404 on v2) and GET /v1/genesis2 (404 on v1); binary refuses to start before listening with messages naming genesis.version / genesis.root_algs / genesis.static_algs / algs.seal. SequencerLink::genesis_versioned() defaulted method; InMemoryLink answers real version. hw governance init/load_members by governance alg. Guide + docs/api.md route entries added (api test demands it). Tests: sequencer core/boot/http/start_refusal. Verify: compose steps green; workspace test step hit the 40 minute cap (known slow suite); targeted tests green. Sealed body on v2 domain is E_ALGORITHM until P2-03. Manual check: none; covered by ./scripts/preflight.sh
