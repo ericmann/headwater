@@ -9,7 +9,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-02 Spike: crates for P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM
 - [x] P0-03 Version 0.4.0, changelog entry, golden protection to S21
 - [x] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
-- [ ] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
+- [x] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
 - [ ] P0-06 Vectors with provenance for the new schemes
 - [ ] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
 - [ ] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
@@ -75,3 +75,7 @@ Workspace version 0.4.0 (Cargo.lock: only the ten workspace packages changed). C
 ### P0-04 — c043abe
 
 Fixtures from v0.3.0 (cb90949) via scratch test in a throwaway worktree (removed): batches-0.3.log (7 sections: s1, s15 coop/bank/main, s19 coop/bank/main) + digests, genesis-v1-0.3.bin, domain-link-0.3.bin/.txt, sealed-0.3.bin/.txt, SOURCE.md 0.3 section. Tests replay_0_3.rs (2) and version_freeze.rs (3) pass; log covers DomainLink, QuantumDay, Unassign, Assign, Reclaim and a rejected entry. replay_0_3 names Genesis.ordering_pk (as replay_0_2 does; not renamed by P1-01). Uses only SealKeyPair fields x25519_pk/mlkem_pk (stay). Never edit these two test files. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-05 — 4603e0a
+
+Added p384 (ecdsa, ecdh) and aes-gcm deps (Cargo.lock: +7 packages as spiked), check-deps.sh and dep_direction.rs lists, AlgId rows 9-15 with Role, role(), by_role(), bare_name(), pk_len/sig_len/classical_pk_len/classical_ephemeral_len/kem_pk_len/kem_ct_len (Option<usize>); is_root/is_chain_lane/is_classical unchanged. Tags DOMAIN_V2, SEAL_V2 (ALL 21). Sealed2 + codec. traits: LaneScheme::candidate_len/keypair_from_candidate defaults, Seal2KeyPair, Seal2. Empty modules ecdsa_p384.rs, seal2.rs. Tests: vocab (4), records (3 sealed2), registry new_rows_have_no_scheme_yet, repo_docs spike_0_4_versions_match_cargo_lock. Interpretation: by_role accepts name() and PROTO bare identifier; 0.4 spike report's per-crate table moved to '## Crate facts' so the Versions parser works; vocab.rs uses include_str! (ledger-purity forbids std::fs in hw-types tests); guide 03 gets 7 rows, 2 tags, PROTO classical sentence (incl. p384) while is_classical stays 0.3 until P1-02. Manual check: none; covered by ./scripts/preflight.sh
