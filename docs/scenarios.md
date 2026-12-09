@@ -88,7 +88,7 @@ Transcript format, one event per line:
 ## S9: moving the date
 
 - Setup: a pending quantum day at T.
-- Action: governance signs a second record at T' earlier than T (still honouring the notice period).
+- Action: governance signs a second record at T' earlier than T (still honoring the notice period).
 - Expect: `Accepted`; classical submissions are rejected from T', not T.
 - Action: after T', governance signs a record with a later time.
 - Expect: `E_DUPLICATE`.

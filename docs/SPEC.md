@@ -23,6 +23,7 @@ The reason for the flight is that readers who know the CNSA suites will ask what
 - Goal: vectors with provenance for every new algorithm (section 6.2).
 - Goal: benchmark measurements for both profiles, sizes gated exactly, and a profile comparison table in `docs/bench/RESULTS.md` (section 6.5).
 - Goal: the simulation runs every seed's workload on a version-2 genesis for half its seeds and checks I1 to I12 plus I13 and I14 (section 6.4).
+- Goal: the explainer site in `walkthrough/` catches up with 0.3 and covers 0.4, with every number it shows tied to a claim and checked by a test (section 6.7).
 - Goal: claims, guide, README, API reference, changelog and evidence export cover everything above. The glossary and guide adopt **confluence** and **watershed** as PROTO §14.1 now defines them.
 - Non-goal: any change to the encoding or meaning of a record, rule or rejection code that 0.1 to 0.3 wrote. A version-1 genesis behaves exactly as in 0.3. Batch logs written by 0.2 and by 0.3 replay to the same digests, and tests prove both against committed logs.
 - Non-goal: changing S1 to S21, their `Expect:` lines or their goldens. Principle 23 of 0.3 SPEC now covers S1 to S21.
@@ -33,16 +34,16 @@ The reason for the flight is that readers who know the CNSA suites will ask what
 - Non-goal: hardware security modules, FIPS 140 validation of any implementation, side-channel analysis beyond what the chosen crates document.
 - Non-goal: migrating a party from one root algorithm to another. `party_id` is the hash of the root key; S26 demonstrates the consequence and no task may make it go away.
 - Non-goal: making an algorithm sunset on a target domain inspect which classical algorithm authorized an unassignment on a peer (PROTO §16).
-- Non-goal: everything 0.3 SPEC section 2 lists as a non-goal, the video storyboard and the explainer site in `walkthrough/`, which the owner updates and publishes separately.
+- Non-goal: everything 0.3 SPEC section 2 lists as a non-goal, and the video storyboard. The explainer site's publishing workflow `walkthrough.yml` is not changed and is not dispatched by any task.
 
 ## 3. Engineering principles
 
 Principles 1 to 25 of the earlier specs stand, and every constraint in `docs/flights/headwater-0-3/kukulu.json` carries over with its fixtures. New rules:
 
-26. **No algorithm is named outside its table.** Under `crates/`, outside `hw-crypto` and `crates/hw-types/src/alg.rs`, no source line matches a scheme name as a string or identifier fragment (`p256`, `p384`, `ed25519`, `mldsa`, `ml-dsa`, `slhdsa`, `slh-dsa`, `mlkem`, `ml-kem`, `x25519`), except in tests, benchmarks, scenario code under `crates/hw-cli/src/demo/`, and `config.rs` defaults. Code asks a role and an identifier for a size, a verifier or a signer. A constraint enforces it, with fixtures. If 0.3 code violates this, the first task of Phase 1 fixes it without changing behaviour.
+26. **No algorithm is named outside its table.** Under `crates/`, outside `hw-crypto` and `crates/hw-types/src/alg.rs`, no source line matches a scheme name as a string or identifier fragment (`p256`, `p384`, `ed25519`, `mldsa`, `ml-dsa`, `slhdsa`, `slh-dsa`, `mlkem`, `ml-kem`, `x25519`; matched case-insensitively with `_` and `-` ignored, so `AlgId::P256` and `MlDsa` count), except in tests, benchmarks, scenario code under `crates/hw-cli/src/demo/`, and `config.rs` defaults. Code asks a role and an identifier for a size, a verifier or a signer. A constraint enforces it, with fixtures. If 0.3 code violates this, the first task of Phase 1 fixes it without changing behavior.
 27. **Sizes come from the algorithm table.** No literal 32, 33, 49, 64, 96, 1088, 1568, 2420, 3309 or 4627 sizes a key, signature or ciphertext buffer outside `hw-crypto` and `alg.rs`. Reviewer-enforced.
 28. **A vector before a use.** An algorithm is not wired into the ledger until its known-answer tests pass against vectors committed with a `SOURCE.toml` entry (0.2 SPEC section 6.2).
-29. **Version 1 is frozen.** The decoding, identifier and behaviour of a version-1 genesis, a `DomainLink` and a `Sealed` are covered by tests against bytes committed from the `v0.3.0` tag, and those tests are not edited in this flight.
+29. **Version 1 is frozen.** The decoding, identifier and behavior of a version-1 genesis, a `DomainLink` and a `Sealed` are covered by tests against bytes committed from the `v0.3.0` tag, and those tests are not edited in this flight.
 
 ## 4. Architecture
 
@@ -74,7 +75,7 @@ Existing keys stand. `algs.root`, `algs.lane` and `algs.static_lane` accept the 
 | `algs.ordering` | by profile | Sequencer: `ml-dsa-65` or `ml-dsa-87` |
 | `algs.governance` | by profile | Sequencer: `ml-dsa-65` or `ml-dsa-87` |
 | `algs.seal` | by profile | Sequencer: `x25519+ml-kem-768` or `p384+ml-kem-1024` |
-| `genesis.version` | `1` | Sequencer: `1` or `2`. Must be `2` when any chosen algorithm is not available to a version-1 genesis; the sequencer refuses to start otherwise, with a message naming the key |
+| `genesis.version` | `1` under `default`, `2` under `cnsa` | Sequencer: `1` or `2`. Must be `2` when any chosen algorithm is not available to a version-1 genesis; the sequencer refuses to start otherwise, with a message naming the key |
 | `genesis.root_algs`, `genesis.chain_algs`, `genesis.static_algs` | by profile | Sequencer, version 2 only: comma-separated identifiers. `default`: the lists PROTO §12 gives for version 1. `cnsa`: `ml-dsa-87`; `p384`; `ml-dsa-87` |
 
 `limits.max_record_bytes` must admit the largest record under the `cnsa` profile: a `Reclaim` on an `ml-dsa-87` lane nesting two evidence bundles attested with ML-DSA-87. Measure it and apply the rule 0.3 SPEC section 5 gave.
@@ -85,9 +86,9 @@ Committed data files: vectors and `SOURCE.toml` entries for the new schemes; `cr
 
 ### 6.1 Crate decision
 
-Phase 0 opens with a spike in the manner of 0.1's `P0-crypto-crates.md`: for ECDSA and ECDH on P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM, name the crate and exact version, confirm it builds under the workspace toolchain with `--locked`, passes one published vector, has no `unsafe` the workspace rules forbid, and is licence-compatible with Apache-2.0 under `check-deps.sh`. ⚠️ ASSUMPTION: the crate families 0.1 chose already provide ML-DSA-87 and ML-KEM-1024 as parameter sets, and a sibling crate of the P-256 one provides P-384. If a scheme has no acceptable crate, the spike says so, that scheme's tasks are marked blocked, and the flight continues with the rest; do not vendor or write an implementation.
+Phase 0 opens with a spike in the manner of 0.1's `P0-crypto-crates.md`: for ECDSA and ECDH on P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM, name the crate and exact version, confirm it builds under the workspace toolchain with `--locked`, passes one published vector, has no `unsafe` the workspace rules forbid, and is license-compatible with Apache-2.0 under `check-deps.sh`. ⚠️ ASSUMPTION: the crate families 0.1 chose already provide ML-DSA-87 and ML-KEM-1024 as parameter sets, and a sibling crate of the P-256 one provides P-384. If a scheme has no acceptable crate, the spike says so, that scheme's tasks are marked blocked, and the flight continues with the rest; do not vendor or write an implementation.
 
-Record in the spike which of these implementations document constant-time behaviour and which do not. That table goes into the guide's cryptography page verbatim.
+Record in the spike which of these implementations document constant-time behavior and which do not. That table goes into the guide's cryptography page verbatim.
 
 ### 6.2 Vectors
 
@@ -135,11 +136,23 @@ Profile becomes a dimension of the existing measurements. `bench.sh` runs each m
 
 Claims from the next free id for every new property and number. New limitation claims for each PROTO §13 addition. The README gains a "Profiles" section with the comparison table's headline rows and the sentence about `H` from section 2. Guide: the cryptography, identity-and-lanes, quantum-day, limitations and running pages are updated; one new page on profiles and algorithm sunset, with a `sequenceDiagram` for a sunset; the glossary gains profile, algorithm sunset, retirement time, confluence and watershed, and "shared domain" becomes a pointer to confluence. `docs/figures/` gains `algorithm-sunset.mmd`, and `network-topology.mmd` relabels the shared domain as a confluence. `CHANGELOG.md` gets `## [0.4.0]` with `Breaking: no` if a 0.3 deployment runs unchanged on 0.4 binaries and `Breaking: yes` otherwise, with the reason. Workspace version `0.4.0`.
 
+### 6.7 The explainer site
+
+`walkthrough/` (`index.html`, `app.js`, `style.css`) is a static page published by hand through `walkthrough.yml`. It was not updated for 0.3. This flight edits only those three files and one test, and keeps the page's plain voice, its scroll scenes, its phone layout and its accessibility labels.
+
+- Catch-up for 0.3: one scene in which independently governed domains link and a contract moves from one to another, using "federated" as PROTO §14.1 and the guide define it.
+- For 0.4: the signature-size bars gain P-384 and ML-DSA-87; one scene says that each domain chooses its own algorithms, that a profile is only a convenience of configuration, that `H` does not change, and that a domain can retire one curve and keep another. The profile is described only as following the CNSA suites' signature and key-establishment choices.
+- Every number the new or changed parts show comes from `docs/CLAIMS.md` or `docs/bench/RESULTS.md` and sits in an element carrying `data-claim="C-nn"`. A test in `crates/hw-crypto/tests/repo_docs.rs` (a directory that triggers no compose run) fails when a `data-claim` names a claim that does not exist, when the number shown is not in that claim's text, when the page holds the retired working title or the word "contemporary", or when it names a network, a company or a production ledger.
+- American English throughout.
+- The page is published only by the owner after the merge, with `gh workflow run walkthrough.yml --ref main`.
+
 ## 7. Commands
 
 The commands of 0.3 SPEC section 7 stand unchanged. Additions:
 
 - `demo.sh` chooses among three compose topologies by scenario id; `demo.sh all` runs S1 to S26.
+- `hw quantum-day schedule` and `hw governance quantum-day` gain `--algs <list>` (names such as `p256,ed25519`, or identifiers). Its default is every classical algorithm in the target domain's `DomainParams`, which on a version-1 genesis is `p256` and `ed25519`, so 0.3 invocations behave as before.
+- `hw evidence verify` takes the ordering public key as before and infers the attestation algorithm from its length (1,952 bytes is `ml-dsa-65`, 2,592 bytes is `ml-dsa-87`); `--ordering-alg <name>` overrides it.
 - `smoke.sh` also brings up `compose.cnsa.yaml` and checks that `hw status` on each participant reports the `cnsa` algorithms read from genesis.
 - `recovery.sh` repeats its participant-restart case on the `cnsa` domain.
 - `bench.sh --quick` runs both profiles; `hw-bench check` gates both.
@@ -171,7 +184,7 @@ Ends with: `./scripts/preflight.sh` green; S1 to S21 goldens untouched.
 
 ### Phase 3: numbers, claims, guide
 
-The measurements of section 6.5, thresholds, one evidence run. Claims, README, guide, figures, `docs/api.md`. Then `fresh-clone.sh` and one CI dispatch.
+The measurements of section 6.5, thresholds, one evidence run. Claims, README, guide, figures, `docs/api.md`, the explainer site (section 6.7). Then `fresh-clone.sh` and one CI dispatch.
 
 Ends with: `./scripts/preflight.sh --bench` green, `./scripts/fresh-clone.sh` green and the dispatched run green, recorded in the last task's commit.
 
@@ -185,7 +198,7 @@ A wider hash, which changes every identifier. Root migration between algorithms,
 
 1. **This spec was written before 0.3 landed.** Before planning, read `docs/flights/headwater-0-3/SUMMARY.md` and its Decisions. Where 0.3 settled something differently from what this spec assumes (file names, the reassignment journal, the load driver, config keys, the number of rejection codes), follow 0.3 as built and record the difference under Decisions. If 0.3 changed a protocol rule through its own question 1, stop and report before planning: `docs/protocol.md` here was amended from the 0.3 draft and may need the same change.
 2. **A protocol rule turns out to be wrong or ambiguous.** As 0.3 SPEC question 1: do not edit `docs/protocol.md`; implement the reading that keeps PROTO §15.4 and the version freeze true, record it, and list it as a spec issue.
-3. **Low-S for P-384.** PROTO §3 requires low-S signatures as for P-256. If the chosen crate does not normalise, normalise in `hw-crypto` and reject high-S on verification, with tests for both.
+3. **Low-S for P-384.** PROTO §3 requires low-S signatures as for P-256. If the chosen crate does not normalize, normalize in `hw-crypto` and reject high-S on verification, with tests for both.
 4. **`to_scalar` for P-384.** PROTO §4.5 expands the hash to 48 bytes and retries on an out-of-range value. If the chosen crate offers a documented wide reduction that is easier to get right, keep the PROTO method anyway, since participants on other implementations must derive the same keys only for their own lanes and the method is already fixed in the protocol.
 5. **AES-256-GCM nonce.** `Sealed2` carries a random 12-byte nonce under a key that is fresh per submission, so nonce reuse cannot occur across submissions. Do not add a counter.
 6. **Benchmark run time.** Two profiles roughly double `bench.sh`. If the full run exceeds the 0.3 time budget by more than half, halve `bench.duration_secs` for the `cnsa` profile through its config key in `bench.sh`, record it, and state it under the results table.
@@ -208,14 +221,20 @@ The copies of `docs/protocol.md` and `docs/scenarios.md` that this spec was writ
 
 - **D1. Algorithm identifiers.** `u8(alg)` appears in hashed bytes, so the numbers are fixed here. The nine rows of 0.3 keep 0 to 8. The new rows take the next unused index in the order the new rows appear in PROTO §3, left to right where a cell lists two: 9 `ml-dsa-87` party root; 10 `p384` Chain lane; 11 `ml-dsa-65` Static lane; 12 `ml-dsa-87` Static lane; 13 `ml-dsa-87` ordering attestation; 14 `ml-dsa-87` governance; 15 `p384+ml-kem-1024` sealing. The identifier names a (role, scheme) row, as the existing 5, 6 and 7 do, so the same scheme has one identifier per role it can play. The table lives in `alg.rs` and the guide's cryptography page; a known-answer test pins each number.
 - **D2. An algorithm sunset and `Assign` (question 2 applies; `docs/protocol.md` is not edited).** PROTO §6.1 exempts the authorizations of an `Assign` from rule 11, and §15.2 step 6 refuses only on a `PqOnly` link or an effective quantum day. With per-algorithm retirement, an `Assign` authorized on a lane of a retired algorithm would be accepted whenever the quantum day is not effective, which breaks I14 and breaks the claim that an `E_QUANTUM_DAY` outcome on an `Assign` proves the target recorded `Refused`. Implement this reading: step 6's gate also fires when any authorization of the `Assign` submission is on a lane whose algorithm is retired on this domain at `t`; it then records `Refused` and the outcome is `E_QUANTUM_DAY`, exactly as for an effective quantum day. Tests named `rule_15_2_06_…` cover an `Assign` on a retired lane while another classical algorithm stays in service (refused, reclaimable) and on the surviving lane (accepted); the simulation's I14 covers it too. List it as a spec issue for the owner, who either amends §15.2 step 6 or keeps the reading.
-- **D3. A rejected assign is not resent.** The orchestrator's behaviour for an assign rejected with a code other than `E_UNKNOWN_PARTY` or `E_QUANTUM_DAY` stays as 0.3 built it, because changing it would change the S21 golden. The guide's page on reassignment already states it; add one limitation claim if none covers it.
+- **D3. A rejected assign is not resent.** The orchestrator's behavior for an assign rejected with a code other than `E_UNKNOWN_PARTY` or `E_QUANTUM_DAY` stays as 0.3 built it, because changing it would change the S21 golden. The guide's page on reassignment already states it; add one limitation claim if none covers it.
 - **D4. Canton.** `docs/guide/15-prior-art.md` credits Canton, as 0.3 SPEC 6.10 required. `CLAUDE.md` states the exception. A reviewer does not raise it.
 - **D5. Benchmark hosts.** The first task of Phase 3 re-baselines every threshold key (`[sizes]`, `[full]`, `[quick]`, `[timings]`, `[machine]`) on the build host with the full `bench.sh`, records the machine in `docs/bench/RESULTS.md` (replacing "Machine: unknown") and in `thresholds.toml`, and says in its commit body which claims keep their older host's numbers. Every table that compares profiles uses one host's numbers only.
-- **D6. The explainer site.** `walkthrough/` and `walkthrough.yml` are not touched by this flight.
+- **D6. The explainer site.** This flight updates it (section 6.7) and does not publish it. Publishing is a one-line step for the owner after the merge.
 - **D7. Golden protection.** The first task of Phase 0 after the spike extends the refusal list of `bless-transcripts.sh` from S1 to S12 to S1 to S21, with its exit-contract test updated.
 - **D8. `CLAUDE.md`.** The 0.4 notes and the corrections of the stale 0.3 lines are already committed. The "`CLAUDE.md` flight notes" of Phase 0 are met; the planner reads the file from disk, extends it only where this spec adds a rule, and never rewrites what is there.
 - **D10. `main` is red when the flight starts.** As in 0.3, the amended documents break tests that compare them with the code: the scenario coverage test (S22 to S26 have no code), the guide test (new codes, tags and §13 limitations the guide does not yet cover), the README limitation table (PROTO §13 has two new entries), and the `Reject` vocabulary test (PROTO lists 29 codes, the enum has 28). The first task makes the baseline green with interim lists that carry a self-check which fails once an entry is no longer needed, in the manner of 0.3's `NOT_YET_BUILT` and `PENDING_GUIDE_SECTIONS`, and the tasks that build each thing remove its entry. It adds nothing else and weakens no test.
 - **D9. Owed checks from 0.3.** Reading `docs/spikes/daml-lf.md` and looking at the figures are not carried into 0.4. The figures are covered by `./scripts/figures.sh` and `check-docs.sh`.
+- **D11. How a genesis says which version it is.** Never inside its canonical bytes, because a version-1 genesis is frozen. `GET /v1/genesis` serves a version-1 genesis and answers 404 on a version-2 domain; `GET /v1/genesis2` serves a `Genesis2` and answers 404 on a version-1 domain. A client asks `/v1/genesis2` first and falls back to `/v1/genesis`. Wherever a genesis is stored or exported on its own (sequencer and participant data directories, `hw` export commands), a version-2 genesis has its own file name, and the planner applies the rule to every such place. `state_digest` does not include retirement times or any other algorithm state; I14 is checked by replay.
+- **D12. Which sealed form a domain accepts.** A `Sealed` is posted to `POST /v1/submit` with content type `application/x-hw-sealed`, as today; a `Sealed2` with `application/x-hw-sealed2`. The ordering service accepts exactly the form that matches its genesis version, a `Sealed` on version 1 and a `Sealed2` on version 2, and refuses the other before ordering, with the same refusal as a `Sealed2` whose `alg` is not the genesis `seal_alg`. A `Sealed2` for `x25519+ml-kem-768` uses ChaCha20-Poly1305 with its 12-byte nonce and the version-2 key derivation; one for `p384+ml-kem-1024` uses AES-256-GCM.
+- **D13. Where `E_ALGORITHM` sits in the order of checks.** For a registration: after decoding and `E_WRONG_DOMAIN`, before `E_BAD_ROOT_SIGNATURE` and `E_DUPLICATE_PARTY`. For a delegation: after `E_UNKNOWN_PARTY` and `E_WRONG_DOMAIN`, before `E_BAD_ROOT_SIGNATURE`. Each has a test named for the order.
+- **D14. Link state keeps the peer's ordering algorithm** beside its key, taken from the peer genesis at link time; for a `DomainLink` written by 0.3 it is `ml-dsa-65`. Evidence from a peer is verified under that algorithm.
+- **D15. A participant never changes a configured algorithm silently.** If `algs.root` (or a lane algorithm) is not one the domain accepts, the registration or delegation is sent as configured and the ledger answers `E_ALGORITHM`, as S23 expects.
+- **D16. American English** in every sentence, comment, commit message and document this flight writes (behavior, normalize, license, honor). Names fixed by a standard, such as the SPDX `License-Identifier`, are kept.
 
 ### 10.4 Planning guidance for the length of the flight
 
@@ -223,11 +242,11 @@ A task's verification takes about fifteen minutes whatever its size, and 0.3's 7
 
 - Aim for 40 to 50 tasks. Combine a type, its tests and its guide line into one task wherever a single verify can cover them; the rule that tests ship with the code stands.
 - Use streams. After one serial task that adds the dependencies, module declarations and registry entries, run the P-384, ML-DSA-87 and ML-KEM-1024 with AES-256-GCM schemes as parallel streams touching only `hw-crypto` files and vector directories. Run the guide pages, figures and spike report as a stream in Phase 3.
-- Give a compose-based `extraVerify` a `from` task so it starts when a task can change scenario behaviour, not before. Do not weaken a phase-end gate.
+- Give a compose-based `extraVerify` a `from` task so it starts when a task can change scenario behavior, not before. Do not weaken a phase-end gate.
 
 ### 10.5 Halts, and what stays human
 
-A task blocks only when: no acceptable crate exists for a scheme (section 6.1); a protocol conflict cannot be settled by question 2 or D2; Docker is not running; the push fails because the signing agent is locked, which is logged and not worked around. Nothing else halts. The summary's list of what a human still owes holds only the merge, the tag and the release, the paper's own text, and the owner's decision under D2.
+A task blocks only when: no acceptable crate exists for a scheme (section 6.1); a protocol conflict cannot be settled by question 2 or D2; Docker is not running; the push fails because the signing agent is locked, which is logged and not worked around. Nothing else halts. The summary's list of what a human still owes holds only the merge, the tag and the release, publishing the explainer site, the paper's own text, and the owner's decision under D2.
 
 ## Appendix: mockups and fixtures
 
