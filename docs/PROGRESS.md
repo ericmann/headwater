@@ -71,7 +71,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-05 Guide page: accumulating authorization {stream: guide}
 - [x] P4-06 Guide page: running the network {stream: guide}
 - [x] P4-07 Guide: protocol pages updated for 0.3 {stream: guide}
-- [ ] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
+- [x] P4-08 Guide: adversary, limitations, operating and verification pages updated {stream: guide}
 - [ ] P4-09 Guide: code map, paper map, prior art, rationale and index updated {stream: guide}
 - [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
 - [x] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
@@ -465,4 +465,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### P4-07 — c34dae8
 
 Updated 05 (five commands, rule 11 exemption, rule 12 on the moved contract, causes for all codes), 06 (record time per domain, links in batches, evidence between domains), 07 (reassigners, Swap, Renew, pointer to 20), 08 (per domain, pointer to 19). guide.rs and check-docs pass.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-08 — 8f1f172
+
+Updated 09 (S13 cross-domain key, S16 forged evidence), 10 (eleven ranked limitations with C-54..C-57, C-36 dropped), 11 (network compose, data layout, switches, scripts), 13 (S13-S21 and 53 assertions, controls, I9-I12, sabotage, mutation, 0.2 replay). guide.rs passes; check-docs on 09, 11, 13 (10 has no diagram, so check-docs on it alone would report no block).
+Interpretation: ranking order of the new items is a judgement.
 Manual check: none; covered by ./scripts/preflight.sh
