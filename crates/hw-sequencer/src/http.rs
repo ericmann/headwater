@@ -67,6 +67,7 @@ impl AppState {
 pub fn router(app: AppState) -> Router {
     Router::new()
         .route("/v1/genesis", get(genesis))
+        .route("/v1/genesis2", get(genesis2))
         .route("/v1/submit", post(submit))
         .route("/v1/batches", get(batches))
         .route("/v1/health", get(health))
@@ -79,8 +80,20 @@ fn octets(body: Vec<u8>) -> Response {
     ([(header::CONTENT_TYPE, OCTET_STREAM)], body).into_response()
 }
 
+/// The version-1 genesis; 404 on a version-2 domain (D11).
 async fn genesis(State(app): State<AppState>) -> Response {
-    octets(to_bytes(lock(&app.seq).genesis()))
+    match lock(&app.seq).domain_genesis().v1() {
+        Some(g) => octets(to_bytes(g)),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The version-2 genesis; 404 on a version-1 domain (D11).
+async fn genesis2(State(app): State<AppState>) -> Response {
+    match lock(&app.seq).domain_genesis().v2() {
+        Some(g) => octets(to_bytes(g)),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn submit(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {

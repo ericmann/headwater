@@ -229,8 +229,11 @@ impl NetEnv for NetInProcEnv {
             .pacer
             .seq
             .lock()
-            .map(|s| s.genesis().clone())
+            .map(|s| s.domain_genesis().v1().cloned())
             .expect("sequencer lock")
+            // The in-process environments run version-1 domains until the demo
+            // environments hold a `DomainGenesis`.
+            .expect("a version-1 domain")
     }
 
     fn submit_raw(&mut self, domain: Domain, bytes: &[u8]) -> Result<(), String> {

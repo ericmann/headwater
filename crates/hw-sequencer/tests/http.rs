@@ -87,7 +87,7 @@ async fn genesis_is_served_as_canonical_bytes() {
     );
     let bytes = body_bytes(resp.into_body(), usize::MAX).await.unwrap();
     let g: Genesis = from_bytes(&bytes, u32::MAX).unwrap();
-    assert_eq!(&g, r.app.seq.lock().unwrap().genesis());
+    assert_eq!(&g, r.app.seq.lock().unwrap().domain_genesis().v1().unwrap());
 }
 
 #[tokio::test]
@@ -302,4 +302,56 @@ async fn debug_queue_and_insert_front_work_when_enabled() {
     // The inserted envelope is ordered first.
     let batch = r.app.tick().unwrap().unwrap();
     assert_eq!(batch.entries[0].envelope, reg(2));
+}
+
+fn v2_rig() -> (Router, hw_types::genesis::Genesis2) {
+    use hw_sequencer::SealKeys;
+    use hw_types::alg::Profile;
+    let config = Config::with_profile(Profile::Cnsa);
+    let (ordering, seal_row) = hw_sequencer::key_rows(&config).unwrap();
+    let attestor = hw_crypto::registry::attestor(ordering, &[5; 32]).unwrap();
+    let s2 = hw_crypto::registry::seal2(seal_row).unwrap();
+    let keys = SealKeys::V2(s2.keygen(&vec![7; s2.seed_len()]).unwrap());
+    let genesis =
+        hw_sequencer::make_domain_genesis(&config, &attestor.public_key(), &keys, vec![], 1)
+            .unwrap();
+    let g2 = genesis.v2().unwrap().clone();
+    let seq = Sequencer::with_domain(
+        genesis,
+        config,
+        attestor,
+        keys,
+        Arc::new(TestClock::new(1_000)),
+        Arc::new(hw_ledger::Canonical),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let log = BatchLog::open(&dir.path().join("batches.log")).unwrap();
+    // The log directory lives as long as the process; the test is short.
+    std::mem::forget(dir);
+    let app = AppState::new(seq, log, false);
+    (router(app), g2)
+}
+
+#[tokio::test]
+async fn genesis_route_serves_v1_and_404s_on_v2() {
+    let r = rig(false);
+    let (status, bytes) = call(&r.router, get("/v1/genesis")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(from_bytes::<Genesis>(&bytes, u32::MAX).is_ok());
+    let (router, _) = v2_rig();
+    let (status, _) = call(&router, get("/v1/genesis")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn genesis2_route_serves_v2_and_404s_on_v1() {
+    let (router, want) = v2_rig();
+    let (status, bytes) = call(&router, get("/v1/genesis2")).await;
+    assert_eq!(status, StatusCode::OK);
+    let got: hw_types::genesis::Genesis2 = from_bytes(&bytes, u32::MAX).unwrap();
+    assert_eq!(got, want);
+    let r = rig(false);
+    let (status, _) = call(&r.router, get("/v1/genesis2")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

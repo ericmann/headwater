@@ -10,6 +10,11 @@ use std::sync::{Arc, Mutex};
 pub trait SequencerLink: Send {
     /// The canonical `Genesis`.
     fn genesis(&mut self) -> Result<Vec<u8>, String>;
+    /// The genesis with its version: `(1, Genesis bytes)` or `(2, Genesis2 bytes)`. A link
+    /// that only knows version-1 genesis bytes answers version 1.
+    fn genesis_versioned(&mut self) -> Result<(u8, Vec<u8>), String> {
+        self.genesis().map(|bytes| (1, bytes))
+    }
     /// Submit a canonical `Envelope`, or a `Sealed` one when `sealed`.
     fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String>;
     /// Batches with height at or above `from`; an HTTP link may wait up to `wait_ms`.
@@ -37,7 +42,16 @@ impl InMemoryLink {
 
 impl SequencerLink for InMemoryLink {
     fn genesis(&mut self) -> Result<Vec<u8>, String> {
-        Ok(to_bytes(self.locked()?.genesis()))
+        match self.locked()?.domain_genesis().v1() {
+            Some(g) => Ok(to_bytes(g)),
+            None => Err("the domain has a version-2 genesis".to_string()),
+        }
+    }
+
+    fn genesis_versioned(&mut self) -> Result<(u8, Vec<u8>), String> {
+        let locked = self.locked()?;
+        let genesis = locked.domain_genesis();
+        Ok((genesis.version(), genesis.canonical_bytes()))
     }
 
     fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String> {

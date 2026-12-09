@@ -120,7 +120,8 @@ The three services and the tap, each linked to its entry in `docs/api.md`, which
 
 The ordering service:
 
-- [`GET /v1/genesis`](../api.md#get-v1genesis)
+- [`GET /v1/genesis`](../api.md#get-v1genesis) serves a version-1 genesis and answers `404` on a version-2 domain
+- [`GET /v1/genesis2`](../api.md#get-v1genesis2) serves a version-2 genesis and answers `404` on a version-1 domain
 - [`POST /v1/submit`](../api.md#post-v1submit)
 - [`GET /v1/batches`](../api.md#get-v1batches)
 - [`GET /v1/health`](../api.md#get-v1health)
@@ -218,7 +219,7 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 |---|---|---|
 | Ordering service | `ordering.key` | The ordering attestation key |
 | Ordering service | `seal.key` | The sealing secret keys |
-| Ordering service | `genesis.bin` | The genesis record, written at first start |
+| Ordering service | `genesis.bin` | The version-1 genesis record, written at first start; a version-2 genesis is written to `genesis2.bin` instead, and a directory holding both is refused |
 | Ordering service | `batches.log` | Every batch it produced, in order; it replays from this on restart |
 | Participant | `keystore/root-<party>.key` | A party's root key |
 | Participant | `keystore/lane-<delegation>.key` | A lane's seed |

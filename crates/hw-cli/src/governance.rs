@@ -15,7 +15,7 @@ use hw_ledger::build::{
     approve_domain_link, approve_quantum_day, new_domain_link, new_quantum_day,
 };
 use hw_ledger::hashes::domain_id;
-use hw_types::alg::{self, AlgId};
+use hw_types::alg::{self, AlgId, Role};
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
 use hw_types::ids::DomainId;
@@ -44,25 +44,39 @@ fn pub_file(i: u32) -> String {
     format!("member-{i}.pub")
 }
 
-/// The governance key pair for a member seed.
+/// The governance key pair for a member seed, under the version-1 governance row.
 pub fn member_keypair(seed: &[u8]) -> Result<KeyPair, CliError> {
-    governance_scheme(alg::V1_GOVERNANCE)
+    member_keypair_for(alg::V1_GOVERNANCE, seed)
+}
+
+/// The governance key pair for a member seed under governance row `row`.
+pub fn member_keypair_for(row: AlgId, seed: &[u8]) -> Result<KeyPair, CliError> {
+    governance_scheme(row)
         .and_then(|s| s.keygen(seed))
         .ok_or_else(|| CliError::Usage("governance seed is not a valid governance seed".into()))
 }
 
-/// Generate `members` fresh key pairs from `entropy`: `(seed, key pair)` each.
+/// Generate `members` fresh key pairs from `entropy` under the version-1 governance row.
 pub fn generate_members(
     members: u32,
     entropy: &mut dyn FnMut(&mut [u8]),
 ) -> Result<Vec<(Vec<u8>, KeyPair)>, CliError> {
-    let scheme = governance_scheme(alg::V1_GOVERNANCE)
-        .ok_or_else(|| CliError::Usage("no governance scheme".into()))?;
+    generate_members_for(alg::V1_GOVERNANCE, members, entropy)
+}
+
+/// Generate `members` fresh key pairs under governance row `row`: `(seed, key pair)` each.
+pub fn generate_members_for(
+    row: AlgId,
+    members: u32,
+    entropy: &mut dyn FnMut(&mut [u8]),
+) -> Result<Vec<(Vec<u8>, KeyPair)>, CliError> {
+    let scheme = governance_scheme(row)
+        .ok_or_else(|| CliError::Usage("no governance scheme for algs.governance".into()))?;
     (0..members)
         .map(|_| {
             let mut seed = vec![0u8; scheme.seed_len()];
             entropy(&mut seed);
-            let keys = member_keypair(&seed)?;
+            let keys = member_keypair_for(row, &seed)?;
             Ok((seed, keys))
         })
         .collect()
@@ -105,7 +119,13 @@ pub fn init(
         return Ok(());
     }
     std::fs::create_dir_all(out).map_err(|e| io_err("create", out, e))?;
-    for (i, (seed, keys)) in (0u32..).zip(generate_members(members, entropy)?) {
+    let row = AlgId::by_role(Role::Governance, &config.algs.governance).ok_or_else(|| {
+        CliError::Usage(format!(
+            "algs.governance: {:?} is not a governance algorithm",
+            config.algs.governance
+        ))
+    })?;
+    for (i, (seed, keys)) in (0u32..).zip(generate_members_for(row, members, entropy)?) {
         write_new(&out.join(key_file(i)), &seed, 0o600)?;
         write_new(&out.join(pub_file(i)), &keys.pk, 0o644)?;
     }
@@ -131,7 +151,17 @@ pub fn load_members(dir: &Path) -> Result<Vec<KeyPair>, CliError> {
             break;
         }
         let seed = std::fs::read(&path).map_err(|e| io_err("read", &path, e))?;
-        keys.push(member_keypair(&seed)?);
+        // The member's public key file says which governance algorithm the seed is for.
+        let row = std::fs::read(dir.join(pub_file(i)))
+            .ok()
+            .and_then(|pk| {
+                AlgId::ALL
+                    .iter()
+                    .copied()
+                    .find(|a| a.role() == Role::Governance && a.pk_len() == Some(pk.len()))
+            })
+            .unwrap_or(alg::V1_GOVERNANCE);
+        keys.push(member_keypair_for(row, &seed)?);
     }
     if keys.is_empty() {
         return Err(CliError::Usage(format!(

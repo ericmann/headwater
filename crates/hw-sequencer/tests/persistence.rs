@@ -69,8 +69,11 @@ fn first_start_writes_genesis_and_keys_with_mode_0600() {
         96
     );
     assert!(dir.path().join("genesis.bin").exists());
-    assert_eq!(seq.genesis().created_at, START);
-    assert_eq!(seq.genesis().governance, vec![vec![9; 4]]);
+    assert_eq!(seq.domain_genesis().v1().unwrap().created_at, START);
+    assert_eq!(
+        seq.domain_genesis().v1().unwrap().governance,
+        vec![vec![9; 4]]
+    );
 }
 
 #[test]

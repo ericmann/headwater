@@ -27,7 +27,17 @@ The domain's genesis record, which a participant fetches once at start-up.
 |---|---|---|
 | response body | `application/octet-stream` | the canonical `Genesis` |
 
-Status: `200`.
+Status: `200` on a domain with a version-1 genesis, `404` on a domain with a version-2 genesis (fetch `GET /v1/genesis2`).
+
+### GET /v1/genesis2
+
+The domain's genesis record when it is a version-2 genesis (PROTO 12): the algorithms the domain accepts are named in it. A participant asks this route first and falls back to `GET /v1/genesis`.
+
+| Part | Type | Meaning |
+|---|---|---|
+| response body | `application/octet-stream` | the canonical `Genesis2` |
+
+Status: `200` on a domain with a version-2 genesis, `404` on a domain with a version-1 genesis.
 
 ### POST /v1/submit
 

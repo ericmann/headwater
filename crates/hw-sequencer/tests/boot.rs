@@ -82,3 +82,78 @@ fn file_key_wins_over_the_profile() {
     .unwrap();
     assert_eq!(c.algs.root, "ml-dsa-87");
 }
+
+fn entropy() -> impl FnMut(&mut [u8]) {
+    let mut n = 0u8;
+    move |buf: &mut [u8]| {
+        for b in buf.iter_mut() {
+            n = n.wrapping_add(1);
+            *b = n;
+        }
+    }
+}
+
+fn cnsa() -> Config {
+    Config::with_profile(hw_types::alg::Profile::Cnsa)
+}
+
+fn clock() -> std::sync::Arc<dyn hw_sequencer::Clock> {
+    std::sync::Arc::new(hw_sequencer::TestClock::new(1_000_000))
+}
+
+#[test]
+fn v2_genesis_is_stored_as_genesis2_bin() {
+    let dir = tempfile::tempdir().unwrap();
+    let seq =
+        hw_sequencer::boot::open_or_init(dir.path(), &cnsa(), clock(), &mut entropy(), vec![])
+            .unwrap();
+    assert!(dir.path().join("genesis2.bin").exists());
+    assert!(!dir.path().join("genesis.bin").exists());
+    assert_eq!(seq.domain_genesis().version(), 2);
+    // seal.key holds the seed of the version-2 seal row, which is not 96 bytes here.
+    let len = std::fs::metadata(dir.path().join("seal.key"))
+        .unwrap()
+        .len();
+    assert_eq!(len, 112);
+    // A default-profile directory still writes genesis.bin.
+    let other = tempfile::tempdir().unwrap();
+    hw_sequencer::boot::open_or_init(
+        other.path(),
+        &Config::default(),
+        clock(),
+        &mut entropy(),
+        vec![],
+    )
+    .unwrap();
+    assert!(other.path().join("genesis.bin").exists());
+    assert!(!other.path().join("genesis2.bin").exists());
+}
+
+#[test]
+fn restart_reloads_a_v2_genesis() {
+    let dir = tempfile::tempdir().unwrap();
+    let first =
+        hw_sequencer::boot::open_or_init(dir.path(), &cnsa(), clock(), &mut entropy(), vec![])
+            .unwrap();
+    let again =
+        hw_sequencer::boot::open_or_init(dir.path(), &cnsa(), clock(), &mut entropy(), vec![])
+            .unwrap();
+    assert_eq!(first.domain_genesis(), again.domain_genesis());
+    assert_eq!(again.state().domain, first.state().domain);
+    assert_eq!(again.state().params.version, 2);
+}
+
+#[test]
+fn a_directory_with_both_files_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    hw_sequencer::boot::open_or_init(dir.path(), &cnsa(), clock(), &mut entropy(), vec![]).unwrap();
+    std::fs::write(dir.path().join("genesis.bin"), b"x").unwrap();
+    let err =
+        hw_sequencer::boot::open_or_init(dir.path(), &cnsa(), clock(), &mut entropy(), vec![])
+            .err()
+            .unwrap();
+    assert!(
+        err.contains("genesis.bin") && err.contains("genesis2.bin"),
+        "{err}"
+    );
+}

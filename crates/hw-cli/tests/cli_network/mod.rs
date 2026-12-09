@@ -156,7 +156,13 @@ impl Network {
     }
 
     pub fn genesis(&self, d: usize) -> hw_types::genesis::Genesis {
-        self.seqs[d].lock().unwrap().genesis().clone()
+        self.seqs[d]
+            .lock()
+            .unwrap()
+            .domain_genesis()
+            .v1()
+            .cloned()
+            .unwrap()
     }
 
     /// The `QuantumDay` records one domain has ordered.

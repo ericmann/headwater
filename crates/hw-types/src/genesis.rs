@@ -280,7 +280,43 @@ pub enum DomainGenesis {
     V2(Genesis2),
 }
 
+impl From<Genesis> for DomainGenesis {
+    fn from(g: Genesis) -> Self {
+        DomainGenesis::V1(g)
+    }
+}
+
+impl From<Genesis2> for DomainGenesis {
+    fn from(g: Genesis2) -> Self {
+        DomainGenesis::V2(g)
+    }
+}
+
 impl DomainGenesis {
+    /// The version-1 genesis, when this is one.
+    pub fn v1(&self) -> Option<&Genesis> {
+        match self {
+            DomainGenesis::V1(g) => Some(g),
+            DomainGenesis::V2(_) => None,
+        }
+    }
+
+    /// The version-2 genesis, when this is one.
+    pub fn v2(&self) -> Option<&Genesis2> {
+        match self {
+            DomainGenesis::V1(_) => None,
+            DomainGenesis::V2(g) => Some(g),
+        }
+    }
+
+    /// The canonical bytes of the genesis, which never carry the version (D11).
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        match self {
+            DomainGenesis::V1(g) => g.domain_preimage(),
+            DomainGenesis::V2(g) => g.domain_preimage(),
+        }
+    }
+
     pub fn version(&self) -> u8 {
         match self {
             DomainGenesis::V1(_) => 1,
