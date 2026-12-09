@@ -494,6 +494,50 @@ async fn link_peer_from_a_genesis_file_a_url_or_a_label() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn link_to_a_v2_peer_writes_a_domain_link2() {
+    let n = network().await;
+    // A version-2 genesis is read from a file whose name ends in `genesis2.bin` (D11).
+    let peer = hw_types::genesis::Genesis2 {
+        domain_label: "tributary".into(),
+        ordering_alg: hw_types::alg::AlgId::OrderingMlDsa87.to_u8(),
+        ordering_pk: vec![1; 8],
+        seal_alg: hw_types::alg::AlgId::HybridSealP384.to_u8(),
+        seal_classical_pk: vec![2; 49],
+        seal_kem_pk: vec![3; 8],
+        governance_alg: hw_types::alg::AlgId::GovernanceMlDsa87.to_u8(),
+        governance: vec![vec![4; 8]],
+        threshold: 1,
+        root_algs: vec![hw_types::alg::AlgId::MlDsa87.to_u8()],
+        chain_algs: vec![],
+        static_algs: vec![hw_types::alg::AlgId::StaticMlDsa87.to_u8()],
+        created_at: 1,
+    };
+    let file = n.dir.path().join("peer.genesis2.bin");
+    std::fs::write(&file, hw_types::canon::to_bytes(&peer)).unwrap();
+    let (ok, text) = n
+        .link(&["--domain", "coop", "--peer", file.to_str().unwrap()])
+        .await;
+    assert!(ok, "{text}");
+    assert!(
+        text.starts_with("link coop -> tributary: Accepted"),
+        "{text}"
+    );
+    let records = n.links2(0);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].0.peer_genesis, peer);
+    assert!(n.links(0).is_empty(), "no version-1 record was written");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_to_a_v1_peer_writes_a_domain_link() {
+    let n = network().await;
+    let (ok, text) = n.link(&["--domain", "coop", "--peer", "main"]).await;
+    assert!(ok, "{text}");
+    assert_eq!(n.links(0).len(), 1);
+    assert!(n.links2(0).is_empty(), "no version-2 record was written");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn link_inbound_defaults_to_the_config_key() {
     let n = network().await;
     assert_eq!(n.config.link.inbound, "any");

@@ -881,3 +881,113 @@ fn evidence_verify_accepts_an_unassign_bundle_with_only_the_ordering_key() {
         .unwrap();
     assert!(!other.status.success());
 }
+
+/// An evidence bundle for one entry, attested by `attestor`, and the file of its key.
+fn evidence_attested_by(
+    attestor: &dyn hw_crypto::traits::Attestor,
+) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    use hw_types::records::Envelope;
+    let state_domain = hw_types::ids::DomainId([1; 32]);
+    let envelope = Envelope::Revocation(hw_types::records::Revocation {
+        party: PartyId([2; 32]),
+        delegation_id: hw_types::ids::DelegationId([3; 32]),
+        root_sig: vec![4; 4],
+    });
+    let entry = hw_types::batch::Entry {
+        record_time: 10,
+        envelope,
+        outcome: 0,
+    };
+    let header = hw_types::batch::BatchHeader {
+        domain: state_domain,
+        height: 1,
+        prev_hash: [0; 32],
+        first_time: 10,
+        last_time: 10,
+        entry_root: hw_ledger::merkle::merkle_root(&[hw_ledger::hashes::leaf_hash(&entry)])
+            .unwrap(),
+        state_digest: [0; 32],
+        count: 1,
+    };
+    let attestation = attestor.attest(&hw_ledger::hashes::batch_hash(&header));
+    let batch = hw_types::batch::Batch {
+        header,
+        entries: vec![entry],
+        attestation,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("evidence.bin");
+    std::fs::write(&file, to_bytes(&hw_ledger::evidence::evidence(&batch, 0))).unwrap();
+    let pk = dir.path().join("ordering.pk");
+    std::fs::write(&pk, attestor.public_key()).unwrap();
+    (dir, file, pk)
+}
+
+fn verify(file: &std::path::Path, pk: &std::path::Path, alg: Option<&str>) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hw"));
+    cmd.args(["evidence", "verify"])
+        .arg(file)
+        .arg("--ordering-pk")
+        .arg(pk);
+    if let Some(a) = alg {
+        cmd.args(["--ordering-alg", a]);
+    }
+    cmd.output().unwrap()
+}
+
+#[test]
+fn evidence_verify_infers_ml_dsa_65_from_the_key_length() {
+    let (_d, file, pk) = evidence_attested_by(&MlDsa65Attestor::from_seed(&[5; 32]));
+    assert_eq!(std::fs::read(&pk).unwrap().len(), 1952);
+    let out = verify(&file, &pk, None);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn evidence_verify_infers_ml_dsa_87_from_the_key_length() {
+    let (_d, file, pk) =
+        evidence_attested_by(&hw_crypto::mldsa::MlDsa87Attestor::from_seed(&[5; 32]));
+    assert_eq!(std::fs::read(&pk).unwrap().len(), 2592);
+    let out = verify(&file, &pk, None);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn evidence_verify_ordering_alg_overrides() {
+    // A key of the 87 length verified as the 65 row does not verify: the flag is obeyed.
+    let (_d, file, pk) =
+        evidence_attested_by(&hw_crypto::mldsa::MlDsa87Attestor::from_seed(&[5; 32]));
+    let out = verify(&file, &pk, Some("ml-dsa-65"));
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("does not verify"));
+    let out = verify(&file, &pk, Some("ml-dsa-87"));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad = verify(&file, &pk, Some("p256"));
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn evidence_verify_rejects_a_key_of_unknown_length() {
+    let (_d, file, pk) = evidence_attested_by(&MlDsa65Attestor::from_seed(&[5; 32]));
+    std::fs::write(&pk, [1u8; 33]).unwrap();
+    let out = verify(&file, &pk, None);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--ordering-alg"));
+}

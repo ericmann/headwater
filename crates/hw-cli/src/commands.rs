@@ -335,6 +335,10 @@ pub enum GovernanceCmd {
         /// `governance.threshold`.
         #[arg(long, num_args = 1..)]
         sign: Vec<u32>,
+        /// The classical algorithms to retire, as names or identifiers separated by
+        /// commas; default every classical algorithm each domain accepts.
+        #[arg(long)]
+        algs: Option<String>,
         #[command(flatten)]
         network: NetworkArgs,
     },
@@ -365,6 +369,10 @@ pub enum QuantumDayCmd {
         /// Member indexes whose approvals to attach.
         #[arg(long, num_args = 1.., required = true)]
         sign: Vec<u32>,
+        /// The classical algorithms to retire, as names or identifiers separated by
+        /// commas; default every classical algorithm the domain accepts.
+        #[arg(long)]
+        algs: Option<String>,
         /// Defaults to `HW_SEQUENCER_URL`.
         #[arg(long)]
         sequencer: Option<String>,
@@ -483,6 +491,10 @@ pub enum EvidenceCmd {
         file: PathBuf,
         #[arg(long)]
         ordering_pk: PathBuf,
+        /// The ordering attestation algorithm by name; by default the one whose public
+        /// key has the length of the key file.
+        #[arg(long)]
+        ordering_alg: Option<String>,
     },
 }
 
@@ -932,6 +944,34 @@ pub fn evidence_verify(
     ordering_pk: &std::path::Path,
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
+    evidence_verify_with(file, ordering_pk, None, out)
+}
+
+/// The ordering row for `--ordering-alg`, or the row whose public key has `pk_len` bytes.
+fn ordering_row(name: Option<&str>, pk_len: usize) -> Result<hw_types::alg::AlgId, CliError> {
+    use hw_types::alg::{AlgId, Role};
+    match name {
+        Some(n) => AlgId::by_role(Role::Ordering, n)
+            .ok_or_else(|| CliError::Misused(format!("{n:?} is not an ordering algorithm"))),
+        None => AlgId::ALL
+            .iter()
+            .copied()
+            .find(|a| a.role() == Role::Ordering && a.pk_len() == Some(pk_len))
+            .ok_or_else(|| {
+                CliError::Misused(format!(
+                    "no ordering algorithm has a public key of {pk_len} bytes; name one with --ordering-alg"
+                ))
+            }),
+    }
+}
+
+/// `evidence_verify` with the ordering algorithm named, or inferred from the key length.
+pub fn evidence_verify_with(
+    file: &std::path::Path,
+    ordering_pk: &std::path::Path,
+    ordering_alg: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
     let bytes = std::fs::read(file).map_err(|e| io_err("read", file, e))?;
     let pk = std::fs::read(ordering_pk).map_err(|e| io_err("read", ordering_pk, e))?;
     let ev: Evidence = from_bytes(&bytes, u32::MAX).map_err(|e| {
@@ -940,7 +980,8 @@ pub fn evidence_verify(
             file.display()
         ))
     })?;
-    verify_evidence(&ev, hw_types::alg::V1_ORDERING, &pk).map_err(CliError::Evidence)?;
+    let row = ordering_row(ordering_alg, pk.len())?;
+    verify_evidence(&ev, row, &pk).map_err(CliError::Evidence)?;
     let outcome = ev
         .entry
         .outcome()
@@ -1031,10 +1072,33 @@ pub fn quantum_day_schedule(
     signers: &[u32],
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
+    quantum_day_schedule_with(env, keys, at, signers, None, out)
+}
+
+/// `quantum_day_schedule` naming `algs` (`--algs`); `None` names both classical algorithms
+/// of a version-1 domain, which is what this environment's domain has.
+pub fn quantum_day_schedule_with(
+    env: &mut dyn DemoEnv,
+    keys: &[hw_crypto::traits::KeyPair],
+    at: &str,
+    signers: &[u32],
+    algs: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
     let effective = governance::parse_at(at, env.now_micros())?;
     let mut nonce = [0u8; 16];
     hw_crypto::random::os_random(&mut nonce);
-    let envelope = governance::quantum_day_envelope(env, keys, effective, signers, nonce)?;
+    let envelope = match algs {
+        None => governance::quantum_day_envelope(env, keys, effective, signers, nonce)?,
+        Some(list) => governance::quantum_day_record_for(
+            hw_ledger::hashes::domain_id(&env.genesis()),
+            keys,
+            effective,
+            signers,
+            nonce,
+            governance::parse_algs(list)?,
+        )?,
+    };
     env.submit_raw(&to_bytes(&envelope)).map_err(CliError::Io)?;
     let pause = Duration::from_millis(env.config().batch.interval_ms.max(1));
     let polls = env
@@ -1335,6 +1399,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     domains,
                     effective,
                     sign,
+                    algs,
                     network: args,
                 },
         } => {
@@ -1348,11 +1413,12 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 .collect();
             let (polls, pause) = http_waiting()?;
             let mut sleep = || std::thread::sleep(pause);
-            network::quantum_day(
+            network::quantum_day_with(
                 &network_of(args, &config)?,
                 &labels,
                 effective,
                 &signers_or_default(sign, &config),
+                algs.as_deref(),
                 &mut |b: &mut [u8]| hw_crypto::random::os_random(b),
                 &mut Waiting {
                     pause: &mut sleep,
@@ -1528,7 +1594,11 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 output,
                 out,
             ),
-            EvidenceCmd::Verify { file, ordering_pk } => evidence_verify(file, ordering_pk, out),
+            EvidenceCmd::Verify {
+                file,
+                ordering_pk,
+                ordering_alg,
+            } => evidence_verify_with(file, ordering_pk, ordering_alg.as_deref(), out),
         },
         Cmd::Tour {
             cmd:
@@ -1575,6 +1645,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 QuantumDayCmd::Schedule {
                     at,
                     sign,
+                    algs,
                     sequencer,
                     governance: gov_dir,
                 },
@@ -1586,7 +1657,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                 None => envnames::var_or(envnames::SEQUENCER_URL, envnames::DEFAULT_SEQUENCER_URL),
             };
             let mut env = HttpEnv::new(config, [url.clone(), url.clone(), url.clone()], url, None);
-            quantum_day_schedule(&mut env, &keys, at, sign, out)
+            quantum_day_schedule_with(&mut env, &keys, at, sign, algs.as_deref(), out)
         }
         Cmd::Demo {
             ids,

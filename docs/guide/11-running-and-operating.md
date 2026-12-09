@@ -178,20 +178,20 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 | `hw iou transfer` | Transfers an `Iou` to a new owner |
 | `hw iou redeem` | Redeems an `Iou` |
 | `hw evidence fetch` | Writes the evidence bundle of a sequenced submission to a file |
-| `hw evidence verify` | Verifies an evidence bundle offline against `--ordering-pk` and nothing else |
+| `hw evidence verify` | Verifies an evidence bundle offline against `--ordering-pk` and nothing else; the attestation algorithm is the ordering row whose public key has the length of that key, and `--ordering-alg <name>` overrides it (a key of no row's length is a usage error, exit 2) |
 | `hw treasury create` | One submission authorized by the treasury party and every member creates a `Treasury` |
 | `hw treasury propose` | A member proposes an action |
 | `hw treasury approve` | A member approves a proposal |
 | `hw treasury execute` | A member executes a proposal that has enough approvals |
 | `hw treasury expire` | A member expires a proposal after its deadline |
 | `hw governance init` | Writes the governance member key pairs and the threshold, into `--out` or `HW_GOVERNANCE_DIR`; `--if-missing` does nothing when they exist |
-| `hw quantum-day schedule` | Signs a `QuantumDay` record with `--sign` member indexes, at `--at` (a record time in microseconds, or `+<ms>` from now), submits it and prints the outcome |
+| `hw quantum-day schedule` | Signs a `QuantumDay` record with `--sign` member indexes, at `--at` (a record time in microseconds, or `+<ms>` from now), submits it and prints the outcome; `--algs <list>` names the classical algorithms to retire, as names or identifiers, and the default is every classical algorithm the domain accepts |
 | `hw contracts` | Lists a participant's active contracts, one line each, filtered by `--template` or `--party` |
 | `hw batches` | Lists the ordering service's batches from `--from`, one line each |
 | `hw submission` | Prints what a participant knows about a submission id |
 | `hw status` | Prints a participant's height and state digest, then the genesis version, the accepted algorithms, each retirement with whether it is in force, and whether a quantum day is effective; with `--sequencer` it prints the ordering service's height |
-| `hw link` | Records a peer domain on `--domain`, approved by that domain's members: `--peer` is a genesis file, a sequencer URL or a label of `--network` (or `HW_NETWORK`); `--inbound` defaults to `link.inbound`; `--unlink` records the link as not active |
-| `hw governance quantum-day` | Submits one `QuantumDay` per domain of `--domains`, all effective at `--effective`, each approved only by its domain's members, whose keys are under `<governance dir>/<label>/` |
+| `hw link` | Records a peer domain on `--domain`, approved by that domain's members: `--peer` is a genesis file, a sequencer URL or a label of `--network` (or `HW_NETWORK`); `--inbound` defaults to `link.inbound`; `--unlink` records the link as not active; a version-2 peer genesis (a file named `genesis2.bin`, or what a sequencer serves at `GET /v1/genesis2`) is recorded with a `DomainLink2` |
+| `hw governance quantum-day` | Submits one `QuantumDay` per domain of `--domains`, all effective at `--effective`, naming `--algs` or by default every classical algorithm that domain accepts, each approved only by its domain's members, whose keys are under `<governance dir>/<label>/` |
 | `hw reassign` | Moves `--contract` from `--from` to `--to` as `--party`, watching for at most `reassign.wait_ms`; exits 0 when the assign is accepted, 3 when the contract has left and not arrived (the reassignment id and the code, or `pending`, are printed), 1 otherwise |
 | `hw reclaim` | Brings back the contract of a refused `--reassignment` to its source and prints the outcome |
 | `hw domains` | Lists the domains a participant follows: label, domain id, height and state digest |

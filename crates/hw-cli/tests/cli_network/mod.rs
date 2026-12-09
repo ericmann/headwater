@@ -155,6 +155,21 @@ impl Network {
             .collect()
     }
 
+    /// The `DomainLink2` records one domain has ordered.
+    pub fn links2(&self, d: usize) -> Vec<(hw_types::records::DomainLink2, Outcome)> {
+        self.seqs[d]
+            .lock()
+            .unwrap()
+            .batches_from(1)
+            .iter()
+            .flat_map(|b| b.entries.clone())
+            .filter_map(|e| match &e.envelope {
+                Envelope::DomainLink2(l) => Some((l.clone(), e.outcome().unwrap())),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn genesis(&self, d: usize) -> hw_types::genesis::Genesis {
         self.seqs[d]
             .lock()

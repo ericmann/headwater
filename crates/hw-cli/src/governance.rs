@@ -12,12 +12,13 @@ use crate::demo::env::{DemoEnv, find_last_entry};
 use hw_crypto::registry::governance_scheme;
 use hw_crypto::traits::KeyPair;
 use hw_ledger::build::{
-    approve_domain_link, approve_quantum_day, new_domain_link, new_quantum_day,
+    approve_domain_link, approve_domain_link2, approve_quantum_day, new_domain_link,
+    new_domain_link2, new_quantum_day,
 };
 use hw_ledger::hashes::domain_id;
 use hw_types::alg::{self, AlgId, Role};
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis};
 use hw_types::ids::DomainId;
 use hw_types::records::{Envelope, Inbound};
 use hw_types::reject::{Outcome, Reject};
@@ -202,6 +203,49 @@ pub fn quantum_day_record(
     nonce: [u8; 16],
 ) -> Result<Envelope, CliError> {
     let affected = alg::V1_CHAIN_ALGS.map(AlgId::to_u8).to_vec();
+    quantum_day_record_for(domain, keys, effective, signers, nonce, affected)
+}
+
+/// `--algs`: comma-separated names resolved in the `Chain` lane role, or decimal
+/// identifiers, as the identifiers a `QuantumDay` names (PROTO 9).
+pub fn parse_algs(list: &str) -> Result<Vec<u8>, CliError> {
+    let mut out = Vec::new();
+    for part in list.split(',').map(str::trim) {
+        let id = match part.parse::<u8>() {
+            Ok(n) => n,
+            Err(_) => AlgId::by_role(Role::ChainLane, part)
+                .map(AlgId::to_u8)
+                .ok_or_else(|| {
+                    CliError::Usage(format!("--algs: {part:?} is not a chain lane algorithm"))
+                })?,
+        };
+        out.push(id);
+    }
+    if out.is_empty() {
+        return Err(CliError::Usage("--algs names no algorithm".into()));
+    }
+    Ok(out)
+}
+
+/// The identifiers a quantum day names when `--algs` is not given: every classical
+/// algorithm the domain's genesis accepts (`p256` and `ed25519` on a version-1 genesis).
+pub fn default_affected(genesis: &DomainGenesis) -> Result<Vec<u8>, CliError> {
+    let params = genesis
+        .params()
+        .map_err(|e| CliError::Usage(format!("the domain's genesis is not usable: {e}")))?;
+    Ok(params.classical_algs().iter().map(|a| a.to_u8()).collect())
+}
+
+/// A `QuantumDay` naming `affected`, approved by `signers` with each member's own
+/// governance algorithm.
+pub fn quantum_day_record_for(
+    domain: DomainId,
+    keys: &[KeyPair],
+    effective: u64,
+    signers: &[u32],
+    nonce: [u8; 16],
+    affected: Vec<u8>,
+) -> Result<Envelope, CliError> {
     let mut approvals = Vec::new();
     for m in signers {
         approvals.push(approve_quantum_day(
@@ -234,6 +278,32 @@ pub fn domain_link_record(
         approve_domain_link(&mut link, *m, member(keys, *m)?);
     }
     Ok(Envelope::DomainLink(link))
+}
+
+/// The link record for a peer of either genesis version: a `DomainLink` for a version-1
+/// genesis, a `DomainLink2` for a version-2 one, approved with `domain`'s governance
+/// algorithm.
+pub fn domain_link_record_any(
+    domain: DomainId,
+    peer: DomainGenesis,
+    inbound: Inbound,
+    active: bool,
+    nonce: [u8; 16],
+    keys: &[KeyPair],
+    signers: &[u32],
+) -> Result<Envelope, CliError> {
+    match peer {
+        DomainGenesis::V1(g) => {
+            domain_link_record(domain, g, inbound, active, nonce, keys, signers)
+        }
+        DomainGenesis::V2(g) => {
+            let mut link = new_domain_link2(domain, g, inbound, active, nonce);
+            for m in signers {
+                approve_domain_link2(&mut link, *m, member(keys, *m)?);
+            }
+            Ok(Envelope::DomainLink2(link))
+        }
+    }
 }
 
 /// The envelope for a quantum day of the demo environment's domain.
