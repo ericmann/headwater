@@ -59,6 +59,9 @@ pub enum Topology {
     Network,
     /// The three-domain network over compose only: it needs to stop a process.
     ComposeOnly,
+    /// One domain with a version-2 genesis under the `cnsa` profile and three
+    /// participants, in process or over `deploy/compose.cnsa.yaml`.
+    Cnsa,
 }
 
 impl Topology {
@@ -67,6 +70,7 @@ impl Topology {
             Topology::Single => "single",
             Topology::Network => "network",
             Topology::ComposeOnly => "compose-only",
+            Topology::Cnsa => "cnsa",
         }
     }
 }
@@ -178,6 +182,10 @@ pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, S
 /// The default settings with the scenario's own on top.
 pub fn settings_of(sc: &Scenario) -> Vec<(String, String)> {
     let mut settings = parse_settings(DEFAULT_SETTINGS);
+    // A cnsa scenario starts from the cnsa profile; its own settings may still override it.
+    if sc.topology == Topology::Cnsa {
+        settings.push(("HW_ALGS_PROFILE".to_string(), "cnsa".to_string()));
+    }
     settings.extend(parse_settings(sc.settings));
     settings
 }

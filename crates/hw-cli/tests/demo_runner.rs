@@ -281,3 +281,37 @@ fn single_topology_scenarios_are_unchanged() {
         ]
     );
 }
+
+fn cnsa_scenario(env: &mut dyn DemoEnv, t: &mut Transcript) {
+    let g = env.domain_genesis();
+    t.expect(
+        g.version() == 2,
+        "a cnsa scenario runs on a version-2 genesis",
+    );
+    t.expect(
+        env.config().algs.profile == "cnsa",
+        "its configuration is the cnsa profile",
+    );
+}
+
+#[test]
+fn list_prints_the_cnsa_topology() {
+    // The topology prints as `cnsa`, which is what `demo.sh` reads in the list's third
+    // column; a scenario of it runs in process on a version-2 domain.
+    assert_eq!(Topology::Cnsa.name(), "cnsa");
+    let scenario = Scenario {
+        id: "T",
+        title: "a cnsa test scenario",
+        settings: "",
+        assertions: &[],
+        topology: Topology::Cnsa,
+        run: Run::Single(cnsa_scenario),
+    };
+    let summary = run_scenarios(&[scenario], None).unwrap();
+    assert!(summary.all_passed(), "{:?}", summary.results);
+    assert!(summary.skipped.is_empty());
+    // Every registered topology prints one of the four names.
+    for (_, _, topology) in list() {
+        assert!(["single", "network", "compose-only", "cnsa"].contains(&topology.name()));
+    }
+}

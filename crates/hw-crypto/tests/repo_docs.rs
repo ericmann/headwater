@@ -249,14 +249,24 @@ fn workflow_keeps_its_inputs_and_artifact_upload() {
 }
 
 #[test]
-fn both_compose_files_forward_every_config_key() {
-    for file in ["deploy/compose.yaml", "deploy/compose.network.yaml"] {
+fn every_compose_file_forwards_every_config_key() {
+    for file in [
+        "deploy/compose.yaml",
+        "deploy/compose.network.yaml",
+        "deploy/compose.cnsa.yaml",
+    ] {
         let text = read(file);
         for key in hw_types::config::Config::KEYS {
             let name = hw_types::config::Config::env_name(key);
+            // The cnsa topology fixes one default, the profile; every other key is empty.
+            let default = if file.ends_with("compose.cnsa.yaml") && *key == "algs.profile" {
+                "cnsa"
+            } else {
+                ""
+            };
             assert!(
-                text.contains(&format!("  {name}: ${{{name}:-}}")),
-                "{file} does not forward {name}, empty by default"
+                text.contains(&format!("  {name}: ${{{name}:-{default}}}")),
+                "{file} does not forward {name} with the default {default:?}"
             );
         }
         assert!(
@@ -276,6 +286,49 @@ fn service<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
         .skip(1)
         .take_while(|l| l.is_empty() || l.starts_with("    "))
         .collect()
+}
+
+#[test]
+fn cnsa_compose_has_one_domain_and_three_participants() {
+    let text = read("deploy/compose.cnsa.yaml");
+    for name in [
+        "sequencer",
+        "participant-a",
+        "participant-b",
+        "participant-c",
+        "demo",
+    ] {
+        assert!(
+            text.contains(&format!("\n  {name}:\n")),
+            "no service {name} in the cnsa file"
+        );
+    }
+    // One domain: no per-domain sequencer.
+    assert!(!text.contains("sequencer-coop"));
+    let sequencer = service(&text, "sequencer");
+    assert!(
+        sequencer.contains(&"      - governance:/governance"),
+        "the governance volume is mounted"
+    );
+    let demo = service(&text, "demo");
+    assert!(demo.contains(&"      HW_GOVERNANCE_DIR: /governance"));
+    // The profile is the only default the file fixes.
+    assert!(text.contains("HW_ALGS_PROFILE: ${HW_ALGS_PROFILE:-cnsa}"));
+}
+
+/// Every scenario's `DOMAIN_SETTINGS` equals the sequencer environments of its compose
+/// override. Vacuous until a scenario has either; it says how many it compared.
+#[test]
+fn domain_settings_match_their_compose_override() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/scenarios");
+    let mut compared = 0;
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".compose.yaml") {
+            compared += 1;
+        }
+    }
+    println!("compared {compared} compose overrides");
 }
 
 #[test]

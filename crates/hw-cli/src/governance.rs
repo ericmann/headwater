@@ -15,7 +15,6 @@ use hw_ledger::build::{
     approve_domain_link, approve_domain_link2, approve_quantum_day, new_domain_link,
     new_domain_link2, new_quantum_day,
 };
-use hw_ledger::hashes::domain_id;
 use hw_types::alg::{self, AlgId, Role};
 use hw_types::config::Config;
 use hw_types::genesis::{DomainGenesis, Genesis};
@@ -314,7 +313,17 @@ pub fn quantum_day_envelope(
     signers: &[u32],
     nonce: [u8; 16],
 ) -> Result<Envelope, CliError> {
-    quantum_day_record(domain_id(&env.genesis()), keys, effective, signers, nonce)
+    // Of whichever version the environment's domain has: every classical algorithm it
+    // accepts, which is `p256` and `ed25519` on a version-1 genesis.
+    let genesis = env.domain_genesis();
+    quantum_day_record_for(
+        hw_ledger::hashes::genesis_id(&genesis),
+        keys,
+        effective,
+        signers,
+        nonce,
+        default_affected(&genesis)?,
+    )
 }
 
 /// The sequenced outcome of the quantum day with this nonce, with its height and

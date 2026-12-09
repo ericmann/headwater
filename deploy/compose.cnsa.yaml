@@ -1,0 +1,209 @@
+# The cnsa topology: one ordering service whose genesis is version 2 under the cnsa
+# profile, three participants and a one-shot demo, on one bridge network. As compose.yaml,
+# with one default fixed: HW_ALGS_PROFILE is cnsa. A scenario may add
+# deploy/scenarios/<id>.compose.yaml for what it changes; no other value is written here.
+
+x-hw-env: &hw-env
+  HW_ALGS_ROOT: ${HW_ALGS_ROOT:-}
+  HW_ALGS_LANE: ${HW_ALGS_LANE:-}
+  HW_ALGS_STATIC_LANE: ${HW_ALGS_STATIC_LANE:-}
+  HW_BATCH_INTERVAL_MS: ${HW_BATCH_INTERVAL_MS:-}
+  HW_BATCH_MAX_ENTRIES: ${HW_BATCH_MAX_ENTRIES:-}
+  HW_LANE_PIPELINE_DEPTH: ${HW_LANE_PIPELINE_DEPTH:-}
+  HW_LANE_MAX_USES: ${HW_LANE_MAX_USES:-}
+  HW_LANE_TTL_SECS: ${HW_LANE_TTL_SECS:-}
+  HW_LANE_LANES_PER_PARTY: ${HW_LANE_LANES_PER_PARTY:-}
+  HW_SUBMIT_MAX_SEQUENCING_MS: ${HW_SUBMIT_MAX_SEQUENCING_MS:-}
+  HW_SUBMIT_SEALED: ${HW_SUBMIT_SEALED:-}
+  HW_GOVERNANCE_MEMBERS: ${HW_GOVERNANCE_MEMBERS:-}
+  HW_GOVERNANCE_THRESHOLD: ${HW_GOVERNANCE_THRESHOLD:-}
+  HW_QUANTUM_DAY_MIN_NOTICE_MS: ${HW_QUANTUM_DAY_MIN_NOTICE_MS:-}
+  HW_LIMITS_MAX_RECORD_BYTES: ${HW_LIMITS_MAX_RECORD_BYTES:-}
+  HW_LIMITS_MAX_AUTHORIZATIONS: ${HW_LIMITS_MAX_AUTHORIZATIONS:-}
+  HW_DEMO_MAX_SCENARIO_SECS: ${HW_DEMO_MAX_SCENARIO_SECS:-}
+  HW_ADVERSARY_TAU_MS: ${HW_ADVERSARY_TAU_MS:-}
+  HW_ADVERSARY_ESCROW: ${HW_ADVERSARY_ESCROW:-}
+  HW_BENCH_DURATION_SECS: ${HW_BENCH_DURATION_SECS:-}
+  HW_BENCH_WARMUP_SECS: ${HW_BENCH_WARMUP_SECS:-}
+  HW_BENCH_PARTIES: ${HW_BENCH_PARTIES:-}
+  HW_BENCH_LANE_SWEEP: ${HW_BENCH_LANE_SWEEP:-}
+  HW_BENCH_TARGET_TPS: ${HW_BENCH_TARGET_TPS:-}
+  HW_BENCH_ALLOW_CLASSICAL_STATIC: ${HW_BENCH_ALLOW_CLASSICAL_STATIC:-}
+  HW_BENCH_FLOOR_RATIO_PPM: ${HW_BENCH_FLOOR_RATIO_PPM:-}
+  HW_SIM_STEPS: ${HW_SIM_STEPS:-}
+  HW_SIM_PARTIES: ${HW_SIM_PARTIES:-}
+  HW_SIM_FAULT_RATE_PPM: ${HW_SIM_FAULT_RATE_PPM:-}
+  HW_SIM_SOAK_SEEDS: ${HW_SIM_SOAK_SEEDS:-}
+  HW_DOMAIN_LABEL: ${HW_DOMAIN_LABEL:-}
+  HW_PARTICIPANT_DOMAINS: ${HW_PARTICIPANT_DOMAINS:-}
+  HW_LINK_INBOUND: ${HW_LINK_INBOUND:-}
+  HW_REASSIGN_WAIT_MS: ${HW_REASSIGN_WAIT_MS:-}
+  HW_BENCH_DOMAIN_SWEEP: ${HW_BENCH_DOMAIN_SWEEP:-}
+  HW_BENCH_REASSIGN_COUNT: ${HW_BENCH_REASSIGN_COUNT:-}
+  HW_SIM_DOMAINS: ${HW_SIM_DOMAINS:-}
+  HW_ALGS_PROFILE: ${HW_ALGS_PROFILE:-cnsa}
+  HW_ALGS_ORDERING: ${HW_ALGS_ORDERING:-}
+  HW_ALGS_GOVERNANCE: ${HW_ALGS_GOVERNANCE:-}
+  HW_ALGS_SEAL: ${HW_ALGS_SEAL:-}
+  HW_GENESIS_VERSION: ${HW_GENESIS_VERSION:-}
+  HW_GENESIS_ROOT_ALGS: ${HW_GENESIS_ROOT_ALGS:-}
+  HW_GENESIS_CHAIN_ALGS: ${HW_GENESIS_CHAIN_ALGS:-}
+  HW_GENESIS_STATIC_ALGS: ${HW_GENESIS_STATIC_ALGS:-}
+  HW_DEBUG_DROP: ${HW_DEBUG_DROP:-}
+  HW_DEBUG_QUEUE: ${HW_DEBUG_QUEUE:-}
+
+x-participant: &participant
+  image: ${HW_IMAGE:-headwater:local}
+  pull_policy: never
+  command: ["hw-participant"]
+  networks: [headwater]
+  stop_grace_period: 2s
+  depends_on:
+    sequencer:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "hw", "status", "--participant", "http://127.0.0.1:7100"]
+    interval: 1s
+    timeout: 5s
+    retries: 60
+    start_period: 2s
+
+services:
+  sequencer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ${HW_IMAGE:-headwater:local}
+    # Governance keys are made once, in the volume the demo also mounts. scripts/demo.sh
+    # runs the demo as the host user, who must be able to read the member seeds to sign
+    # a QuantumDay, so the seeds are made readable here; they are demo-only keys.
+    command:
+      - sh
+      - -c
+      - hw governance init --if-missing --out /governance && chmod a+r /governance/member-*.key && exec hw-sequencer
+    networks: [headwater]
+    stop_grace_period: 2s
+    environment:
+      <<: *hw-env
+      HW_DATA_DIR: /data
+      HW_GOVERNANCE_DIR: /governance
+    volumes:
+      - sequencer-data:/data
+      - governance:/governance
+    ports:
+      - "127.0.0.1:${HW_SEQ_PORT-7000}:7000"
+    healthcheck:
+      test: ["CMD", "hw", "status", "--sequencer", "http://127.0.0.1:7000"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+      start_period: 2s
+
+  participant-a:
+    <<: *participant
+    environment:
+      <<: *hw-env
+      HW_DATA_DIR: /data
+      # A scenario may route participants through the adversary's tap.
+      HW_SEQUENCER_URL: ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+    volumes:
+      - participant-a-data:/data
+      - escrow:/escrow
+    ports:
+      - "127.0.0.1:${HW_PA_PORT-7101}:7100"
+
+  participant-b:
+    <<: *participant
+    environment:
+      <<: *hw-env
+      HW_DATA_DIR: /data
+      # A scenario may route participants through the adversary's tap.
+      HW_SEQUENCER_URL: ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+      # Scenario S11 runs one participant unsealed while the others stay sealed.
+      HW_SUBMIT_SEALED: ${HW_B_SUBMIT_SEALED:-${HW_SUBMIT_SEALED:-}}
+    volumes:
+      - participant-b-data:/data
+      - escrow:/escrow
+    ports:
+      - "127.0.0.1:${HW_PB_PORT-7102}:7100"
+
+  participant-c:
+    <<: *participant
+    environment:
+      <<: *hw-env
+      HW_DATA_DIR: /data
+      # A scenario may route participants through the adversary's tap.
+      HW_SEQUENCER_URL: ${HW_PARTICIPANT_SEQUENCER_URL:-http://sequencer:7000}
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+    volumes:
+      - participant-c-data:/data
+      - escrow:/escrow
+    ports:
+      - "127.0.0.1:${HW_PC_PORT-7103}:7100"
+
+  # Run with: docker compose --profile adversary up -d adversary. Keys reach it only
+  # through the escrow volume, mounted read-only.
+  adversary:
+    image: ${HW_IMAGE:-headwater:local}
+    pull_policy: never
+    profiles: [adversary]
+    command: ["hw-adversary"]
+    networks: [headwater]
+    stop_grace_period: 2s
+    environment:
+      <<: *hw-env
+      HW_SEQUENCER_URL: http://sequencer:7000
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+    volumes:
+      - escrow:/escrow:ro
+    depends_on:
+      sequencer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "hw", "status", "--sequencer", "http://127.0.0.1:7200"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+      start_period: 2s
+
+  # Run with: docker compose run --rm demo hw demo <ids|all>
+  demo:
+    image: ${HW_IMAGE:-headwater:local}
+    pull_policy: never
+    profiles: [demo]
+    command: ["hw", "demo", "all"]
+    networks: [headwater]
+    environment:
+      <<: *hw-env
+      HW_PARTICIPANT_A_URL: http://participant-a:7100
+      HW_PARTICIPANT_B_URL: http://participant-b:7100
+      HW_PARTICIPANT_C_URL: http://participant-c:7100
+      HW_SEQUENCER_URL: http://sequencer:7000
+      HW_ESCROW_PATH: /escrow/escrow.jsonl
+      HW_GOVERNANCE_DIR: /governance
+    volumes:
+      - governance:/governance
+      - escrow:/escrow:ro
+      - transcripts:/work/out
+    depends_on:
+      participant-a:
+        condition: service_healthy
+      participant-b:
+        condition: service_healthy
+      participant-c:
+        condition: service_healthy
+
+networks:
+  headwater:
+    driver: bridge
+
+volumes:
+  sequencer-data:
+  participant-a-data:
+  participant-b-data:
+  participant-c-data:
+  governance:
+  escrow:
+  transcripts:

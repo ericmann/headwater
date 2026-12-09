@@ -62,6 +62,10 @@ pub trait NetEnv {
     /// One domain's batches with height at or above `from`.
     fn batches(&mut self, domain: Domain, from: u64) -> Vec<Batch>;
     fn genesis(&mut self, domain: Domain) -> Genesis;
+    /// A domain's genesis of either version; the default is the version-1 `genesis`.
+    fn domain_genesis(&mut self, domain: Domain) -> hw_types::genesis::DomainGenesis {
+        hw_types::genesis::DomainGenesis::V1(self.genesis(domain))
+    }
     /// Send canonical envelope bytes straight to a domain's sequencer, unsealed.
     fn submit_raw(&mut self, domain: Domain, bytes: &[u8]) -> Result<(), String>;
     /// The private key for a public key a participant escrowed, if any.

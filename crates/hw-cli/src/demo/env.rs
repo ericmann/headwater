@@ -31,6 +31,19 @@ pub trait DemoEnv {
     /// Batches with height at or above `from`.
     fn batches(&mut self, from: u64) -> Vec<Batch>;
     fn genesis(&mut self) -> Genesis;
+    /// The domain's genesis of either version. The default is the version-1 `genesis()`;
+    /// an environment on a version-2 domain overrides it.
+    fn domain_genesis(&mut self) -> hw_types::genesis::DomainGenesis {
+        hw_types::genesis::DomainGenesis::V1(self.genesis())
+    }
+    /// Send bytes in a sealed form straight to the sequencer; the error is its refusal.
+    fn submit_sealed_raw(
+        &mut self,
+        _form: hw_types::genesis::SealedForm,
+        _bytes: &[u8],
+    ) -> Result<(), String> {
+        Err("this environment cannot submit a sealed body directly".to_string())
+    }
     /// Send canonical envelope bytes straight to the sequencer, unsealed.
     fn submit_raw(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// The private key for a public key a participant escrowed, if any.

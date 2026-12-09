@@ -33,7 +33,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
 - [x] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
 - [x] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
-- [ ] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
+- [~] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
 - [ ] P2-08 Scenario S22: the first scenario again, on the larger set
 - [ ] P2-09 Scenario S23: a domain accepts only what its genesis names
 - [ ] P2-10 Scenario S24: quantum day on the larger set
