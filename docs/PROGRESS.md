@@ -8,7 +8,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-01 Green baseline against the amended documents
 - [x] P0-02 Spike: crates for P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM
 - [x] P0-03 Version 0.4.0, changelog entry, golden protection to S21
-- [ ] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
+- [x] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
 - [ ] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
 - [ ] P0-06 Vectors with provenance for the new schemes
 - [ ] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
@@ -71,3 +71,7 @@ Report docs/spikes/P0-crypto-crates-0.4.md. Decisions: ml-dsa 0.1.2 (MlDsa87), m
 ### P0-03 — e1c5d61
 
 Workspace version 0.4.0 (Cargo.lock: only the ten workspace packages changed). CHANGELOG ## [0.4.0] Breaking: no. bless-transcripts.sh legacy = S1..S21, message 'S1 to S21 are the regression test'; ./scripts/bless-transcripts.sh S13 exits 2, tree clean. bless_script.rs fixture list now S1,S2,S13,S17(compose-only),S21,S22,S23,S24(compose-only); tests use S22+ for blessable ids. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-04 — c043abe
+
+Fixtures from v0.3.0 (cb90949) via scratch test in a throwaway worktree (removed): batches-0.3.log (7 sections: s1, s15 coop/bank/main, s19 coop/bank/main) + digests, genesis-v1-0.3.bin, domain-link-0.3.bin/.txt, sealed-0.3.bin/.txt, SOURCE.md 0.3 section. Tests replay_0_3.rs (2) and version_freeze.rs (3) pass; log covers DomainLink, QuantumDay, Unassign, Assign, Reclaim and a rejected entry. replay_0_3 names Genesis.ordering_pk (as replay_0_2 does; not renamed by P1-01). Uses only SealKeyPair fields x25519_pk/mlkem_pk (stay). Never edit these two test files. Manual check: none; covered by ./scripts/preflight.sh
