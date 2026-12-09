@@ -10,7 +10,8 @@
 pub mod net;
 
 use hw_cli::client::{
-    ApiError, CommandRequest, ContractView, Health, LaneListing, ParticipantApi, SubmissionView,
+    AlgorithmView, ApiError, CommandRequest, ContractView, Health, LaneListing, ParticipantApi,
+    SubmissionView,
 };
 use hw_cli::demo::adversary_api::{AdversaryApi, FrontRunView, ObservedView};
 use hw_cli::demo::env::{DemoEnv, Who};
@@ -34,6 +35,7 @@ type EvidenceRule = Box<dyn FnMut(Who, &mut Option<Evidence>)>;
 type SubmissionRule = Box<dyn FnMut(Who, &mut SubmissionView)>;
 type OutcomeRule = Box<dyn FnMut(&mut Outcome)>;
 type SealedRule = Box<dyn FnMut(&mut Result<(), String>)>;
+type AlgorithmsRule = Box<dyn FnMut(Who, &mut Option<AlgorithmView>)>;
 type DependencyRule = Box<dyn FnMut(&mut Vec<String>)>;
 type BytesRule = Box<dyn FnMut(&str, &mut Result<Vec<u8>, String>)>;
 type ForgedEvidenceRule = Box<dyn FnMut(&mut Result<Evidence, String>)>;
@@ -53,6 +55,8 @@ pub struct Rules {
     pub quantum_day: Vec<OutcomeRule>,
     /// What the ordering service said to a sealed body sent straight to it.
     pub sealed: Vec<SealedRule>,
+    /// What a participant reports of the domain's algorithms and retirements.
+    pub algorithms: Vec<AlgorithmsRule>,
     pub dependencies: Vec<DependencyRule>,
     /// Adversary replies, each given the method's name where the reply type is shared.
     pub adversary_bytes: Vec<BytesRule>,
@@ -88,6 +92,16 @@ impl ParticipantApi for ParticipantProxy {
         root_alg: Option<&str>,
     ) -> Result<PartyId, ApiError> {
         self.with(|p| p.create_party_with(label, root_alg))
+    }
+
+    fn algorithms(&mut self) -> Result<Option<AlgorithmView>, ApiError> {
+        let mut out = self.with(|p| p.algorithms());
+        if let Ok(view) = &mut out {
+            for rule in self.rules.borrow_mut().algorithms.iter_mut() {
+                rule(self.who, view);
+            }
+        }
+        out
     }
 
     fn create_lanes(

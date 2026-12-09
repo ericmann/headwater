@@ -1044,3 +1044,86 @@ fn negative_s24_e3() {
     }));
     assert_control("S24", "S24-E3", rules);
 }
+
+#[test]
+fn negative_s25_e1() {
+    // The status shows one retirement more than was scheduled.
+    let mut rules = Rules::default();
+    rules.algorithms.push(Box::new(|_, view| {
+        if let Some(v) = view
+            && !v.quantum_day_effective
+        {
+            v.retirements.push(("extra".into(), 0, false));
+        }
+    }));
+    assert_control("S25", "S25-E1", rules);
+}
+
+#[test]
+fn negative_s25_e2() {
+    // The refusal of the delegation of the retired algorithm is reported as accepted.
+    assert_control(
+        "S25",
+        "S25-E2",
+        accept_quantum_day_refusals_of_delegations(),
+    );
+}
+
+fn accept_quantum_day_refusals_of_delegations() -> Rules {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if matches!(e.envelope, Envelope::Delegation(_))
+                    && e.outcome == code(Reject::QuantumDay)
+                {
+                    e.outcome = Outcome::Accepted.to_u8();
+                }
+            }
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s25_e3() {
+    // The batches that hold a refused submission report another contract-store digest.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            if b.entries
+                .iter()
+                .any(|e| e.outcome == code(Reject::QuantumDay))
+            {
+                b.header.state_digest[0] ^= 1;
+            }
+        }
+    }));
+    assert_control("S25", "S25-E3", rules);
+}
+
+#[test]
+fn negative_s25_e4() {
+    // The fourth record of the scenario, the repeat, is reported accepted.
+    let calls = Rc::new(Cell::new(0u32));
+    let mut rules = Rules::default();
+    rules.quantum_day.push(Box::new(move |outcome| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 4 {
+            *outcome = Outcome::Accepted;
+        }
+    }));
+    assert_control("S25", "S25-E4", rules);
+}
+
+#[test]
+fn negative_s25_e5() {
+    // The status denies that the quantum day is effective.
+    let mut rules = Rules::default();
+    rules.algorithms.push(Box::new(|_, view| {
+        if let Some(v) = view {
+            v.quantum_day_effective = false;
+        }
+    }));
+    assert_control("S25", "S25-E5", rules);
+}
