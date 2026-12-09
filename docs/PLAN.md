@@ -34,6 +34,7 @@ Derived from docs/SPEC.md v0.4 on 2026-12-08. SPEC.md wins over this file.
 - Phase 3 streams → one wave of three streams: `guide` (P3-09 to P3-11), `figures` (P3-12) and `walkthrough` (P3-13). The spike report SPEC 10.4 also names is a Phase 0 deliverable (SPEC 8) and stays there.
 - New guide page → `docs/guide/22-profiles-and-algorithm-sunset.md`; new flow id `algorithm-sunset`. Glossary gains profile, algorithm sunset, retirement time, confluence, watershed; "shared domain" becomes a pointer to confluence.
 - No file name, claim id, config key or `tour.json` key added in this flight contains the working name.
+- 2026-12-09: maxRounds set to 6 (was 3) by the operator through kukulu_flight_options.
 
 ## Conventions
 

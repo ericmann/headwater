@@ -141,7 +141,7 @@
   ],
   "baseBranch": "main",
   "branchPrefix": "build/",
-  "maxRounds": 3,
+  "maxRounds": 6,
   "maxRoundsHard": 6,
   "parallel": {
     "maxStreams": 3,
