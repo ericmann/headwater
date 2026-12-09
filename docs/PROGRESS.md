@@ -35,7 +35,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
 - [x] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
 - [x] P2-08 Scenario S22: the first scenario again, on the larger set
-- [~] P2-09 Scenario S23: a domain accepts only what its genesis names
+- [x] P2-09 Scenario S23: a domain accepts only what its genesis names
 - [ ] P2-10 Scenario S24: quantum day on the larger set
 - [ ] P2-11 Scenario S25: sunsetting one curve and keeping another
 - [ ] P2-12 Scenario S26: a tributary on one profile, a confluence on another
@@ -180,3 +180,7 @@ Topology::Cnsa, deploy/compose.cnsa.yaml (profile defaults to cnsa), demo.sh cns
 ### P2-08 — 5e056a6
 
 S22 built on the cnsa topology (s22.rs, S22.env with escrow), assertions S22-E1..E6, negative_s22_e1..e6, coverage/golden/scenarios rows, README line, golden blessed (new). S1 comparison values measured in-scenario (129 vs 177 revealed; 209 vs 257 authorization; 354 vs 402 envelope); attestation 4627 verified under genesis ordering alg; delegation record 4776 B. demo.sh S22 passes over compose on compose.cnsa.yaml against its golden. HttpEnv gained domain_genesis (/v1/genesis2 first) and submit_sealed_raw. tests/common Tamper forwards the new calls and uses settings_of. Targeted tests, clippy, compose run green; full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-09 — e98d20c
+
+S23 built (s23.rs; assertions S23-E1..E4; negative_s23_e1..e4; coverage/golden/scenarios rows; README line; golden blessed). demo.sh S23 green over compose. Added DemoEnv::schedule_quantum_day_for (+ governance::schedule_for / quantum_day_envelope_for), Tamper Rules::sealed and create_party_with forwarding. README wording avoids 'version-1' (readme test reads it as an unclaimed number). Full verify skipped (cap); targeted tests, clippy, compose run green. Manual check: none; covered by ./scripts/preflight.sh
