@@ -6,7 +6,7 @@ Started: 2026-12-09T06:17:40.623Z
 ## Tasks
 
 - [x] P0-01 Green baseline against the amended documents
-- [ ] P0-02 Spike: crates for P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM
+- [x] P0-02 Spike: crates for P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM
 - [ ] P0-03 Version 0.4.0, changelog entry, golden protection to S21
 - [ ] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
 - [ ] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
@@ -63,3 +63,7 @@ Started: 2026-12-09T06:17:40.623Z
 ### P0-01 — 1008e1d
 
 Added NOT_YET_BUILT (S22-S26) + self-check in coverage.rs; PENDING_LIMITATIONS (2 keys) + self-check in readme.rs; PENDING_ROWS (4 rows) + self-check in sizes.rs. Whole suite green via kukulu_verify. Later tasks remove ids/keys/rows from these lists as they land. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-02 — 57660e7
+
+Report docs/spikes/P0-crypto-crates-0.4.md. Decisions: ml-dsa 0.1.2 (MlDsa87), ml-kem 0.3.4 (MlKem1024), p384 0.14.0 (features ecdsa, ecdh), aes-gcm 0.11.1; all build --locked with the workspace lock; adds aes, ctr, ghash, polyval, hkdf transitively. Vectors: ACVP (pinned commit) ML-DSA-87 keygen tg3 tc51/52, sigver tg5 tc61/63/64; ML-KEM-1024 keygen tg3 tc51/52, decap tg6 tc96/98 (from_expanded_bytes); RFC 6979 A.2.6 SHA-384 sample (published s is HIGH-S, normalize before compare); RFC 5903 8.2 ECDH; AES-256-GCM from Wycheproof c0cfeee... (ACVP file has 128-bit keys only). Q3: p384 signer NOT low-S (476/1000), verifier accepts high-S (1000/1000): lane must normalize_s on sign and reject high-S on verify. Q4: 48-byte BE via SigningKey::from_bytes works with range check. P1-01 must add p384 and aes-gcm to check-deps.sh crypto_crates. Manual check: none; covered by ./scripts/preflight.sh
