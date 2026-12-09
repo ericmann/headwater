@@ -6,6 +6,11 @@ Breaking: no
 
 - Protocol flight: each domain's genesis names its algorithms (PROTO §3, §4, §9, §11, §12, §14.2, §16); every 0.1 to 0.3 record, rule and rejection code unchanged
 - `scripts/bless-transcripts.sh` refuses S1 to S21 without `--allow-legacy`; the goldens of S13 to S21 are now part of the regression test.
+- Crate decision for the new schemes: `docs/spikes/P0-crypto-crates-0.4.md`.
+- New schemes with known-answer vectors (each with a `SOURCE.toml` entry): P-384 chain lanes, ML-DSA-87 roots, static lanes and attestation, ML-KEM-1024 with AES-256-GCM sealing, and the P-384 lane key derivation of PROTO §4.5.
+- Algorithm rows 9 to 15 in `hw_types::alg` and the `hw_crypto::registry` accessors by role and identifier (`governance_scheme`, `attestor`, `verify_attestation`, `seal2`).
+- Fixtures from the `v0.3.0` tag cover a version-1 genesis, a `DomainLink` and a `Sealed`; those tests are never edited.
+- The goldens of S1 to S21 are protected: the bless script refuses them.
 
 ## [0.3.0]
 
