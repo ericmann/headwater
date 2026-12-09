@@ -7,7 +7,7 @@ Started: 2026-12-09T06:17:40.623Z
 
 - [x] P0-01 Green baseline against the amended documents
 - [x] P0-02 Spike: crates for P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM
-- [ ] P0-03 Version 0.4.0, changelog entry, golden protection to S21
+- [x] P0-03 Version 0.4.0, changelog entry, golden protection to S21
 - [ ] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
 - [ ] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
 - [ ] P0-06 Vectors with provenance for the new schemes
@@ -67,3 +67,7 @@ Added NOT_YET_BUILT (S22-S26) + self-check in coverage.rs; PENDING_LIMITATIONS (
 ### P0-02 — 57660e7
 
 Report docs/spikes/P0-crypto-crates-0.4.md. Decisions: ml-dsa 0.1.2 (MlDsa87), ml-kem 0.3.4 (MlKem1024), p384 0.14.0 (features ecdsa, ecdh), aes-gcm 0.11.1; all build --locked with the workspace lock; adds aes, ctr, ghash, polyval, hkdf transitively. Vectors: ACVP (pinned commit) ML-DSA-87 keygen tg3 tc51/52, sigver tg5 tc61/63/64; ML-KEM-1024 keygen tg3 tc51/52, decap tg6 tc96/98 (from_expanded_bytes); RFC 6979 A.2.6 SHA-384 sample (published s is HIGH-S, normalize before compare); RFC 5903 8.2 ECDH; AES-256-GCM from Wycheproof c0cfeee... (ACVP file has 128-bit keys only). Q3: p384 signer NOT low-S (476/1000), verifier accepts high-S (1000/1000): lane must normalize_s on sign and reject high-S on verify. Q4: 48-byte BE via SigningKey::from_bytes works with range check. P1-01 must add p384 and aes-gcm to check-deps.sh crypto_crates. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-03 — e1c5d61
+
+Workspace version 0.4.0 (Cargo.lock: only the ten workspace packages changed). CHANGELOG ## [0.4.0] Breaking: no. bless-transcripts.sh legacy = S1..S21, message 'S1 to S21 are the regression test'; ./scripts/bless-transcripts.sh S13 exits 2, tree clean. bless_script.rs fixture list now S1,S2,S13,S17(compose-only),S21,S22,S23,S24(compose-only); tests use S22+ for blessable ids. Manual check: none; covered by ./scripts/preflight.sh
