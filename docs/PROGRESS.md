@@ -36,7 +36,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
 - [x] P2-08 Scenario S22: the first scenario again, on the larger set
 - [x] P2-09 Scenario S23: a domain accepts only what its genesis names
-- [~] P2-10 Scenario S24: quantum day on the larger set
+- [x] P2-10 Scenario S24: quantum day on the larger set
 - [ ] P2-11 Scenario S25: sunsetting one curve and keeping another
 - [ ] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [ ] P2-13 smoke.sh and recovery.sh on the cnsa domain
@@ -184,3 +184,7 @@ S22 built on the cnsa topology (s22.rs, S22.env with escrow), assertions S22-E1.
 ### P2-09 — e98d20c
 
 S23 built (s23.rs; assertions S23-E1..E4; negative_s23_e1..e4; coverage/golden/scenarios rows; README line; golden blessed). demo.sh S23 green over compose. Added DemoEnv::schedule_quantum_day_for (+ governance::schedule_for / quantum_day_envelope_for), Tamper Rules::sealed and create_party_with forwarding. README wording avoids 'version-1' (readme test reads it as an unclaimed number). Full verify skipped (cap); targeted tests, clippy, compose run green. Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-10 — 245c6ec
+
+S24 built (s24.rs reusing S8 helpers; assertions S24-E1..E3; negative_s24_e1..e3; rows; README; golden blessed). Chain submission accepted before, E_QUANTUM_DAY after (submission and new delegation), digest unchanged, Static transfer accepted; authorization sizes 257 (Chain) vs 4739 (Static). demo.sh S24 green over compose; targeted tests and clippy green; full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
