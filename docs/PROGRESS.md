@@ -79,7 +79,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-13 Figures: Mermaid sources and their parse check
 - [x] P4-14 scripts/figures.sh
 - [x] P4-15 Phase 4 end: fresh clone and the CI dispatch
-- [ ] R1-01 Orchestrator: test the E_REPLAY, earlier-refusal and re-signed-submission paths
+- [x] R1-01 Orchestrator: test the E_REPLAY, earlier-refusal and re-signed-submission paths
 
 ## Log
 
@@ -505,4 +505,12 @@ Flight closed: verify green; fresh-clone.sh at c8e8b38 exit 0, 1461 s, last line
 CI run https://github.com/ericmann/headwater/actions/runs/48203578135 success (one dispatch used).
 S1-S12 goldens equal the merge base; docs/spikes/daml-lf.md committed; CHANGELOG 0.3.0 completed.
 Push: done (origin build/2026-12-08).
+Manual check: none; covered by ./scripts/preflight.sh
+
+### R1-01 — be737b6
+
+Tests: reassign.rs rewrote replay_on_resume_... (restart, other assign delivered, resume; asserts last assign id got E_REPLAY via node.submission before Assigned/last_code None); added an_earlier_refusal_settles_refused_when_a_later_assign_gets_replay (target quantum day, restart between send and order, two assigns: E_QUANTUM_DAY then E_REPLAY, Refused, reclaim succeeds) and a_re_signed_submission_is_followed_by_the_journal (ids == [first, resubmitted_as(first)], accepted).
+Interpretation: no defect, reassign/mod.rs unchanged. The old replay test failed to reach E_REPLAY; a swallowed assign consumes the chain lane index, so the other delivery must come after a restart supersedes the lane.
+Mutants: kukulu_mutate was not available in this run, so the three named mutants were applied by hand and reverted; each failed exactly its new test (replay_on_resume..., an_earlier_refusal..., a_re_signed...).
+kukulu_verify all green incl. demo, smoke, recovery.
 Manual check: none; covered by ./scripts/preflight.sh
