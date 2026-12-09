@@ -455,3 +455,64 @@ fn network_stacks_are_taken_down_on_failure() {
         );
     }
 }
+
+#[test]
+fn runs_the_participant_restart_case_on_the_cnsa_domain() {
+    let c = checkout();
+    let o = c.run(&[]);
+    assert_eq!(o.status.code(), Some(0), "{}\n{}", stdout(&o), stderr(&o));
+    let calls = c.calls();
+    let up = calls
+        .iter()
+        .position(|l| l.contains("-recovery-cnsa ") && l.contains(" up -d --wait"))
+        .expect("the cnsa stack was not brought up");
+    assert!(
+        calls[up].contains("-f deploy/compose.cnsa.yaml"),
+        "{}",
+        calls[up]
+    );
+    let after: Vec<&String> = calls[up..].iter().collect();
+    let order = |needle: &str| {
+        after
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no {needle} in {after:?}"))
+    };
+    assert!(
+        order(" stop participant-b") < order(" start participant-b")
+            && order(" start participant-b") < order("-recovery-cnsa ") + after.len(),
+        "{after:?}"
+    );
+    assert!(
+        stdout(&o)
+            .contains("recovery: cnsa: the restarted participant replayed to the same digest")
+    );
+    assert_eq!(stdout(&o).lines().last(), Some("recovery: ok"));
+    assert!(
+        calls
+            .iter()
+            .filter(|l| l.contains("-recovery-cnsa ") && l.contains(" down -v"))
+            .count()
+            == 1
+    );
+}
+
+#[test]
+fn cnsa_stack_is_taken_down_on_failure() {
+    let c = checkout();
+    // The restarted participant reports a version-1 genesis: the case fails.
+    let o = c.run(&[("FAKE_HW_ALGS", "other")]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("does not report a version-2 genesis"),
+        "{}",
+        stderr(&o)
+    );
+    let calls = c.calls();
+    let downs = calls
+        .iter()
+        .filter(|l| l.contains("-recovery-cnsa ") && l.contains(" down -v"))
+        .count();
+    assert_eq!(downs, 1, "{calls:?}");
+    assert!(calls.last().unwrap().ends_with(" down -v"));
+}

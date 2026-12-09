@@ -49,6 +49,12 @@ network() {
     --env-file "$env_file" ${network_env[@]+"${network_env[@]}"} "$@"
 }
 
+# The cnsa topology: the project of its case, empty until it is up.
+cnsa_project=""
+cnsa() {
+  docker compose -p "$cnsa_project" -f deploy/compose.cnsa.yaml --env-file "$env_file" "$@"
+}
+
 started=0
 cleanup() {
   local status=$?
@@ -59,6 +65,10 @@ cleanup() {
   if [ -n "$network_project" ]; then
     network down -v >&2 || true
     network_project=""
+  fi
+  if [ -n "$cnsa_project" ]; then
+    cnsa down -v >&2 || true
+    cnsa_project=""
   fi
   rm -rf "${scratch:-}"
   exit "$status"
@@ -453,5 +463,51 @@ network start sequencer-main >&2 || fail "target-down: sequencer-main did not st
 finished target-down
 network down -v >&2 || fail "target-down: the network did not come down"
 network_project=""
+
+echo "recovery: step 7, a participant restarts on the cnsa domain" >&2
+cnsa_project="${base}-recovery-cnsa"
+cnsa up -d --wait >&2 || fail "cnsa: the stack did not become healthy"
+cnsa_port() { # cnsa_port <service> <container port>
+  local line
+  line="$(cnsa port "$1" "$2")" || fail "cnsa: no published port for $1"
+  [ -n "$line" ] || fail "cnsa: no published port for $1"
+  printf 'http://127.0.0.1:%s' "${line##*:}"
+}
+seq_url="$(cnsa_port sequencer 7000)"
+a_url="$(cnsa_port participant-a 7100)"
+b_url="$(cnsa_port participant-b 7100)"
+id_a="$(create_party "$a_url" A)"
+id_b="$(create_party "$b_url" B)"
+for pair in "$a_url $id_a" "$b_url $id_b"; do
+  # shellcheck disable=SC2086
+  set -- $pair
+  "$hw" lane create --participant "$1" --party "$2" >/dev/null || fail "cnsa: no lanes for $2"
+done
+issue_block "$a_url" "$id_a" "a command of A on the cnsa domain"
+issue_block "$b_url" "$id_b" "a command of B on the cnsa domain"
+cnsa stop participant-b >&2 || fail "cnsa: participant b did not stop"
+issue_block "$a_url" "$id_a" "a command of A while b is down on the cnsa domain"
+cnsa start participant-b >&2 || fail "cnsa: participant b did not start"
+b_url="$(cnsa_port participant-b 7100)"
+# The restarted participant replays its log to the sequencer's height and the digest A has,
+# and still reads the cnsa genesis.
+caught_up=0
+for ((i = 0; i < polls; i++)); do
+  seq_h="$(sequencer_height)"
+  if line_b="$("$hw" status --participant "$b_url" 2>/dev/null)" \
+    && [ "$(field height "$line_b")" = "$seq_h" ]; then
+    line_a="$("$hw" status --participant "$a_url")"
+    [ "$(field height "$line_a")" = "$seq_h" ] && caught_up=1 && break
+  fi
+  sleep "$pause"
+done
+[ "$caught_up" -eq 1 ] || fail "cnsa: participant b did not reach the sequencer's height in $polls polls"
+[ "$(field state_digest "$line_a")" = "$(field state_digest "$line_b")" ] \
+  || fail "cnsa: the digests of a and b differ after the restart"
+grep -qxF -- "genesis_version=2" <<<"$line_b" \
+  || fail "cnsa: the restarted participant does not report a version-2 genesis"
+echo "recovery: cnsa: the restarted participant replayed to the same digest"
+cnsa down -v >&2 || fail "cnsa: the stack did not come down"
+cnsa_project=""
 
 echo "recovery: ok"

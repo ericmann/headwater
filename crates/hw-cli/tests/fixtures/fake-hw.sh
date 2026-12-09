@@ -10,6 +10,8 @@
 #   FAKE_HW_DIGEST_A/B/C     one participant's state digest (default: 64 hex "d")
 #   FAKE_HW_NO_IOU_C         when set, C has no contracts (a smoke.sh check)
 #   FAKE_HW_DOMAINS_A/B/C    the labels `hw domains` lists for a participant
+#   FAKE_HW_ALGS             `cnsa` (default) or anything else: the algorithm facts
+#                            `hw status` prints after the height line
 #   FAKE_HW_REASSIGN_STATUS  exit status of `hw reassign` (default 3: in transit)
 #   FAKE_HW_STILL_ON_COOP    when set, `coop` still lists a contract that was moved
 #   FAKE_HW_DECIDED_TWICE    when set, `main` shows the assign accepted twice
@@ -164,6 +166,18 @@ case "${1:-}" in
           digest="$(hex e 64)"
         fi
         echo "height=${!hv:-$height} state_digest=$digest"
+        # The facts a domain's genesis adds (cnsa unless told otherwise).
+        if [ "${FAKE_HW_ALGS:-cnsa}" = cnsa ]; then
+          printf '%s\n' genesis_version=2 root_algs=ml-dsa-87 chain_algs=p384 \
+            static_algs=ml-dsa-87 ordering_alg=ordering-ml-dsa-87 \
+            governance_alg=governance-ml-dsa-87 'seal_alg=p384+ml-kem-1024' \
+            quantum_day_effective=false
+        else
+          printf '%s\n' genesis_version=1 root_algs=slh-dsa-sha2-128s,ml-dsa-65 \
+            chain_algs=p256,ed25519 static_algs=ml-dsa-44 ordering_alg=ordering-ml-dsa-65 \
+            governance_alg=governance-ml-dsa-65 'seal_alg=x25519+ml-kem-768' \
+            quantum_day_effective=false
+        fi
         ;;
     esac
     ;;

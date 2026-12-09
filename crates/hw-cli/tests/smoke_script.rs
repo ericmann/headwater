@@ -144,7 +144,7 @@ fn passes_when_three_digests_are_equal() {
     // Each project is the checkout's own with a smoke suffix, and the default env file is used.
     assert!(
         docker.iter().all(|l| {
-            (l.contains("-smoke ") || l.contains("-smoke-net "))
+            (l.contains("-smoke ") || l.contains("-smoke-net ") || l.contains("-smoke-cnsa "))
                 && l.contains("deploy/scenarios/default.env")
         }),
         "{docker:?}"
@@ -320,6 +320,52 @@ fn network_stack_is_taken_down_on_failure() {
         .docker()
         .into_iter()
         .filter(|l| l.contains("-smoke-net ") && l.contains(" down -v"))
+        .collect();
+    assert_eq!(downs.len(), 1, "{:?}", c.docker());
+}
+
+#[test]
+fn cnsa_topology_is_checked_after_the_network_one() {
+    let c = checkout();
+    let o = c.run(&[]);
+    assert_eq!(o.status.code(), Some(0), "{}\n{}", stdout(&o), stderr(&o));
+    let docker = c.docker();
+    let net_down = docker
+        .iter()
+        .position(|l| l.contains("-smoke-net ") && l.contains(" down -v"))
+        .expect("the network was not taken down");
+    let up = docker
+        .iter()
+        .position(|l| l.contains("-smoke-cnsa ") && l.contains(" up -d --wait"))
+        .expect("the cnsa stack was not brought up");
+    let down = docker
+        .iter()
+        .position(|l| l.contains("-smoke-cnsa ") && l.contains(" down -v"))
+        .expect("the cnsa stack was not taken down");
+    assert!(net_down < up && up < down, "{docker:?}");
+    assert!(docker[up].contains("-f deploy/compose.cnsa.yaml"));
+    assert!(stdout(&o).contains("smoke: the cnsa participants report version 2"));
+    assert_eq!(stdout(&o).lines().last(), Some("smoke: ok"));
+}
+
+#[test]
+fn fails_when_a_participant_reports_other_algorithms() {
+    let c = checkout();
+    let o = c.run(&[("FAKE_HW_ALGS", "other")]);
+    assert_ne!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert!(stderr(&o).contains("does not report"), "{}", stderr(&o));
+    assert!(!stdout(&o).contains("smoke: ok"));
+}
+
+#[test]
+fn cnsa_stack_is_taken_down_on_failure() {
+    let c = checkout();
+    let o = c.run(&[("FAKE_HW_ALGS", "other")]);
+    assert_ne!(o.status.code(), Some(0));
+    let downs: Vec<String> = c
+        .docker()
+        .into_iter()
+        .filter(|l| l.contains("-smoke-cnsa ") && l.contains(" down -v"))
         .collect();
     assert_eq!(downs.len(), 1, "{:?}", c.docker());
 }
