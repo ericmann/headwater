@@ -1,110 +1,89 @@
 # Review
 
-Round: 1
+Round: 2
 
-Branch `build/2026-12-08`, base `22f2783`, head `af27e8b`. 74 tasks, all done, none blocked or skipped.
+Branch `build/2026-12-08`, base `22f2783`, head `adbdc94`. There are 75 tasks: the 74 of the plan and R1-01. All are done; none is blocked or skipped. This round covers what changed since the round 1 review commit `2996d7b`. That is commit `be737b6` (R1-01), which touches only `crates/hw-participant/tests/reassign.rs`, plus the pipeline's own bookkeeping files.
 
 ## Verdict
 
-CHANGES REQUESTED
+APPROVED
 
-One category 3 finding. Categories 1 and 2 are clean.
+Categories 1 to 3 are clean across the branch, and no task is blocked or skipped.
 
 ## What was checked
 
-- `kukulu_verify` with no files: all 26 constraints pass, and no fixture failed its self-test. typecheck, fmt, clippy, headers (298 files), deps (10 members) and `cargo test --workspace --locked` are all green.
-- Files that must not change: `docs/protocol.md`, `docs/scenarios.md`, `NOTICE`, `docs/NOTICE.txt`, `.gitignore`, `.gitattributes` and `.github/` are unchanged against the merge base. `docs/transcripts/S1.txt` to `S12.txt` are unchanged. Only `S13.txt` to `S21.txt` were added.
-- Ledger code was read against PROTO §6.1, §14.2, §15.1 to §15.3 and §16: `crates/hw-ledger/src/links.rs`, `reassign.rs`, and the diffs to `submission.rs`, `apply.rs`, `quantum_day.rs` and `state.rs`. Every step comes in protocol order with the protocol's code:
-  - Rule 11 is skipped for `Assign` only.
-  - Rule 12 uses the moved contract.
-  - Assign step 6 records `Refused` before it returns `E_QUANTUM_DAY`.
-  - Reclaim accepts a link that is on file but inactive.
-  - Nonces are kept when a link record is replaced.
-  - A foreign record time appears only inside `reassignment_id`.
-  - Evidence is verified inside `apply` with `hw_ledger::evidence::verify_evidence`, the function `hw evidence verify` calls.
-- `Canonical` is the only `Applier` outside test code.
-- The known-answer test `reassign_vectors.rs` builds its bytes by hand and does not call `canon` or the functions under test.
-- Every acceptance test named in PLAN.md exists, except `not_yet_built_is_exactly_the_unregistered_scenarios` and `pending_guide_sections_are_still_uncited`. Both were removed on purpose with their interim lists (P2-19, P4-01).
-- Mutation sample, all with the targeted `cargo` command:
+- **CI checks.** `prChecks` from `kukulu_status` reads `unknown: no checks reported on the 'build/2026-12-08' branch`. This is not a finding. The only workflow runs on `workflow_dispatch` alone, so a push starts no check. The P4-15 dispatch, run 48203578135, concluded `success`.
+- **`kukulu_verify` with no files.** All 26 constraints pass, and no fixture failed its self-test. These all pass:
+  - typecheck, fmt and clippy;
+  - headers (298 files) and deps (10 members);
+  - `cargo test --workspace --locked`.
+- **Protected files.** None of these changed against the merge base: `docs/protocol.md`, `docs/scenarios.md`, `NOTICE`, `docs/NOTICE.txt`, `.gitignore`, `.gitattributes`, `.github/` and `docs/transcripts/S1.txt`.
+- **R1-01 diff.** It changes only tests; `crates/hw-participant/src/reassign/mod.rs` is unchanged.
+  - `replay_on_resume_counts_as_assigned_when_active_on_target` now makes the orchestrator's own assign the submission that gets `E_REPLAY`. It reads that outcome back through `node.submission(id)` before it asserts `Assigned` and `last_code == None`.
+  - `an_earlier_refusal_settles_refused_when_a_later_assign_gets_replay` reads both outcomes back from the target ledger (`E_QUANTUM_DAY`, then `E_REPLAY`). It asserts `Refused`, then that `reclaim_reassignment` returns the contract to the source.
+  - `a_re_signed_submission_is_followed_by_the_journal` asserts that the journal's id list is exactly `[first, resubmitted_as(first)]`, that the re-signed id is `Accepted`, and that the reassignment completes.
+  - Each test reads outcomes from the ledger and assumes none. Tunables come from `config()`.
+- **Mutation.** I ran the three mutants named in R1-01's verification on `crates/hw-participant/src/reassign/mod.rs`. I used the targeted `cargo` command with `confirmKill`, filtered on `reassign`, `resume`, `replay_on`, `refusal` and `re_signed`. Each was killed by exactly the test written for it, and the unmutated tree passed on re-run.
 
-| File | Mutant | Result |
-|---|---|---|
-| `crates/hw-ledger/src/reassign.rs` | assign step 3 removed | killed (`assign_step_3_replay`) |
-| | step 6 ignores the source's authorizations | killed |
-| | reclaim requires an active link | killed |
-| `crates/hw-ledger/src/links.rs` | nonces dropped on replacement | killed |
-| `crates/hw-ledger/src/submission.rs` | rule 11 applied to `Assign` | killed |
-| `crates/hw-contracts/src/swap.rs` | `Settle` expiry `>=` changed to `>` | killed |
-| `crates/hw-contracts/src/proposal.rs` | `Renew` later-expiry check weakened | killed |
-| `crates/hw-types/src/canon.rs` | bool byte 2 accepted | killed |
-| | nesting bound lifted | killed |
-| `crates/hw-sim/src/invariants.rs` | I9 disabled | killed |
-| `crates/hw-sim/src/oracle.rs` | assign step 7 dropped | killed |
-| `crates/hw-participant/src/domains.rs` | 0.2 layout ignored | killed |
-| | ambiguous domain resolved silently | killed |
-| `crates/hw-cli/src/network.rs` | `Refused` exits 1 | killed |
-| `crates/hw-sequencer/src/core.rs` | label hard-coded | killed |
-| `crates/hw-bench/src/e2e.rs` | driver in-flight formula | killed |
-| `crates/hw-adversary/src/forge.rs` | re-attestation skipped | killed |
-| `crates/hw-participant/src/reassign/mod.rs` | 6 mutants | 4 survived (below) |
+| Mutant | Result |
+|---|---|
+| `Seen::Rejected(Reject::Replay) if active` made `if active && false` | killed (`replay_on_resume_counts_as_assigned_when_active_on_target`, `left: Unassigned right: Assigned`) |
+| `&& settles.contains(&code)` made `&& … && false` | killed (`an_earlier_refusal_settles_refused_when_a_later_assign_gets_replay`, `left: Unassigned right: Refused`) |
+| `node.resubmitted_as(&last.id)` filtered to `None` | killed (`a_re_signed_submission_is_followed_by_the_journal`, id list mismatch) |
+
+The full-branch review of round 1 stands for everything before `2996d7b`:
+
+- constraints, boundaries and ledger code read against PROTO §6.1, §14.2, §15.1 to §15.3 and §16;
+- `Canonical` is the only `Applier` outside test code;
+- the known-answer test builds its bytes by hand;
+- the mutation sample over 14 files.
 
 ## Findings
 
-### 1. Category 3: the orchestrator's E_REPLAY, earlier-refusal and re-sign paths are untested (R1-01)
-
-`crates/hw-participant/src/reassign/mod.rs`. Three mechanics are untested. Each mutant survived the orchestrator, restart, scenario and network tests (`reassign`, `resume`, `restart`, `scenario_s1*`, `scenario_s2*`, `net_inproc`, `negative_s1*`, `negative_s2*`, `faults`).
-
-- **Line 322, `Seen::Rejected(Reject::Replay) if active => Assigned`.** SPEC 6.3 says the orchestrator "treats `E_REPLAY` on resume as 'already done' after confirming the contract is active on the target". I made this arm `if active && false`, and then made it `panic!()`. Both mutants survived, so no test ever reaches the arm.
-  - `replay_on_resume_counts_as_assigned_when_active_on_target` (`crates/hw-participant/tests/reassign.rs:478`) passes without it. When the wire comes back, the orchestrator's own tracked assign is the one sequenced and accepted. The test's "somebody else" assign is the one that gets `E_REPLAY`, and the orchestrator never sees it.
-  - What breaks: if the arm is lost, or never worked, a resumed reassignment whose assign another party delivered stays `Unassigned` with `last_code = E_REPLAY` forever. `hw reassign` then exits 3 for a contract that has arrived. No test notices.
-- **Line 81, `settles.contains(&code)`.** This code lets an `E_QUANTUM_DAY` on an earlier assign settle the step as `Refused` even when a later duplicate got `E_REPLAY`. Disabling it (`&& false`) survived.
-  - What breaks: a refused reassignment whose assign was sent twice is stuck in `Unassigned`. `reclaim_reassignment` then refuses it with `WrongState`, and the owner cannot reclaim through the API.
-- **Line 106, `follow()`.** This adopts the id under which the node re-signed a submission (holder rule). Making `resubmitted_as` always `None` survived.
-  - What breaks: after a re-sign, the journal tracks an id that will never be sequenced. Whether the step still completes is not shown.
-
-Minimal fix: tests only, unless a test exposes a defect (then fix it in `reassign/mod.rs` under the defect protocol).
-
-1. Rewrite `replay_on_resume_counts_as_assigned_when_active_on_target` so that the orchestrator's own assign is the submission rejected `E_REPLAY`. For example, take the wire down with `swallow` so nothing is tracked, deliver the other assign first, then resume. Assert that status explicitly through `node.submission(id)` for the entry's last `assign_submissions` id before checking `Assigned` and `last_code == None`.
-2. Add `an_earlier_refusal_settles_refused_when_a_later_assign_gets_replay`.
-3. Add `a_re_signed_submission_is_followed_by_the_journal`. Force a re-sign through the node's holder-rule path. Assert that the entry's submission list gains the new id and that the reassignment completes.
+None.
 
 ## Spec issues
 
-- **CLAUDE.md was never updated for 0.3.** SPEC 8 Phase 0 lists "`CLAUDE.md` flight notes", but no task in PLAN.md writes them, and `CLAUDE.md` still reads as the 0.2 file:
-  - The heading is "Flight headwater-0-2 notes".
-  - It says "exactly the 25 codes of PROTO §6.3", but there are now 28.
-  - Its module map has no `links`, `reassign` or `domains`.
-  - Its preflight step list has no `figures`.
-  - It has no "vocabulary protocol", although PLAN.md cites one about a dozen times.
-  - The four constraints added in `docs/kukulu.json` (`reassign-pause-only-in-s17`, `no-allow-legacy-flag`, `spikes-outside-workspace`, `domain-not-a-global`) are not listed under its `## Constraints`.
+- **Correction to round 1.** Round 1 said `CLAUDE.md` "was never updated for 0.3". That was wrong; I read the file from disk for this round. The planner's commits added 0.3 material, and it includes:
+  - a `## Flight headwater-0-3 notes` section with the 0.3 principles, paths and facts;
+  - the **Vocabulary protocol**;
+  - the four new constraints (`reassign-pause-only-in-s17`, `no-allow-legacy-flag`, `spikes-outside-workspace`, `domain-not-a-global`);
+  - the `figures` command line;
+  - the `links`, `reassign` and `domains` modules in the 0.3 path table.
 
-  This is for the owner. No fix task is queued, because an agent may not change `CLAUDE.md` on another agent's say-so.
-- **SPEC 6.10 against CLAUDE.md's guide protocol and reviewer checklist.** SPEC 6.10 requires `15-prior-art.md` to credit Canton, but CLAUDE.md forbids naming a production ledger. SPEC wins, and Canton appears on page 15 only. The checklist should state the exception.
-- **SPEC 6.3 is silent on an assign rejected with a code other than `E_UNKNOWN_PARTY` or `E_QUANTUM_DAY`.** For example, `E_UNKNOWN_DOMAIN` after an unlink that is later reversed (PROTO §15.5: "until the link returns"). The orchestrator never resends such an assign, and `retry_reassignment` refuses it. The user must submit the `Assign` command through the generic command route, as S21 does. This does not contradict SPEC, but it sits uneasily with the SPEC 5 note "It never abandons one".
-- **SPEC 7 says `preflight.sh` gains "two rows" but names one (`figures`).** PLAN.md recorded this; one row was added.
-- **SPEC 5 `bench.reassign_count` default is 200; the code's default is now 400.** This was changed under the tuning protocol (`docs/tuning/reassign-count.md`), so SPEC's table now disagrees.
+  Two stale lines remain, both for the owner. No task is queued, because an agent does not edit `CLAUDE.md` on another agent's say-so.
+  - Line 14 of the Principles still reads "exactly the 25 codes of PROTO §6.3". The enum has 28 codes, which `crates/hw-types/src/reject.rs` and `crates/hw-types/tests/vocab.rs` confirm, and the 0.3 path table of the same file also says 28.
+  - The 0.2 notes' list of `preflight.sh` steps does not include `figures`, which P4-14 added after `docs` (HANDOFF's codebase notes say the same).
+- **SPEC 6.10 against CLAUDE.md's guide protocol and reviewer checklist.** SPEC 6.10 requires `15-prior-art.md` to credit Canton, but CLAUDE.md forbids naming a production ledger. SPEC wins, and Canton appears only on page 15. The checklist should state the exception.
+- **SPEC 6.3 does not cover an assign rejected with a code other than `E_UNKNOWN_PARTY` or `E_QUANTUM_DAY`.** One example is `E_UNKNOWN_DOMAIN` after an unlink that is later reversed (PROTO §15.5: "until the link returns").
+  - The orchestrator never resends such an assign, and `retry_reassignment` refuses it.
+  - The user must then submit the `Assign` command through the generic command route, as S21 does.
+  - This does not contradict SPEC. It sits uneasily with the SPEC 5 note "It never abandons one".
+- **SPEC 7 says `preflight.sh` gains "two rows" but names only one (`figures`).** PLAN.md recorded this; one row was added.
+- **The SPEC 5 default for `bench.reassign_count` is 200, but the code's default is now 400.** The tuning protocol changed it (`docs/tuning/reassign-count.md`), so SPEC's table now disagrees with the code.
 
 ## Manual checks still owed
 
-From HANDOFF.md, Manual check: NOT VERIFIED (human).
+These come from HANDOFF.md and are marked "Manual check: NOT VERIFIED (human)".
 
 - Phase 3: the benchmark baselines come from a mix of machines.
   - The `e2e.*` keys and the 0.3 keys of `docs/bench/thresholds.toml` come from the Apple M4 Max.
-  - `[machine]` and the older keys still name the earlier AMD host, and claims C-21 to C-32 are still its values.
+  - `[machine]` and the older keys still name the earlier AMD host. Claims C-21 to C-32 still carry its values.
   - A slower host may fail the `e2e.*` floor.
 - Phase 4: the owner reads `docs/spikes/daml-lf.md`.
-- Phase 4: look at the figures (`./scripts/figures.sh`, then `out/figures/`) before the white paper includes them.
-- After pull request 5: repeat the "contemporary" search. It should find only HANDOFF.md and the flight's records.
+- Phase 4: look at the figures before the white paper includes them. Run `./scripts/figures.sh`, then open `out/figures/`.
+- After pull request 5, repeat the "contemporary" search. It should find only HANDOFF.md and the flight's records.
 
 ## Notes
 
-- `crates/hw-cli/src/demo/s19.rs:95`: `effective_on` takes the `max` of `coop`'s and `bank`'s current clocks to pick one effective time for both. This orders two domains' clocks, which SPEC 3.21 words broadly.
-  - It decides nothing. It is the operational coordination PROTO §16 describes (one time proposed to each domain), as `hw governance quantum-day --domains` does with the host clock. Over compose the two clocks are the same clock.
-  - Advisory only. A later edit could use the host clock, as the CLI does.
-- The white-paper title change was folded into the P1-05 (`Assign`) commit and also edited the archived `docs/flights/headwater-0-2/SPEC.md` and `PLAN.md`. The owner directed the change. The title is verbatim everywhere it appears. `NOTICE` and `docs/NOTICE.txt` keep the earlier title on purpose (pull request 5); no fix is queued for them.
-- HANDOFF's interpretation choices are each the reading most consistent with SPEC and PROTO:
-  - Nesting bound 4: the deepest record, `Reclaim`, nests two.
-  - Step 6 also refuses a classical `Static` lane: only bench config can create one, and §16 says no classical authorization is accepted.
-  - Soak alternation by position.
-  - "Delayed" fault held to at-most-once.
-- Three earlier phase-end pushes failed on the SSH agent. The P4-15 push succeeded, so the remote now has the branch.
+- **R1-01 applied its mutants by hand.** The implementer reports that `kukulu_mutate` was not available to it, so it applied the three mutants to `reassign/mod.rs` by hand and reverted them. The file is byte-identical to its round 1 state, and this review re-ran the same three mutants through the tool. This is advisory only.
+- **The two domains' clocks are ordered in S19.** At `crates/hw-cli/src/demo/s19.rs:95`, `effective_on` takes the `max` of `coop`'s and `bank`'s current clocks to pick one effective time for both. That orders two domains' clocks, which SPEC 3.21's wording covers broadly.
+  - It decides nothing. It is the operational coordination PROTO §16 describes, one time proposed to each domain, and it matches what `hw governance quantum-day --domains` does with the host clock.
+  - This is advisory only, as in round 1.
+- **The white-paper title.** It is the owner's fixed title, "Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed", verbatim wherever it appears. `NOTICE` and `docs/NOTICE.txt` keep the earlier title on purpose until pull request 5; no fix is queued for them.
+- **Interpretation choices.** Each of HANDOFF's interpretation choices remains the reading most consistent with SPEC and PROTO:
+  - nesting bound 4;
+  - step 6 also refuses a classical `Static` lane;
+  - soak alternates by position;
+  - a "delayed" fault is held to at-most-once;
+  - R1-01's restart-based test setups.
