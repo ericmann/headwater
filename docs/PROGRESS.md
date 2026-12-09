@@ -13,7 +13,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-06 Vectors with provenance for the new schemes
 - [x] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
 - [x] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
-- [~] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
+- [x] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
 - [ ] P0-10 Registry wiring by role and identifier
 - [ ] P0-11 Phase 0 end: quick preflight, push
 - [ ] P1-01 No scheme named outside the algorithm table
@@ -91,3 +91,8 @@ Added MlDsa87Root, MlDsa87Lane, MlDsa65Lane, MlDsa87Attestor, verify_attestation
 ### P0-07 — 7aac03b
 
 Added P384Lane (ecdsa_p384.rs): sign normalizes low-S, verify rejects high-S/malformed; keypair_from_bytes None, keypair_from_candidate takes 48 bytes. lane_key::derive_lane_key handles candidate_len 48 (u8(0)/u8(1) expansion); 32-byte path unchanged, verified against constants computed pre-change. Tests: p384_lane.rs (5), lane_key_p384.rs (3). Interpretation: Signer::try_sign on the 32-byte H output (SHA-384 hashing inside), mirroring P256Lane. Registry entry left to a later task. Manual check: none; covered by ./scripts/preflight.sh
+
+### P0-09 — dde62d1
+
+### P0-09
+Added SealP384MlKem1024 (AlgId::HybridSealP384, AES-256-GCM) and SealX25519MlKem768 (AlgId::HybridSeal, ChaCha20-Poly1305) in seal2.rs implementing Seal2. Seed layout: classical scalar seed (48 / 32 bytes) then 64-byte ML-KEM d||z; seed_len 112 / 96; Seal2KeyPair.kem_sk = d||z. keygen/seal return None on an invalid P-384 scalar seed. open checks alg byte and table lengths first, returns None on any failure. Key = H(SEAL_V2, u8(alg)||classical||kem||eph||ct). Tests: seal2_kat.rs (5 KATs incl. ECDH P-384 RFC 5903, ML-KEM-1024 keygen/encap/decap, Wycheproof AES-256-GCM), seal2.rs (6, incl. independent KDF check). hybrid_seal.rs unchanged and green. Registry not touched. Manual check: none; covered by ./scripts/preflight.sh
