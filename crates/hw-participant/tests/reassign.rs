@@ -7,19 +7,21 @@ use hw_contracts::iou::IouArgs;
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{root_scheme, seal};
 use hw_crypto::traits::{Attestor, KeyPair, RootScheme};
-use hw_ledger::build::{approve_domain_link, assign_command, new_domain_link};
+use hw_ledger::build::{
+    approve_domain_link, approve_quantum_day, assign_command, new_domain_link, new_quantum_day,
+};
 use hw_participant::{
     Domains, InMemoryLink, Journal, JournalEntry, LaneRequest, Participant, ReassignError,
-    ReassignState, SequencerLink, parse_domains,
+    ReassignState, SequencerLink, SubmissionStatus, parse_domains,
 };
 use hw_sequencer::{Sequencer, TestClock, make_genesis};
 use hw_types::alg::AlgId;
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::ids::{ContractId, DomainId, PartyId};
+use hw_types::ids::{ContractId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{Command, Envelope, Inbound};
-use hw_types::reject::Reject;
+use hw_types::reject::{Outcome, Reject};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -256,6 +258,44 @@ impl Rig {
         self.order();
     }
 
+    /// A quantum day on `d`, with the clock moved past it and a record sequenced so the
+    /// participant sees it as effective.
+    fn quantum_day(&mut self, d: usize) {
+        let notice = config().quantum_day.min_notice_ms * 1000;
+        let effective = START + 10_000_000 + notice;
+        let affected = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
+        let domain = self.id(d);
+        let keys = governance(d);
+        let approvals = [0u32, 1]
+            .iter()
+            .map(|m| {
+                let key = &keys[*m as usize];
+                approve_quantum_day(*m, key, domain, effective, affected.clone(), [1; 16])
+            })
+            .collect();
+        let q = new_quantum_day(domain, effective, affected, [1; 16], approvals);
+        self.seqs[d]
+            .lock()
+            .unwrap()
+            .submit_bytes(&to_bytes(&Envelope::QuantumDay(q)), false)
+            .unwrap();
+        self.order();
+        assert_eq!(self.node(d).state().quantum_day, Some(effective));
+        self.clock.set(effective + 1_000_000);
+        self.node(d).create_party("trigger").unwrap();
+        for _ in 0..4 {
+            self.order();
+        }
+        assert!(self.node(d).latest_record_time() >= effective);
+    }
+
+    fn outcome(&mut self, d: usize, id: &SubmissionId) -> Option<Outcome> {
+        match self.node(d).submission(id) {
+            SubmissionStatus::Done { outcome, .. } => Some(outcome),
+            SubmissionStatus::Pending => None,
+        }
+    }
+
     /// Both domains record each other.
     fn linked() -> Rig {
         let mut rig = Rig::new();
@@ -476,10 +516,20 @@ fn resume_of_unassigned_submits_the_assign() {
 
 #[test]
 fn replay_on_resume_counts_as_assigned_when_active_on_target() {
-    let (mut r, iou, id) = stuck_unassigned();
-    r.wires.lock().unwrap()[MAIN].down = false;
-    // Somebody else delivers the assign while the orchestrator is not looking.
+    let mut r = Rig::linked();
+    let iou = r.iou(r.owner);
+    // The orchestrator's assign is lost on the way to the target.
+    r.wires.lock().unwrap()[MAIN].swallow = 1;
+    let id = r.start(iou);
+    r.settle();
     let entry = r.entry(id);
+    assert_eq!(entry.state, Unassigned);
+    assert_eq!(entry.assign_submissions.len(), 1);
+    // A restart: nothing is tracked, and the lane the lost assign used is superseded.
+    r.open();
+    r.order();
+    r.order();
+    // Somebody else delivers the assign before the orchestrator looks.
     let command = assign_command(entry.contract, entry.evidence.unwrap());
     let owner = r.owner;
     r.node(MAIN)
@@ -488,11 +538,79 @@ fn replay_on_resume_counts_as_assigned_when_active_on_target() {
     r.order();
     r.order();
     assert!(r.holds(MAIN, iou));
-    r.open();
     r.domains().resume_reassignments().unwrap();
     r.settle();
-    assert_eq!(r.entry(id).state, Assigned);
-    assert_eq!(r.entry(id).last_code, None);
+    let entry = r.entry(id);
+    assert_eq!(entry.assign_submissions.len(), 2);
+    let last = entry.assign_submissions[1].id;
+    assert_eq!(
+        r.outcome(MAIN, &last),
+        Some(Outcome::Rejected(Reject::Replay))
+    );
+    assert_eq!(entry.state, Assigned);
+    assert_eq!(entry.last_code, None);
+}
+
+#[test]
+fn an_earlier_refusal_settles_refused_when_a_later_assign_gets_replay() {
+    let mut r = Rig::linked();
+    r.quantum_day(MAIN);
+    let iou = r.iou(r.owner);
+    let id = r.start(iou);
+    // The source orders the unassign; the assign is queued at the target, unordered.
+    r.clock.advance(1000);
+    r.seqs[COOP].lock().unwrap().tick();
+    r.node(COOP).sync(0).unwrap();
+    r.domains().step_reassignments().unwrap();
+    assert_eq!(r.entry(id).assign_submissions.len(), 1);
+    // A restart before the target orders it: the assign is sent a second time, on the
+    // owner's Static lane, which a restart keeps.
+    r.open();
+    r.domains().resume_reassignments().unwrap();
+    assert_eq!(r.entry(id).assign_submissions.len(), 2);
+    r.settle();
+    let entry = r.entry(id);
+    let [first, second] = [0, 1].map(|i| entry.assign_submissions[i].id);
+    assert_eq!(
+        r.outcome(MAIN, &first),
+        Some(Outcome::Rejected(Reject::QuantumDay))
+    );
+    assert_eq!(
+        r.outcome(MAIN, &second),
+        Some(Outcome::Rejected(Reject::Replay))
+    );
+    assert_eq!(entry.state, Refused);
+    assert_eq!(entry.last_code, Some(Reject::QuantumDay));
+
+    let owner = r.owner;
+    let rid = entry.reassignment_id.unwrap();
+    r.domains().reclaim_reassignment(rid, owner).unwrap();
+    r.settle();
+    assert_eq!(r.entry(id).state, Reclaimed);
+    assert!(r.holds(COOP, iou) && !r.holds(MAIN, iou));
+}
+
+#[test]
+fn a_re_signed_submission_is_followed_by_the_journal() {
+    let mut r = Rig::linked();
+    let iou = r.iou(r.owner);
+    r.wires.lock().unwrap()[MAIN].swallow = 1;
+    let id = r.start(iou);
+    r.settle();
+    assert_eq!(r.entry(id).state, Unassigned);
+    let first = r.entry(id).assign_submissions[0].id;
+    // The deadline passes on the target: the holder rule signs the assign again.
+    r.clock
+        .advance(config().submit.max_sequencing_ms * 1000 + 1_000_000);
+    r.node(MAIN).create_party("later").unwrap();
+    r.settle();
+    let again = r.node(MAIN).resubmitted_as(&first).unwrap();
+    let entry = r.entry(id);
+    let ids: Vec<SubmissionId> = entry.assign_submissions.iter().map(|s| s.id).collect();
+    assert_eq!(ids, [first, again]);
+    assert_eq!(r.outcome(MAIN, &again), Some(Outcome::Accepted));
+    assert_eq!(entry.state, Assigned);
+    assert!(r.holds(MAIN, iou));
 }
 
 #[test]
