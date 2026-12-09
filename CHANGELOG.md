@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0]
+
+Breaking: no
+
+- Protocol flight: each domain's genesis names its algorithms (PROTO §3, §4, §9, §11, §12, §14.2, §16); every 0.1 to 0.3 record, rule and rejection code unchanged
+- `scripts/bless-transcripts.sh` refuses S1 to S21 without `--allow-legacy`; the goldens of S13 to S21 are now part of the regression test.
+
 ## [0.3.0]
 
 Breaking: yes

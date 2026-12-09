@@ -4,7 +4,7 @@
 #   ./scripts/bless-transcripts.sh [--allow-legacy] [--from <dir>] [--root <dir>] [<id>...]
 # Without --from the named scenarios run in process; with --from the files
 # <dir>/<id>.norm.txt of an earlier run are copied (a compose run, say). Without
-# ids every in-process scenario after S12 is blessed. S1 to S12 are the regression
+# ids every in-process scenario after S21 is blessed. S1 to S21 are the regression
 # test of earlier releases and are refused unless --allow-legacy is given.
 # This script is the only thing that writes under docs/transcripts/. It exits
 # non-zero if the demo run fails or a scenario produced no normalised transcript.
@@ -17,7 +17,7 @@ usage() {
 
 is_legacy() {
   case "$1" in
-    S[1-9] | S1[0-2]) return 0 ;;
+    S[1-9] | S1[0-9] | S2[01]) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -47,7 +47,7 @@ done
 
 for id in ${ids[@]+"${ids[@]}"}; do
   if [ "$allow_legacy" -eq 0 ] && is_legacy "$id"; then
-    echo "bless-transcripts: refusing legacy id $id (S1 to S12 are the regression test)" >&2
+    echo "bless-transcripts: refusing legacy id $id (S1 to S21 are the regression test)" >&2
     exit 2
   fi
 done
