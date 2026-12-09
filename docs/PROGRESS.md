@@ -1,0 +1,61 @@
+# Headwater 0.4 build progress
+
+Branch: (set by implement)
+Started: (set by implement)
+
+## Tasks
+
+- [ ] P0-01 Green baseline against the amended documents
+- [ ] P0-02 Spike: crates for P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM
+- [ ] P0-03 Version 0.4.0, changelog entry, golden protection to S21
+- [ ] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
+- [ ] P0-05 hw-crypto groundwork: dependencies, rows, tags, Sealed2, trait additions
+- [ ] P0-06 Vectors with provenance for the new schemes
+- [ ] P0-07 P-384 Chain lane with low-S, and its lane key derivation {stream: p384}
+- [ ] P0-08 ML-DSA-87 root, lane, attestor and governance, and the ML-DSA-65 Static lane {stream: mldsa87}
+- [ ] P0-09 Version-2 sealing: P-384 with ML-KEM-1024 and AES-256-GCM, and X25519 with ML-KEM-768 {stream: seal2}
+- [ ] P0-10 Registry wiring by role and identifier
+- [ ] P0-11 Phase 0 end: quick preflight, push
+- [ ] P1-01 No scheme named outside the algorithm table
+- [ ] P1-02 Roles, profiles, Genesis2 and DomainParams
+- [ ] P1-03 The ledger reads DomainParams; E_ALGORITHM
+- [ ] P1-04 Per-algorithm retirement and the algorithm sunset
+- [ ] P1-05 DomainLink2 and the peer's ordering algorithm
+- [ ] P1-06 Apply properties and the record size on the cnsa profile
+- [ ] P1-07 hw-sim: version-2 worlds
+- [ ] P1-08 hw-sim: algorithm workload
+- [ ] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
+- [ ] P1-10 Mutation pass over the 0.4 ledger code
+- [ ] P1-11 Phase 1 end: quick preflight and soak, push
+- [ ] P2-01 Config keys and profiles
+- [ ] P2-02 Sequencer: genesis version by configuration
+- [ ] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
+- [ ] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
+- [ ] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
+- [ ] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
+- [ ] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
+- [ ] P2-08 Scenario S22: the first scenario again, on the larger set
+- [ ] P2-09 Scenario S23: a domain accepts only what its genesis names
+- [ ] P2-10 Scenario S24: quantum day on the larger set
+- [ ] P2-11 Scenario S25: sunsetting one curve and keeping another
+- [ ] P2-12 Scenario S26: a tributary on one profile, a confluence on another
+- [ ] P2-13 smoke.sh and recovery.sh on the cnsa domain
+- [ ] P2-14 Phase 2 end: preflight green, push
+- [ ] P3-01 Re-baseline every threshold on the build host
+- [ ] P3-02 Sizes for the cnsa profile and the record limit
+- [ ] P3-03 Primitive costs and in-process validation for both profiles
+- [ ] P3-04 End-to-end for both profiles; profile in median, check and evidence
+- [ ] P3-05 The profile comparison tables and their export
+- [ ] P3-06 Evidence run and baselines for the 0.4 keys
+- [ ] P3-07 Claims from C-86 and the README Profiles section
+- [ ] P3-08 API reference and guide skeleton for 0.4
+- [ ] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
+- [ ] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
+- [ ] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
+- [ ] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
+- [ ] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
+- [ ] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
+
+## Log
+
+(one entry per task, appended by implement)
