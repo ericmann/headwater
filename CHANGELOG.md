@@ -11,6 +11,15 @@ Breaking: no
 - Algorithm rows 9 to 15 in `hw_types::alg` and the `hw_crypto::registry` accessors by role and identifier (`governance_scheme`, `attestor`, `verify_attestation`, `seal2`).
 - Fixtures from the `v0.3.0` tag cover a version-1 genesis, a `DomainLink` and a `Sealed`; those tests are never edited.
 - The goldens of S1 to S21 are protected: the bless script refuses them.
+- Eight configuration keys and profiles: `algs.profile`, `algs.ordering`, `algs.governance`, `algs.seal`, `genesis.version` and the three `genesis.*_algs` lists; the profile is applied first, a key set explicitly wins, and every compose file forwards them.
+- The ordering service writes a version-1 or version-2 genesis from configuration: `genesis2.bin` beside `genesis.bin`, `GET /v1/genesis2`, and a start-up refusal, before it listens, naming the key when the choices cannot be written at the version asked for.
+- `Sealed2` and the refusal of the wrong sealed form: the content types `application/x-hw-sealed` and `application/x-hw-sealed2` are matched exactly and the other form is `E_ALGORITHM`.
+- The participant reads `DomainParams` from either genesis version, seals in the form of that version, and takes a root algorithm per party (`root_alg` on `POST /v1/parties`, `hw party create --root-alg`); lane names resolve in the lane's role.
+- `hw status` prints the genesis version, the accepted algorithms, each retirement and whether the quantum day is effective, and `hw links` prints each peer's ordering algorithm; `GET /v1/health` and `GET /v1/links` carry the same.
+- `hw quantum-day schedule` and `hw governance quantum-day` take `--algs`; `hw evidence verify` infers the attestation algorithm from the key length and takes `--ordering-alg`; `hw link` writes a `DomainLink2` for a version-2 peer.
+- `deploy/compose.cnsa.yaml` and the `cnsa` topology of `scripts/demo.sh`, with `deploy/scenarios/<id>.compose.yaml` overrides.
+- Scenarios S22 to S25 (S26 is not built; see the review notes), each with assertions, negative controls and a golden transcript.
+- `scripts/smoke.sh` and `scripts/recovery.sh` also run on the cnsa domain.
 
 ## [0.3.0]
 
