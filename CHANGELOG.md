@@ -31,6 +31,9 @@ Breaking: yes
 - Tuning (`docs/tuning/`): `bench.reassign_count` is now 400 (the specification's table still says 200); `reassign.wait_ms` stays 5000 and `limits.max_record_bytes` stays 65536 against a largest `Reclaim` of 15045 bytes.
 - Claims C-39 to C-85 cover the network; C-36 ("no cross-domain reassignment") is marked superseded; the storyboard's limits sentence says what still holds.
 - The README describes the network and how to run S18 by script or by hand; `docs/api.md` states the statuses of the reassignment routes as the handlers answer.
+- Guide: five new pages (domains and links, reassignment, the quantum day across domains, accumulating authorization, running the network), five new sequence-diagram flows, and the existing pages, glossary and index updated for the network.
+- Figures: six standalone Mermaid sources under `docs/figures/`, parsed by `scripts/check-docs.sh` and rendered to PDF and PNG by `scripts/figures.sh`, a new `preflight.sh` step; `scripts/evidence.sh` exports them.
+- Daml-LF spike (`docs/spikes/daml-lf.md`, code under `spikes/daml-lf/`, outside the workspace): the four templates in Daml, the compiled DAR and a Rust reader for it.
 
 ### Breaking changes
 
