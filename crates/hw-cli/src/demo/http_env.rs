@@ -259,6 +259,26 @@ impl DemoEnv for HttpEnv {
     }
 
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome {
+        self.schedule_quantum_day_with(effective, signers, None)
+    }
+
+    fn schedule_quantum_day_for(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: &[u8],
+    ) -> Outcome {
+        self.schedule_quantum_day_with(effective, signers, Some(affected.to_vec()))
+    }
+}
+
+impl HttpEnv {
+    fn schedule_quantum_day_with(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: Option<Vec<u8>>,
+    ) -> Outcome {
         let Some(dir) = self.governance_dir.clone() else {
             return Outcome::Rejected(Reject::Malformed);
         };
@@ -269,8 +289,16 @@ impl DemoEnv for HttpEnv {
         hw_crypto::random::os_random(&mut nonce);
         let pause = self.pause();
         // The sequencer batches on its own timer; wait one interval between polls.
-        governance::schedule(self, &keys, effective, signers, nonce, &mut |_| {
-            std::thread::sleep(pause);
-        })
+        governance::schedule_for(
+            self,
+            &keys,
+            effective,
+            signers,
+            nonce,
+            affected,
+            &mut |_| {
+                std::thread::sleep(pause);
+            },
+        )
     }
 }

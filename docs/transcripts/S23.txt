@@ -1,0 +1,25 @@
+[S23] t=<t0> PartyRegistration party=A
+[S23] t=<t0> outcome=Accepted batch=<batch>
+[S23] expect held: A's registration (expected Accepted, got Accepted)
+[S23] t=<t1> Delegation party=A kind=Chain
+[S23] t=<t1> outcome=Accepted batch=<batch>
+[S23] expect held: A's delegation (expected Accepted, got Accepted)
+[S23] t=<t2> Iou.Create party=A owner=B index=1
+[S23] t=<t2> outcome=Accepted batch=<batch>
+[S23] expect held: the create (expected Accepted, got Accepted)
+[S23] t=<t3> PartyRegistration party=C root=hash-based
+[S23] t=<t3> outcome=E_ALGORITHM batch=<batch>
+[S23] assert S23-E1 held: C's registration with a root the genesis does not list (expected E_ALGORITHM, got E_ALGORITHM)
+[S23] t=<t4> Delegation party=A kind=Chain alg=classical-curve
+[S23] t=<t4> outcome=E_ALGORITHM batch=<batch>
+[S23] assert S23-E2 held: A's delegation of a Chain lane the genesis does not list (expected E_ALGORITHM, got E_ALGORITHM)
+[S23] t=<t5> Delegation party=A kind=Static alg=smaller-set
+[S23] t=<t5> outcome=E_ALGORITHM batch=<batch>
+[S23] assert S23-E2 held: A's delegation of a Static lane the genesis does not list (expected E_ALGORITHM, got E_ALGORITHM)
+[S23] measured entries_added_by_the_lanes=2
+[S23] measured refusal=E_ALGORITHM
+[S23] assert S23-E3 held: the ordering service refuses a version-1 sealed submission before ordering and no entry appears
+[S23] assert S23-E4 held: a quantum-day record naming an algorithm the domain does not accept (expected E_BAD_ARGS, got E_BAD_ARGS)
+[S23] measured elapsed_secs=<dur>
+[S23] expect held: the scenario finished within its time budget
+[S23] PASS a domain accepts only what its genesis names

@@ -956,3 +956,50 @@ fn negative_s22_e6() {
     }));
     assert_control("S22", "S22-E6", rules);
 }
+
+/// Report the entries of `kind` that were refused with `E_ALGORITHM` as accepted.
+fn accept_algorithm_refusals(registrations: bool) -> Rules {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(move |batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                let wanted = if registrations {
+                    matches!(e.envelope, Envelope::PartyRegistration(_))
+                } else {
+                    matches!(e.envelope, Envelope::Delegation(_))
+                };
+                if wanted && e.outcome == code(Reject::Algorithm) {
+                    e.outcome = Outcome::Accepted.to_u8();
+                }
+            }
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s23_e1() {
+    assert_control("S23", "S23-E1", accept_algorithm_refusals(true));
+}
+
+#[test]
+fn negative_s23_e2() {
+    assert_control("S23", "S23-E2", accept_algorithm_refusals(false));
+}
+
+#[test]
+fn negative_s23_e3() {
+    // The ordering service says nothing against the version-1 form.
+    let mut rules = Rules::default();
+    rules.sealed.push(Box::new(|reply| *reply = Ok(())));
+    assert_control("S23", "S23-E3", rules);
+}
+
+#[test]
+fn negative_s23_e4() {
+    let mut rules = Rules::default();
+    rules
+        .quantum_day
+        .push(Box::new(|outcome| *outcome = Outcome::Accepted));
+    assert_control("S23", "S23-E4", rules);
+}

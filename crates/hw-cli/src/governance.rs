@@ -313,16 +313,31 @@ pub fn quantum_day_envelope(
     signers: &[u32],
     nonce: [u8; 16],
 ) -> Result<Envelope, CliError> {
-    // Of whichever version the environment's domain has: every classical algorithm it
-    // accepts, which is `p256` and `ed25519` on a version-1 genesis.
+    quantum_day_envelope_for(env, keys, effective, signers, nonce, None)
+}
+
+/// `quantum_day_envelope` naming `affected`; `None` names every classical algorithm the
+/// environment's domain accepts, which is `p256` and `ed25519` on a version-1 genesis.
+pub fn quantum_day_envelope_for(
+    env: &mut dyn DemoEnv,
+    keys: &[KeyPair],
+    effective: u64,
+    signers: &[u32],
+    nonce: [u8; 16],
+    affected: Option<Vec<u8>>,
+) -> Result<Envelope, CliError> {
     let genesis = env.domain_genesis();
+    let affected = match affected {
+        Some(a) => a,
+        None => default_affected(&genesis)?,
+    };
     quantum_day_record_for(
         hw_ledger::hashes::genesis_id(&genesis),
         keys,
         effective,
         signers,
         nonce,
-        default_affected(&genesis)?,
+        affected,
     )
 }
 
@@ -348,8 +363,22 @@ pub fn schedule(
     nonce: [u8; 16],
     wait: &mut dyn FnMut(&mut dyn DemoEnv),
 ) -> Outcome {
+    schedule_for(env, keys, effective, signers, nonce, None, wait)
+}
+
+/// `schedule` naming `affected`; `None` names every classical algorithm the domain accepts.
+pub fn schedule_for(
+    env: &mut dyn DemoEnv,
+    keys: &[KeyPair],
+    effective: u64,
+    signers: &[u32],
+    nonce: [u8; 16],
+    affected: Option<Vec<u8>>,
+    wait: &mut dyn FnMut(&mut dyn DemoEnv),
+) -> Outcome {
     let unsequenced = Outcome::Rejected(Reject::Malformed);
-    let Ok(envelope) = quantum_day_envelope(env, keys, effective, signers, nonce) else {
+    let Ok(envelope) = quantum_day_envelope_for(env, keys, effective, signers, nonce, affected)
+    else {
         return unsequenced;
     };
     if env

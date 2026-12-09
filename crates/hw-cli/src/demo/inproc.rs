@@ -252,6 +252,29 @@ impl InProcEnv {
         })
     }
 
+    fn schedule_quantum_day_with(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: Option<Vec<u8>>,
+    ) -> Outcome {
+        let mut nonce = [0u8; 16];
+        os_random(&mut nonce);
+        let keys = self.governance.clone();
+        // The sequencer only orders on a tick: settle ticks it and syncs the nodes.
+        governance::schedule_for(
+            self,
+            &keys,
+            effective,
+            signers,
+            nonce,
+            affected,
+            &mut |env| {
+                env.settle();
+            },
+        )
+    }
+
     pub fn sequencer(&self) -> Arc<Mutex<Sequencer>> {
         self.seq.clone()
     }
@@ -380,12 +403,15 @@ impl DemoEnv for InProcEnv {
     }
 
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome {
-        let mut nonce = [0u8; 16];
-        os_random(&mut nonce);
-        let keys = self.governance.clone();
-        // The sequencer only orders on a tick: settle ticks it and syncs the nodes.
-        governance::schedule(self, &keys, effective, signers, nonce, &mut |env| {
-            env.settle();
-        })
+        self.schedule_quantum_day_with(effective, signers, None)
+    }
+
+    fn schedule_quantum_day_for(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: &[u8],
+    ) -> Outcome {
+        self.schedule_quantum_day_with(effective, signers, Some(affected.to_vec()))
     }
 }

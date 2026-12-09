@@ -23,7 +23,7 @@ inside the image.
 # one ordering service and three participants, running
 docker compose -f deploy/compose.yaml up
 
-# scenarios S1 to S22, each in a fresh environment, with a readable transcript
+# scenarios S1 to S23, each in a fresh environment, with a readable transcript
 ./scripts/demo.sh all
 
 # the benchmarks (about ten minutes); writes docs/bench/RESULTS.md
@@ -124,6 +124,7 @@ steps). Its last line is a verdict; the expected one is below.
 - **S20: accumulating authorization, and a proposal that lapses.** Each approval is its own transaction with one signer and an evidence bundle; the proposal has a new contract id after every step; past its expiry it cannot be executed, `Renew` brings it back with no approvals, and the treasury party signs nothing after the treasury exists.
 - **S21: a contract left in transit.** A target that unlinks the source after the unassign leaves the contract active nowhere, and a rejected assign proves nothing the source can act on: `PASS known limitation demonstrated: a contract waits in transit while its target refuses the link`. When the link returns, the same assign is accepted.
 - **S22: the first scenario again, on the larger set.** On a domain whose genesis names the `cnsa` choices, a party with an `ml-dsa-87` root registers, delegates a `p384` lane and creates an `Iou`, every submission sealed: the revealed key, signature and next commitment, the canonical authorization and envelope and the delegation record are printed beside their S1 values, the attestation is checked under the genesis ordering key, and a spent key and a damaged bundle are refused: `PASS the first scenario again, on the larger set`.
+- **S23: a domain accepts only what its genesis names.** On the same domain a hash-based root, a `p256` `Chain` lane and an `ml-dsa-44` `Static` lane are each `E_ALGORITHM`, a sealed submission in the older form is refused before ordering and leaves no entry, and a quantum day naming `p256` is `E_BAD_ARGS`: `PASS a domain accepts only what its genesis names`.
 
 ## Limitations
 

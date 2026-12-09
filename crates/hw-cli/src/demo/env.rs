@@ -52,6 +52,14 @@ pub trait DemoEnv {
     /// Schedule a quantum day at record time `effective`, approved by the governance
     /// members in `signers`, and return the outcome the ledger gave it.
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome;
+    /// `schedule_quantum_day` naming `affected` (algorithm identifiers) instead of every
+    /// classical algorithm the domain accepts.
+    fn schedule_quantum_day_for(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: &[u8],
+    ) -> Outcome;
     /// The simulated quantum adversary, when this environment has one.
     fn adversary(&mut self) -> Option<&mut dyn AdversaryApi>;
 

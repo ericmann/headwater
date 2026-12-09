@@ -33,6 +33,7 @@ type ContractsRule = Box<dyn FnMut(Who, &mut Vec<ContractView>)>;
 type EvidenceRule = Box<dyn FnMut(Who, &mut Option<Evidence>)>;
 type SubmissionRule = Box<dyn FnMut(Who, &mut SubmissionView)>;
 type OutcomeRule = Box<dyn FnMut(&mut Outcome)>;
+type SealedRule = Box<dyn FnMut(&mut Result<(), String>)>;
 type DependencyRule = Box<dyn FnMut(&mut Vec<String>)>;
 type BytesRule = Box<dyn FnMut(&str, &mut Result<Vec<u8>, String>)>;
 type ForgedEvidenceRule = Box<dyn FnMut(&mut Result<Evidence, String>)>;
@@ -50,6 +51,8 @@ pub struct Rules {
     pub evidence: Vec<EvidenceRule>,
     pub submission: Vec<SubmissionRule>,
     pub quantum_day: Vec<OutcomeRule>,
+    /// What the ordering service said to a sealed body sent straight to it.
+    pub sealed: Vec<SealedRule>,
     pub dependencies: Vec<DependencyRule>,
     /// Adversary replies, each given the method's name where the reply type is shared.
     pub adversary_bytes: Vec<BytesRule>,
@@ -77,6 +80,14 @@ impl ParticipantProxy {
 impl ParticipantApi for ParticipantProxy {
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
         self.with(|p| p.create_party(label))
+    }
+
+    fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<&str>,
+    ) -> Result<PartyId, ApiError> {
+        self.with(|p| p.create_party_with(label, root_alg))
     }
 
     fn create_lanes(
@@ -343,7 +354,11 @@ impl DemoEnv for Tamper {
         form: hw_types::genesis::SealedForm,
         bytes: &[u8],
     ) -> Result<(), String> {
-        self.inner.borrow_mut().submit_sealed_raw(form, bytes)
+        let mut out = self.inner.borrow_mut().submit_sealed_raw(form, bytes);
+        for rule in self.rules.borrow_mut().sealed.iter_mut() {
+            rule(&mut out);
+        }
+        out
     }
 
     fn submit_raw(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -363,6 +378,22 @@ impl DemoEnv for Tamper {
             .inner
             .borrow_mut()
             .schedule_quantum_day(effective, signers);
+        for rule in self.rules.borrow_mut().quantum_day.iter_mut() {
+            rule(&mut out);
+        }
+        out
+    }
+
+    fn schedule_quantum_day_for(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: &[u8],
+    ) -> Outcome {
+        let mut out = self
+            .inner
+            .borrow_mut()
+            .schedule_quantum_day_for(effective, signers, affected);
         for rule in self.rules.borrow_mut().quantum_day.iter_mut() {
             rule(&mut out);
         }
