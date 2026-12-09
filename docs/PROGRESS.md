@@ -21,7 +21,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-03 The ledger reads DomainParams; E_ALGORITHM
 - [x] P1-04 Per-algorithm retirement and the algorithm sunset
 - [x] P1-05 DomainLink2 and the peer's ordering algorithm
-- [ ] P1-06 Apply properties and the record size on the cnsa profile
+- [x] P1-06 Apply properties and the record size on the cnsa profile
 - [ ] P1-07 hw-sim: version-2 worlds
 - [ ] P1-08 hw-sim: algorithm workload
 - [ ] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
@@ -124,3 +124,7 @@ State.quantum_day replaced by retirement: BTreeMap<AlgId,u64> (not in digest). h
 ### P1-05 — 01a58a7
 
 Envelope::DomainLink2 (variant 6) + DomainLink2 record; domain_link2_hash, domain_id_v2 peer id; links.rs unified through one Record check (cond 3: DomainLink only V1_ORDERING, DomainLink2 any ordering row); LinkState.ordering_alg (D14); verify_evidence(evidence, ordering_alg, ordering_pk) with Assign/Reclaim using the link's alg; build::new_domain_link2/approve_domain_link2. Tests: records.rs (3), links_v2.rs (13), links.rs v1-refuses-87, evidence.rs. Verify: all green (demo all, smoke, recovery, soak); one constraint hit on a doc comment fixed. Interpretation: all other verify_evidence callers pass alg::V1_ORDERING; unknown_envelope_variant_rejected byte 6->7; either-kind-replaces tested per kind; sim model needed no change (match has fallthrough). Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-06 — 4d12596
+
+properties.rs: DomainLink2 envelopes in arb_envelope; new apply_never_panics_on_v2_domains (random accepted lists, retargeted envelopes, arbitrary bytes as Envelope/Genesis2/DomainLink2). record_size.rs: largest cnsa Reclaim (nested Assign/Unassign evidence, ml-dsa-87 Static lanes and attestations) is 24302 bytes vs max_record_bytes 65536; default unchanged. Note: one verify attempt timed out in hw-sim faults tests (a 40 min wall clock, tests take ~90 s when run alone; environment stall, not code); the rerun was green. Manual check: none; covered by ./scripts/preflight.sh
