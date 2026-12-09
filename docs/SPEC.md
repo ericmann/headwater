@@ -1,297 +1,255 @@
-# Headwater 0.3 — Specification
+# Headwater 0.4 — Specification
 
-Version: 0.3 Status: draft
+Version: 0.4 Status: ready to fly. 0.3 landed as `v0.3.0`; section 9 question 1 is answered in section 10.1, and section 10 holds the decisions the owner made before the flight. The flight is headless: nothing in it waits for a person.
 
-The Kūkulu planner reads this file in full and derives the build plan from it. `docs/protocol.md` is the normative protocol; this file cites it as `PROTO §n` and does not restate it. `docs/scenarios.md` lists the demo scenarios. Releases 0.1 and 0.2 are tagged; their specs, plans, reviews and summaries are archived in `docs/flights/headwater/` and `docs/flights/headwater-0-2/` and cited here as `0.1 SPEC`, `0.2 SPEC`, `0.2 SUMMARY` and so on.
+The Kūkulu planner reads this file in full and derives the build plan from it. `docs/protocol.md` is the normative protocol; this file cites it as `PROTO §n` and does not restate it. `docs/scenarios.md` lists the demo scenarios. Releases 0.1 to 0.3 are tagged; their specs, plans, reviews and summaries are archived under `docs/flights/` and cited here as `0.3 SPEC`, `0.3 SUMMARY` and so on.
 
-This is a protocol flight. `docs/protocol.md` and `docs/scenarios.md` were amended by the owner before the flight started: PROTO §14 to §16 are new, and §1, §5, §6, §7, §10 and §13 carry additions. The flight implements them. It does not edit either file except through section 9, question 1.
+This is a protocol flight. `docs/protocol.md` and `docs/scenarios.md` were amended by the owner before the flight started: PROTO §3, §4, §6, §9, §11, §12, §13, §14 and §16 carry additions, and S22 to S26 are new. The flight implements them. It does not edit either file except through section 9, question 2.
 
 ## 1. Overview
 
-Headwater 0.2 is one domain: one ordering service, one record time, one contract store. Headwater 0.3 makes it a network of domains. A group runs a **tributary domain** for its own members; several groups link their domains to a **shared domain**; a party keeps one post-quantum identity across all of them; and a contract moves between linked domains by **reassignment**, proved by the source domain's post-quantum attestation and by nothing classical. Done means: `./scripts/demo.sh all` passes S1 to S21, with S1 to S12 unchanged down to their golden transcripts; a credit-union member on one tributary domain settles atomically against a bank customer from another on the shared domain (S18); domains that reach quantum day at different times neither lose a contract nor accept a classically authorized import (S19); the multi-domain simulation holds the invariants of section 6.6; the benchmark comparison that 0.2 left uneven is made even (section 6.8); and `./scripts/preflight.sh` proves all of it on a clean machine.
+Headwater 0.3 runs one fixed set of algorithms: P-256 or Ed25519 lanes, ML-DSA-65 attestations, ML-DSA-44 lanes after quantum day, X25519 with ML-KEM-768 for sealing. Headwater 0.4 makes the set a property of each domain. A domain's genesis names the algorithms it accepts; a `cnsa` profile selects P-384 lanes, ML-DSA-87 for roots, attestations, governance and post-cutover lanes, and P-384 with ML-KEM-1024 for sealing; domains on different profiles link and reassign; and the quantum-day record, which already names the algorithms it retires, becomes an **algorithm sunset** that can retire one curve and leave another in service. Done means: `./scripts/demo.sh all` passes S1 to S26 with S1 to S21 unchanged down to their golden transcripts; every new algorithm is tested against published vectors with recorded provenance; every size is gated exactly and every cost is measured for both profiles; and `./scripts/preflight.sh` proves all of it on a clean machine.
 
-Two smaller pieces ride along. The k-of-n pattern that 0.1 built as `Proposal` gets its name, **accumulating authorization**, a `Renew` choice and its own scenario (section 6.4). And a spike establishes what it would take to read Daml-LF packages in Rust (section 6.11), because the network's contract layer is meant to be Daml the format, taken as an upstream dependency, without the JVM, Nix or Canton.
+The reason for the flight is that readers who know the CNSA suites will ask what the design costs at those parameters, and the honest answer today is arithmetic. This flight replaces it with measurements.
 
 ## 2. Goals and non-goals
 
-- Goal: PROTO §14 implemented: `DomainLink` records, per-domain link state, the `hw/domain-link/v1` signing input.
-- Goal: PROTO §15 implemented: `Unassign`, `Assign`, `Reclaim`, the `outbound` and `inbound` maps, `reassigners` on every template, the three new rejection codes.
-- Goal: PROTO §16 implemented and shown: staggered quantum days (S19) and one command that proposes a single effective time to several domains.
-- Goal: PROTO §10 additions implemented: `Proposal.Renew`, the `Swap` template.
-- Goal: a participant follows one or more domains, keeps one root per party and separate lanes per domain, and completes a reassignment it started even across a restart (S17).
-- Goal: a network topology in compose with three domains and three participants (section 4), beside the 0.1 topology, which stays.
-- Goal: scenarios S13 to S21 automated with golden transcripts, expectation coverage and a negative control each, to the standard 0.2 SPEC section 6.4 set.
-- Goal: `hw-sim` drives a multi-domain network with reassignment faults and checks invariants I9 to I12 (section 6.6).
-- Goal: benchmark measurements for reassignment and for domain scaling, with exact size gates (section 6.7).
-- Goal: the end-to-end benchmark drives every mode through one code path, so that its rows can be compared (section 6.8).
-- Goal: claims, guide, README, API reference, changelog and evidence export cover everything above (sections 6.9 and 6.10).
-- Goal: the guide's diagrams for the network are also exported as standalone figures, PDF and PNG, for the white paper to include (section 6.10).
-- Goal: a written answer, with a working reader behind it, to "can Headwater load a Daml-LF package without the JVM" (section 6.11).
-- Non-goal: any change to the encoding or meaning of a 0.1 record, rule or rejection code. PROTO §4, §8, §9, §11 and §12 are untouched. `BatchHeader` and `state_digest` keep their definitions byte for byte. A batch log written by 0.2 replays under 0.3 to the same digests, and a test proves it against a committed 0.2 log.
-- Non-goal: changing S1 to S12, their `Expect:` lines or their golden transcripts. A task that finds it must change one stops and reports a spec issue.
-- Non-goal: a Daml interpreter, a contract language or a VM. Templates stay native Rust in this flight. The spike reads packages; it does not execute them.
-- Non-goal: verifying a peer domain's history (PROTO §14.3), recovering a contract from an unlinked target (PROTO §15.5; S21 demonstrates the limitation and no task may make it go away), ordering-key rotation, pruning of `outbound` and `inbound`.
-- Non-goal: sub-transaction privacy or any payload confidentiality. Every participant of a domain still sees every contract on it; what 0.3 adds is that a participant sees only the domains it follows.
-- Non-goal: closing the S12 gap, a fault-tolerant ordering group, root rotation. As 0.2.
-- Non-goal: the validator-side pipelining detection of `docs/spikes/pipelining.md`.
-- Non-goal: a network-wide governance body, a domain registry or discovery service, fees, routing across more than the hops a caller names.
-- Non-goal: extending the video storyboard or the tour. `hw tour build` keeps working on the 0.2 storyboard.
-- Non-goal: reading or writing the white paper or the blog series.
-- Non-goal: CI on every push, a web UI.
+- Goal: new algorithms in `hw-crypto`, each behind the existing traits: ECDSA P-384 with SHA-384 (`p384`) as a `Chain` lane; ML-DSA-87 as a root, a `Static` lane, an ordering attestation and a governance key; ML-DSA-65 as a `Static` lane; ECDH P-384 and ML-KEM-1024 with AES-256-GCM for sealing (PROTO §3, §11).
+- Goal: version-2 genesis (PROTO §12) with accepted-algorithm lists, a governance algorithm and a sealing algorithm; `E_ALGORITHM` for anything a domain does not accept (PROTO §4).
+- Goal: per-algorithm retirement and the algorithm sunset (PROTO §9), with "quantum day effective" defined as every accepted classical algorithm retired.
+- Goal: `DomainLink2` and mixed-profile networks (PROTO §14.2, §16).
+- Goal: profiles in configuration: `algs.profile = default | cnsa`, with the per-role keys still overriding (section 5).
+- Goal: scenarios S22 to S26 automated to the 0.2 standard: golden transcript, expectation coverage, one negative control each.
+- Goal: vectors with provenance for every new algorithm (section 6.2).
+- Goal: benchmark measurements for both profiles, sizes gated exactly, and a profile comparison table in `docs/bench/RESULTS.md` (section 6.5).
+- Goal: the simulation runs every seed's workload on a version-2 genesis for half its seeds and checks I1 to I12 plus I13 and I14 (section 6.4).
+- Goal: the explainer site in `walkthrough/` catches up with 0.3 and covers 0.4, with every number it shows tied to a claim and checked by a test (section 6.7).
+- Goal: claims, guide, README, API reference, changelog and evidence export cover everything above. The glossary and guide adopt **confluence** and **watershed** as PROTO §14.1 now defines them.
+- Non-goal: any change to the encoding or meaning of a record, rule or rejection code that 0.1 to 0.3 wrote. A version-1 genesis behaves exactly as in 0.3. Batch logs written by 0.2 and by 0.3 replay to the same digests, and tests prove both against committed logs.
+- Non-goal: changing S1 to S21, their `Expect:` lines or their goldens. Principle 23 of 0.3 SPEC now covers S1 to S21.
+- Non-goal: changing `H`. It stays SHA3-256 with 32-byte outputs under every profile. The `cnsa` profile is aligned in signatures and key establishment only, PROTO §13 says so, and the README and the guide must say so wherever they name the profile. No task may describe the profile as "CNSA compliant" or "CNSA 2.0 compliant"; the phrase is "follows the CNSA suites' signature and key-establishment choices".
+- Non-goal: LMS, XMSS, or any stateful hash-based signature. SLH-DSA stays the default root of the `default` profile.
+- Non-goal: Falcon on the ledger. `fn-dsa-512` stays a benchmark baseline.
+- Non-goal: changing the `default` profile's defaults. Whether P-384 or Ed25519 should replace P-256 as the default lane is the owner's decision after reading this flight's numbers.
+- Non-goal: hardware security modules, FIPS 140 validation of any implementation, side-channel analysis beyond what the chosen crates document.
+- Non-goal: migrating a party from one root algorithm to another. `party_id` is the hash of the root key; S26 demonstrates the consequence and no task may make it go away.
+- Non-goal: making an algorithm sunset on a target domain inspect which classical algorithm authorized an unassignment on a peer (PROTO §16).
+- Non-goal: everything 0.3 SPEC section 2 lists as a non-goal, and the video storyboard. The explainer site's publishing workflow `walkthrough.yml` is not changed and is not dispatched by any task.
 
 ## 3. Engineering principles
 
-Principles 1 to 20 of 0.1 SPEC section 3 and 0.2 SPEC section 3 stand, and every constraint in `docs/flights/headwater-0-2/kukulu.json` carries over with its fixtures. New rules:
+Principles 1 to 25 of the earlier specs stand, and every constraint in `docs/flights/headwater-0-3/kukulu.json` carries over with its fixtures. New rules:
 
-21. **No clock crosses a domain.** No code compares, subtracts or orders record times taken from two different domains. Under `crates/hw-ledger/src/` the only use of a foreign record time is as bytes inside `reassignment_id`. Reviewer-enforced, with a test that the reassignment rules give the same outcomes when the source domain's clock is shifted by a year.
-22. **A domain is a value, not a global.** Ledger state, lane state, keystore lanes, batch logs and HTTP clients are keyed by `domain_id`. Under `crates/` no `static` or `OnceLock` holds a domain id, a sequencer URL or a ledger state. The single-domain entry points of 0.2 remain as thin wrappers over the keyed ones.
-23. **Old goldens are the regression test.** S1 to S12 run on the 0.1 topology from `deploy/compose.yaml` and in process, and their goldens under `docs/transcripts/` are not blessed again in this flight. `bless-transcripts.sh` refuses ids S1 to S12 unless given `--allow-legacy`, and no task passes that flag.
-24. **Evidence is verified where it is used.** `Assign` and `Reclaim` verify their bundles inside `apply`, in the pure ledger crates, with the same function `hw evidence verify` calls. There is no "trusted because the participant checked it" path.
-25. **Spikes do not ship.** Code under `spikes/` is outside the Cargo workspace, is not built by any verify command or image, and nothing under `crates/` depends on it. Its findings are a document.
+26. **No algorithm is named outside its table.** Under `crates/`, outside `hw-crypto` and `crates/hw-types/src/alg.rs`, no source line matches a scheme name as a string or identifier fragment (`p256`, `p384`, `ed25519`, `mldsa`, `ml-dsa`, `slhdsa`, `slh-dsa`, `mlkem`, `ml-kem`, `x25519`; matched case-insensitively with `_` and `-` ignored, so `AlgId::P256` and `MlDsa` count), except in tests, benchmarks, scenario code under `crates/hw-cli/src/demo/`, and `config.rs` defaults. Code asks a role and an identifier for a size, a verifier or a signer. A constraint enforces it, with fixtures. If 0.3 code violates this, the first task of Phase 1 fixes it without changing behavior.
+27. **Sizes come from the algorithm table.** No literal 32, 33, 49, 64, 96, 1088, 1568, 2420, 3309 or 4627 sizes a key, signature or ciphertext buffer outside `hw-crypto` and `alg.rs`. Reviewer-enforced.
+28. **A vector before a use.** An algorithm is not wired into the ledger until its known-answer tests pass against vectors committed with a `SOURCE.toml` entry (0.2 SPEC section 6.2).
+29. **Version 1 is frozen.** The decoding, identifier and behavior of a version-1 genesis, a `DomainLink` and a `Sealed` are covered by tests against bytes committed from the `v0.3.0` tag, and those tests are not edited in this flight.
 
 ## 4. Architecture
 
-The workspace, crate responsibilities and import rules of 0.1 SPEC section 4 and 0.2 SPEC section 4 stand. Changes:
+The workspace, crate responsibilities and import rules stand. Changes:
 
 | Path | Responsibility |
 |---|---|
-| `crates/hw-types/` | `DomainLink`, the three new `Command` variants, the three new `Reject` codes, the new tags, `Contract` digest. New variants are appended (PROTO §5) |
-| `crates/hw-ledger/src/links.rs` | PROTO §14.2: link records and link state |
-| `crates/hw-ledger/src/reassign.rs` | PROTO §15: unassign, assign, reclaim, the two maps |
-| `crates/hw-contracts/` | `reassigners` on the template trait; `Proposal.Renew`; `Swap` |
-| `crates/hw-sequencer/` | Unchanged in behaviour. One process is one domain. Reads its domain label from config |
-| `crates/hw-participant/` | Follows the domains in `participant.domains`. One ledger state, batch log and lane set per domain; one keystore of roots. `src/reassign/`: the orchestrator and its journal (section 6.3) |
-| `crates/hw-cli/` | `--domain` on every command that touches a ledger; `hw links`, `hw link`, `hw reassign`, `hw reassignments`, `hw reclaim`; `hw governance quantum-day --domains`; scenarios S13 to S21 under `src/demo/` |
-| `crates/hw-adversary/` | The cross-domain key reuse attempt of S13 and the forged evidence of S16 |
-| `crates/hw-sim/` | Multi-domain model, workload kinds, faults and invariants (section 6.6) |
-| `crates/hw-bench/` | Section 6.7 and 6.8 |
-| `deploy/compose.network.yaml` | The network topology below |
-| `docs/figures/` | Mermaid sources for the exported figures (section 6.10) |
-| `scripts/figures.sh` | Renders `docs/figures/*.mmd` to `out/figures/` |
-| `spikes/daml-lf/` | Section 6.11. Not a workspace member |
-| `docs/spikes/daml-lf.md` | The spike's report |
+| `crates/hw-crypto/` | The new schemes behind the existing signer, verifier and KEM traits; AES-256-GCM; P-384 key derivation for lanes (PROTO §4.5) |
+| `crates/hw-types/src/alg.rs` | New rows, the role-to-rows mapping, sizes, the classical predicate, profiles |
+| `crates/hw-types/src/genesis.rs` | `Genesis2`; one `DomainParams` view that both genesis versions produce and the ledger reads |
+| `crates/hw-ledger/` | `E_ALGORITHM` checks; per-algorithm retirement in `quantum_day.rs`; `DomainLink2` in `links.rs` |
+| `crates/hw-sequencer/` | Writes a version-1 or version-2 genesis according to configuration; opens `Sealed` or `Sealed2` and refuses the wrong one |
+| `crates/hw-participant/`, `crates/hw-cli/` | Read `DomainParams` from the domain they talk to instead of from local configuration when choosing how to sign and seal; `hw status` shows accepted algorithms and retirements; scenarios S22 to S26 |
+| `crates/hw-bench/` | Profile as a benchmark dimension (section 6.5) |
+| `deploy/compose.cnsa.yaml` | One `cnsa` domain and three participants, for S22 to S24. S25 and S26 use overrides of this file and of `compose.network.yaml` |
+| `docs/spikes/P0-crypto-crates-0.4.md` | The crate decision of Phase 0 |
 
-Network topology (`deploy/compose.network.yaml`), one bridge network:
+The rule that makes the rest simple: a participant never assumes a domain's algorithms. It fetches the genesis, derives `DomainParams`, and signs, verifies and seals by that. Local `algs.*` configuration decides only what a party chooses among what the domain accepts.
 
-| Service | Role |
-|---|---|
-| `sequencer-coop`, `sequencer-bank`, `sequencer-main` | One ordering service per domain. `coop` and `bank` are tributary domains, `main` is the shared domain. Each has its own genesis and its own governance members |
-| `participant-a` | Follows `coop` and `main`. Hosts parties CU and M |
-| `participant-b` | Follows `bank` and `main`. Hosts parties BK and K |
-| `participant-c` | Follows `main` only |
-| `demo` | One-shot runner; holds every domain's governance member keys in its volume |
-
-Links are not part of genesis. The demo runner establishes them through governance at the start of each network scenario (S14 starts with none).
-
-Separable units for parallel work: `links.rs` and `reassign.rs` after the type task; `Proposal.Renew` with S20, which touches no network code; the section 6.8 parity work, which touches only `hw-bench`; the Daml-LF spike; the guide pages. Shared wiring that stays serial: the workspace `Cargo.toml` and `Cargo.lock`, `config.rs`, `reject.rs`, `tags.rs`, both compose files, `scripts/preflight.sh`, `scripts/demo.sh`, `docs/CLAIMS.md`, `CHANGELOG.md`.
+Separable units for parallel work: each new scheme in `hw-crypto` with its vectors, after the crate decision; the retirement change in `quantum_day.rs`; the benchmark dimension. Shared wiring that stays serial: `Cargo.toml` and `Cargo.lock`, `alg.rs`, `config.rs`, `reject.rs`, `genesis.rs`, the compose files, `preflight.sh`, `demo.sh`, `docs/CLAIMS.md`, `CHANGELOG.md`.
 
 ## 5. Data and configuration
 
-The config tables of 0.1 SPEC and 0.2 SPEC section 5 stand. New keys, each with a default compiled into `config.rs` and an `HW_*` name forwarded by both compose files:
+Existing keys stand. `algs.root`, `algs.lane` and `algs.static_lane` accept the new identifiers. New keys, each with a default in `config.rs` and an `HW_*` name forwarded by every compose file:
 
 | Key | Default | Note |
 |---|---|---|
-| `domain.label` | `headwater` | Sequencer: the `domain_label` it writes into genesis. 0.2 hardcodes `"headwater"` in `crates/hw-sequencer/src/core.rs`; this key replaces it |
-| `participant.domains` | empty | Comma-separated `label=url` pairs. Empty means one domain at `HW_SEQUENCER_URL`, exactly as 0.2 |
-| `link.inbound` | `any` | Policy `hw link` writes when none is given: `any` or `pq-only` |
-| `reassign.wait_ms` | 5000 | ⚠️ ASSUMPTION. How long the orchestrator waits for the unassign to appear in a batch before it reports the reassignment as pending. It never abandons one |
-| `bench.domain_sweep` | `1,2,3` | Domain counts for the scaling measurement |
-| `bench.reassign_count` | 200 | ⚠️ ASSUMPTION. Round trips per reassignment measurement; tune so the full measurement takes about a minute |
-| `sim.domains` | 3 | Domains in a simulated network |
+| `algs.profile` | `default` | `default` or `cnsa`. Sets the default of every `algs.*` key below and above to the profile's row in PROTO §3; a key set explicitly wins |
+| `algs.ordering` | by profile | Sequencer: `ml-dsa-65` or `ml-dsa-87` |
+| `algs.governance` | by profile | Sequencer: `ml-dsa-65` or `ml-dsa-87` |
+| `algs.seal` | by profile | Sequencer: `x25519+ml-kem-768` or `p384+ml-kem-1024` |
+| `genesis.version` | `1` under `default`, `2` under `cnsa` | Sequencer: `1` or `2`. Must be `2` when any chosen algorithm is not available to a version-1 genesis; the sequencer refuses to start otherwise, with a message naming the key |
+| `genesis.root_algs`, `genesis.chain_algs`, `genesis.static_algs` | by profile | Sequencer, version 2 only: comma-separated identifiers. `default`: the lists PROTO §12 gives for version 1. `cnsa`: `ml-dsa-87`; `p384`; `ml-dsa-87` |
 
-`limits.max_record_bytes` must admit a `Reclaim` envelope on an ML-DSA-44 lane, which nests two evidence bundles. The first task that builds one measures it; if the default is too small, raise the default to the next power of two above twice the measured size, record the measurement under Decisions, and add a claim.
+`limits.max_record_bytes` must admit the largest record under the `cnsa` profile: a `Reclaim` on an `ml-dsa-87` lane nesting two evidence bundles attested with ML-DSA-87. Measure it and apply the rule 0.3 SPEC section 5 gave.
 
-Debug switch, read from the environment like `HW_DEBUG_DROP`: `HW_DEBUG_REASSIGN_PAUSE` (S17).
-
-Participant data directory: one subdirectory per `domain_id` (hex) holding that domain's `batches.log` and lane state, plus `reassign.journal` at the top. A 0.2 data directory with a single `batches.log` at the top is read as that domain's directory without migration.
-
-Committed data files: `docs/transcripts/S13.txt` to `S21.txt`; `crates/hw-ledger/tests/fixtures/batches-0.2.log`, a batch log produced by the `v0.2.0` tag running S1, S5 and S10, with its expected final `state_digest`; new rows in `docs/bench/thresholds.toml`; `docs/figures/*.mmd`.
+Committed data files: vectors and `SOURCE.toml` entries for the new schemes; `crates/hw-ledger/tests/fixtures/batches-0.3.log` with its expected digests per domain, produced from the `v0.3.0` tag running S1, S15 and S19; bytes of a version-1 genesis, a `DomainLink` and a `Sealed` from the same tag; `docs/transcripts/S22.txt` to `S26.txt`; new rows in `docs/bench/thresholds.toml`.
 
 ## 6. Interfaces
 
-### 6.1 Ledger (PROTO §14, §15)
+### 6.1 Crate decision
 
-The rules are the protocol's. What this section adds is how they are tested.
+Phase 0 opens with a spike in the manner of 0.1's `P0-crypto-crates.md`: for ECDSA and ECDH on P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM, name the crate and exact version, confirm it builds under the workspace toolchain with `--locked`, passes one published vector, has no `unsafe` the workspace rules forbid, and is license-compatible with Apache-2.0 under `check-deps.sh`. ⚠️ ASSUMPTION: the crate families 0.1 chose already provide ML-DSA-87 and ML-KEM-1024 as parameter sets, and a sibling crate of the P-256 one provides P-384. If a scheme has no acceptable crate, the spike says so, that scheme's tasks are marked blocked, and the flight continues with the rest; do not vendor or write an implementation.
 
-- One test per numbered step of PROTO §14.2, §15.1, §15.2 and §15.3, named for the rule (`assign_step_3_replay`, `unassign_step_4_not_reassignable`), each asserting the rejection code and that no state changed, except `assign_step_6_refused`, which asserts the one state change the protocol allows.
-- Order tests: for each pair of adjacent steps in §15.2, an input that violates both yields the earlier step's code.
-- `reassignment_id` and `contract_digest` have known-answer tests with vectors committed beside them, computed by a second implementation written in the test from PROTO §1 and §15 without calling the code under test.
-- Round trip: unassign on S, assign on T, unassign on T, assign on S returns a contract equal to the original, and the two reassignment ids differ.
-- Appended variants: a test encodes one value of every 0.1 `Command` and `Envelope` variant and compares against bytes committed from the `v0.2.0` tag.
-- 0.2 log replay: `batches-0.2.log` replays to its committed digest.
-- Quantum-day gate: with a quantum day effective on the target, an `Assign` authorized from a `Chain` lane is rejected `E_QUANTUM_DAY`, records `Refused`, and the owner can then reclaim; no other `E_QUANTUM_DAY` outcome on an `Assign` exists. A test builds an `Assign` rejected by any other code and shows `Reclaim` refuses its evidence.
-- Scope: a lane scoped to `templates = ["Iou"]` with `max_amount = 50` cannot unassign, assign or reclaim an `Iou` of 100 (`E_OUT_OF_SCOPE`).
-- The `Reject` enum has 28 codes; the test that pins the count and the strings against PROTO §6.3 is updated in the task that adds them, and nowhere else.
+Record in the spike which of these implementations document constant-time behavior and which do not. That table goes into the guide's cryptography page verbatim.
 
-### 6.2 Participant API and CLI
+### 6.2 Vectors
 
-Every 0.2 route keeps its path and meaning and acts on the participant's only domain; when the participant follows several, a route that needs a domain and is given none answers 400 with the list of labels. Each such route accepts `?domain=<label or hex id>`. New routes, documented in `docs/api.md` and checked by the guide tests as 0.2 routes are:
+Known-answer tests from published sources, with `SOURCE.toml` provenance and `check-vectors.sh` coverage as 0.2 established: ECDSA P-384 with SHA-384 signature verification and deterministic signing; ECDH P-384; ML-DSA-87 key generation, signing and verification; ML-KEM-1024 key generation, encapsulation and decapsulation; AES-256-GCM. Use the sources 0.2 pinned (the ACVP server repository at a pinned commit, RFC Editor texts) wherever they carry the scheme.
 
-| Route | Purpose |
-|---|---|
-| `GET /domains` | Label, `domain_id`, head height and `state_digest` per followed domain |
-| `GET /links?domain=` | Link state of a domain |
-| `GET /reassignments?domain=` | `outbound` and `inbound` of a domain, plus this participant's journal entries touching it |
-| `POST /reassign` | `{ contract_id, from, to, party }`: starts the orchestrator; answers with the journal entry |
-| `POST /reclaim` | `{ reassignment_id, party }` |
+Lane key derivation for `p384` (PROTO §4.5) has no published vector. Give it known-answer tests computed by a second implementation written in the test from PROTO §1 and §4.5 without calling the code under test, and a test that `sk` is in range and non-zero for 10,000 consecutive indexes.
 
-CLI: `hw domains`; `hw links --domain`; `hw link --domain <d> --peer <genesis file or sequencer url> [--inbound any|pq-only] [--unlink]`, which collects approvals from the governance keys it is given, as `hw governance quantum-day` does; `hw reassign --contract <id> --from <d> --to <d> --party <p>`; `hw reassignments --domain`; `hw reclaim`; `hw governance quantum-day --domains <d1,d2,...> --effective <t>`, which submits one record per domain, each approved by that domain's members, and prints one line per domain. `hw evidence verify` gains `--ordering-pk <file>` so a bundle can be checked with nothing but a key (S15).
+### 6.3 Ledger
 
-Exit contract: `hw reassign` exits 0 only when the assign is `Accepted`; 3 when the unassign was accepted and the assign is pending or was rejected, printing the reassignment id and the code; 1 otherwise.
+Tests, each named for its rule:
 
-### 6.3 Reassignment orchestrator
+- `E_ALGORITHM`: a registration, a `Chain` delegation and a `Static` delegation each with an algorithm the genesis does not list; on a version-1 genesis, each identifier added in 0.4.
+- Retirement: each acceptance condition of PROTO §9; replacement of a pending time in both directions; `E_DUPLICATE` once retired; a record naming two algorithms of which one is already retired is rejected whole and changes nothing.
+- "Quantum day effective" is false while any accepted classical algorithm is not retired, and true on a version-2 genesis whose `chain_algs` is empty from genesis.
+- PROTO §15.2 step 6 fires on a full quantum day and does not fire on a sunset that leaves one classical algorithm in service.
+- Version freeze (principle 29): the three byte fixtures; the 0.2 and 0.3 logs replay.
+- `domain_id` of a `Genesis2` has a known-answer test by a second implementation, and differs from the version-1 identifier of a genesis with the same shared fields.
+- Canonical lists: a `Genesis2` with an unsorted or duplicated algorithm list fails to decode (`E_MALFORMED` where an envelope carries it, a start-up error at the sequencer).
+- The `Reject` enum has 29 codes; the pinning test is updated in the task that adds `E_ALGORITHM` and nowhere else.
 
-`hw-participant` drives a reassignment as a small state machine with a journal entry per reassignment: `Started` (unassign submitted), `Unassigned` (accepted at a known height; evidence built and stored in the entry), `Assigned`, `Refused`, `Reclaimed`, `Failed(code)` (the unassign was rejected). The journal is appended and fsynced before each submission that the next state depends on. On start the participant resumes every entry in `Started` or `Unassigned`: for `Started` it looks for the unassign in the source's log before deciding anything; for `Unassigned` it submits the assign. Submitting an assign twice is safe (PROTO §15.2 step 3), and the orchestrator treats `E_REPLAY` on resume as "already done" after confirming the contract is active on the target.
+### 6.4 Simulation
 
-It retries an assign rejected with `E_UNKNOWN_PARTY` only when asked. It never reclaims on its own. The lane it uses on each domain follows the 0.2 holder rule.
-
-`recovery.sh` gains the S17 sequence against compose, and a second case: sequencer `main` restarts between unassign and assign.
-
-### 6.4 Accumulating authorization
-
-PROTO §10 names the pattern and adds `Renew`. The flight renames nothing in code. It adds: the choice, with rule-named tests for both of its conditions; S20; a glossary entry and a guide page (section 6.10) that walks the contract ids of S20 step by step and states what the pattern gives that a threshold signature does not (each approval separately ordered, time-stamped and provable; members on different lane algorithms; no key ceremony) and what it costs (one transaction per approver; the approval set is public to the domain); and a benchmark row for the bytes and wall time of a 2-of-3 and a 5-of-7 round (section 6.7).
-
-### 6.5 Scenarios
-
-S13 to S21 as written in `docs/scenarios.md`. S13 to S19 and S21 run on the network topology, both in process (an in-memory network of three domains built on the 0.2 in-process harness) and in compose; S17 is compose only, and its golden, coverage and negative control run against compose, with no in-process test; S20 runs on the 0.1 topology. Each gets a golden, expectation coverage and one negative control, by the 0.2 machinery. The normaliser gains tokens for domain ids and reassignment ids; domain labels print as written.
-
-`demo.sh` chooses the compose file by scenario id and brings up only one topology at a time. `demo.sh all` runs S1 to S12 then S13 to S21.
-
-### 6.6 Simulation
-
-The `hw-sim` model, still written from PROTO without importing the ledger, gains domains. New workload kinds: link, unlink, relink, unassign, assign, reclaim, swap create, settle, renew, and registration relay. New faults: an assign dropped, duplicated, delayed past an unlink, or delivered to the wrong domain; a participant crash between unassign and assign; a quantum day landing on the target between the two. New invariants:
+Half of every run's seeds build their domains on version-2 genesis with a seed-chosen subset of algorithms; the model learns `DomainParams` the way a participant does. New workload kinds: sunset one algorithm, reschedule a pending sunset, delegate on each accepted algorithm, attempt a delegation on an algorithm the domain does not accept. New invariants:
 
 | Id | Invariant |
 |---|---|
-| I9 | A contract id is active on at most one domain |
-| I10 | For every `reassignment_id` the target's decision, once made, never changes; and the source reactivated the contract only if that decision is `Refused` |
-| I11 | Per issuer, `Iou` amounts summed over every domain's contract store and every undecided `outbound` entry equal issued minus redeemed in the model |
-| I12 | After a domain's quantum day is effective, nothing it accepts was authorized classically, on that domain or, for an `Assign`, on the source; an `Assign` rejected `E_QUANTUM_DAY` always records `Refused` |
+| I13 | Nothing a domain accepts is authorized, rooted or attested under an algorithm its genesis does not list |
+| I14 | After an algorithm's retirement time no accepted entry is authorized on a lane of that algorithm, and every entry accepted before it stays accepted on replay |
 
-I1 to I8 hold per domain. Sabotage tests in the 0.2 style: an `Applier` that skips §15.2 step 3 trips I9; one that skips step 6 trips I12; one that reclaims on any rejection trips I10. `soak.sh` runs the multi-domain workload for half its seeds. The fixed seed list grows by at least 32 multi-domain seeds.
+I5 is restated in terms of retirement and keeps its id. Sabotage tests: an `Applier` that skips the `E_ALGORITHM` check trips I13; one that treats a sunset of one algorithm as retiring all trips I7; one that ignores retirement trips I14.
 
-### 6.7 Benchmarks
+### 6.5 Benchmarks
 
-New measurements in `docs/bench/RESULTS.md`, each from the median of three runs through `evidence.sh` as 0.2 measurements are:
+Profile becomes a dimension of the existing measurements. `bench.sh` runs each measurement for `default` and for `cnsa`; `hw-bench median`, `check` and `evidence` carry the profile in the key (`sizes.cnsa.envelope`, `e2e.cnsa.p384.tps`). Existing keys keep their names and mean `default`.
 
-- Sizes, gated exactly in `thresholds.toml`: canonical `DomainLink` record; `Unassign` envelope; evidence bundle of an unassign at batch sizes 1, 16 and 256; `Assign` envelope; `Reclaim` envelope; each for a P-256 lane and an ML-DSA-44 lane. Print the share of the `Assign` envelope that is the ML-DSA-65 attestation.
-- Reassignment: round trips per second and p50 and p99 of unassign-submitted to assign-accepted, `coop` to `main`, for `bench.reassign_count` contracts, at the default batch interval.
-- Domain scaling: aggregate accepted transactions per second with 1, 2 and 3 domains each under the 0.2 end-to-end workload, on one host. The results table states the core count and says in words that domains on one host share its cores, so the number is a floor on what separate hosts would give, not a prediction.
-- Accumulating authorization: total envelope bytes and wall time for a complete 2-of-3 and 5-of-7 round.
+- Sizes, gated exactly: for `p384` lanes the core (177), authorization and envelope; for `ml-dsa-87` `Static` lanes the same three; a delegation under an `ml-dsa-87` root; a batch attestation; a `Sealed2` overhead; an evidence bundle; `Unassign`, `Assign` and `Reclaim` envelopes on the `cnsa` profile; a `Genesis2`.
+- Primitive cost: sign and verify for P-384 and ML-DSA-87; encapsulate and decapsulate for both sealing sets; single-use key derivation for P-384.
+- In-process validation and end-to-end throughput and latency for `p384` lanes and for `ml-dsa-87` `Static` lanes, through the single load driver 0.3 established.
+- `docs/bench/RESULTS.md` gains one comparison table: for each of `default` (P-256), `default` with Ed25519 lanes, `cnsa` (P-384), direct ML-DSA-44, direct ML-DSA-87 and direct Falcon-512: envelope bytes, envelope relative to `default`, storage per day at 10,000 transactions per second, in-process validations per second, lane sign and verify time. It states the machine, the commit and that each cell is a median of three runs.
+- A second table for after quantum day: authorization and envelope bytes on `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` lanes.
 
-`compose.bench.yaml` gains the extra sequencers behind a profile so the 0.2 measurements run unchanged.
+`evidence.sh` exports both tables to `out/evidence/` as Markdown and as CSV.
 
-### 6.8 End-to-end parity
+### 6.6 Claims, README, guide, changelog
 
-0.2 RESULTS shows `e2e.headwater-p256` at several times the throughput of `e2e.direct-ecdsa`, though the in-process numbers for the two are within a few percent. A direct signature does less work than a lane, so the gap is almost certainly the harness. The first task of this unit finds the cause by reading and instrumenting `hw-bench`, and writes it to `docs/bench/e2e-parity.md`: for each mode, the number of client tasks, in-flight submissions per party, lanes per party, how the next submission is scheduled, and where the mode's code path leaves the shared one. Then:
+Claims from the next free id for every new property and number. New limitation claims for each PROTO §13 addition. The README gains a "Profiles" section with the comparison table's headline rows and the sentence about `H` from section 2. Guide: the cryptography, identity-and-lanes, quantum-day, limitations and running pages are updated; one new page on profiles and algorithm sunset, with a `sequenceDiagram` for a sunset; the glossary gains profile, algorithm sunset, retirement time, confluence and watershed, and "shared domain" becomes a pointer to confluence. `docs/figures/` gains `algorithm-sunset.mmd`, and `network-topology.mmd` relabels the shared domain as a confluence. `CHANGELOG.md` gets `## [0.4.0]` with `Breaking: no` if a 0.3 deployment runs unchanged on 0.4 binaries and `Breaking: yes` otherwise, with the reason. Workspace version `0.4.0`.
 
-- Every end-to-end mode is driven through one load-generator function with the same concurrency parameters, differing only in how an authorization is built and checked. A test asserts the driver parameters recorded in each mode's result are equal.
-- Each `e2e.*` row in RESULTS carries those parameters.
-- The measurement is re-run through `evidence.sh` and `thresholds.toml` is re-baselined for the `e2e.*` keys only, with the old and new medians side by side in `e2e-parity.md`.
-- Claims that quote an `e2e.*` number are updated, and any claim the new numbers no longer support is rewritten to what they do support. A slower Headwater number is a result, not a defect.
+### 6.7 The explainer site
 
-If the cause is not the harness, `e2e-parity.md` says what it is, the rows keep their values, and the comparison claim is worded accordingly.
+`walkthrough/` (`index.html`, `app.js`, `style.css`) is a static page published by hand through `walkthrough.yml`. It was not updated for 0.3. This flight edits only those three files and one test, and keeps the page's plain voice, its scroll scenes, its phone layout and its accessibility labels.
 
-### 6.9 Claims, README, changelog
-
-`docs/CLAIMS.md` gains a claim for every new property and number, from C-39 on, each tied to a test, a scenario assertion or a measurement. C-36 ("no cross-domain reassignment") is retired by marking it `superseded by C-nn`, not by deleting the row. New limitation claims for each PROTO §13 addition, and the README limitations test follows §13 as before. `README.md` describes the network topology and how to run S18. `CHANGELOG.md` gets `## [0.3.0]` with `Breaking: yes` (the participant data layout and API gain a domain dimension). Workspace version `0.3.0`.
-
-### 6.10 Guide and figures
-
-New guide pages, numbered after the existing ones and held to 0.2 SPEC section 6.11's rules and tests: domains and links; reassignment; quantum day across domains; accumulating authorization; running the network. Existing pages are updated where 0.3 changes a fact (`02-actors`, `05-submissions`, `06-ordering-and-evidence`, `07-contracts`, `08-quantum-day`, `09-adversary`, `10-limitations`, `11-running-and-operating`, `12-code-map`, `13-verification`, `15-prior-art`, `16-design-rationale`, the glossary). `15-prior-art` credits Daml for the signatory, controller and observer model and Canton for the unassign and assign vocabulary and the idea of a network of synchronization domains, and says in one paragraph each how Headwater differs: post-quantum roots with single-use classical lanes; ordering-attested evidence as the cross-domain proof; full replication inside a domain instead of sub-transaction privacy. `14-white-paper-map` maps the new pages.
-
-Flows with a `sequenceDiagram`: link establishment; reassignment; refused reassignment and reclaim; the S18 settlement; an accumulating-authorization round.
-
-Figures. `docs/figures/` holds one Mermaid source per figure, written to stand alone on a printed page: at most twelve nodes or seven participants, labels of at most five words, no colour that carries meaning, no reliance on a dark background. Required: `network-topology` (three domains, their participants and links), `identity-and-lanes` (one root, a lane per domain, a hash-committed key chain), `submission-lifecycle`, `reassignment`, `accumulating-authorization`, `quantum-day-staggered`. `scripts/figures.sh` renders each to `out/figures/<name>.pdf` (vector) and `out/figures/<name>.png` (at least 2000 pixels wide, white background) with the pinned `mermaid-cli` image the guide check uses, and fails if a source yields no output or an output smaller than one kilobyte. `evidence.sh` runs it and copies the results into `out/evidence/figures/`. `check-docs.sh` parses the sources.
-
-### 6.11 Daml-LF spike
-
-Question: can Headwater take Daml the format as an upstream dependency, reading compiled packages in Rust, with no JVM, no Nix and no Canton at build or run time?
-
-Under `spikes/daml-lf/`, outside the workspace:
-
-- `daml/`: Daml source for `Iou`, `Treasury`, `Proposal` (with `Renew`) and `Swap`, written to mirror `hw-contracts` choice for choice.
-- A script that compiles them to a DAR inside a container using the upstream compiler release, pinned by version and digest, and commits the DAR with its SHA-256. ⚠️ ASSUMPTION: the compiler binary runs standalone without a JVM. If it does not, the report says so, the DAR is built with whatever the upstream release needs inside the container, and that dependency is the finding.
-- A Rust reader that opens the DAR, decodes the Daml-LF archive from the upstream protobuf definitions (vendored at a pinned upstream commit with their licence file, generated at build time), and prints for each template: name, fields, signatory and observer expressions, and each choice with its controllers, consuming flag and the kinds of expression its body uses.
-- A table comparing that output with the native templates' declarations.
-
-`docs/spikes/daml-lf.md` reports: the Daml-LF version read and how stable its encoding is across upstream releases; which expression and update forms the four templates use, as a count against the forms the format defines; an estimate, in forms to implement, of an interpreter sufficient for these four templates and of one sufficient for the standard library; what Headwater's ledger would have to add that Daml assumes (contract keys, `fetch`, time, exceptions, interfaces); how `reassigners` and Headwater's authorization rules map onto Daml's; licences of everything vendored; and a recommendation with a proposed scope for a later flight. The report states facts it verified by running the reader, and marks everything else as unverified.
-
-The spike has no verify command. Its acceptance is the report, the committed DAR and a transcript of the reader's output committed beside it.
+- Catch-up for 0.3: one scene in which independently governed domains link and a contract moves from one to another, using "federated" as PROTO §14.1 and the guide define it.
+- For 0.4: the signature-size bars gain P-384 and ML-DSA-87; one scene says that each domain chooses its own algorithms, that a profile is only a convenience of configuration, that `H` does not change, and that a domain can retire one curve and keep another. The profile is described only as following the CNSA suites' signature and key-establishment choices.
+- Every number the new or changed parts show comes from `docs/CLAIMS.md` or `docs/bench/RESULTS.md` and sits in an element carrying `data-claim="C-nn"`. A test in `crates/hw-crypto/tests/repo_docs.rs` (a directory that triggers no compose run) fails when a `data-claim` names a claim that does not exist, when the number shown is not in that claim's text, when the page holds the retired working title or the word "contemporary", or when it names a network, a company or a production ledger.
+- American English throughout.
+- The page is published only by the owner after the merge, with `gh workflow run walkthrough.yml --ref main`.
 
 ## 7. Commands
 
-The typecheck, lint, test and build commands of 0.2 SPEC section 7 stand unchanged, including the no-pipe form for a filtered test and for `mutation.targeted.cargo`.
+The commands of 0.3 SPEC section 7 stand unchanged. Additions:
 
-- extra, when `deploy/`, `scripts/`, `crates/hw-sequencer/`, `crates/hw-participant/`, `crates/hw-cli/` or `crates/hw-adversary/` is touched: `./scripts/demo.sh all` (exclusive, `timeoutMs` 2700000).
-- extra, when `crates/hw-ledger/`, `crates/hw-contracts/` or `crates/hw-types/` is touched: `./scripts/demo.sh --in-process all`, if 0.2 `demo.sh` has an in-process mode; otherwise the in-process scenario tests are already in `cargo test` and this line is dropped.
-- extra, when `crates/hw-bench/` is touched: `./scripts/bench.sh --quick` then `hw-bench check`.
-- extra, when `crates/hw-sim/` is touched: `./scripts/soak.sh`.
-- extra, when `deploy/`, `crates/hw-sequencer/` or `crates/hw-participant/` is touched: `./scripts/smoke.sh` and `./scripts/recovery.sh`, each exclusive.
-- extra, when `docs/figures/` or `scripts/figures.sh` is touched: `./scripts/figures.sh`, from the task that creates it.
-- not in verify: `./scripts/bench.sh` (full), `./scripts/mutants.sh`, `./scripts/check-vectors.sh` without `--offline`, `./scripts/fresh-clone.sh`, `./scripts/preflight.sh`, `./scripts/evidence.sh`, anything under `spikes/`.
+- `demo.sh` chooses among three compose topologies by scenario id; `demo.sh all` runs S1 to S26.
+- `hw quantum-day schedule` and `hw governance quantum-day` gain `--algs <list>` (names such as `p256,ed25519`, or identifiers). Its default is every classical algorithm in the target domain's `DomainParams`, which on a version-1 genesis is `p256` and `ed25519`, so 0.3 invocations behave as before.
+- `hw evidence verify` takes the ordering public key as before and infers the attestation algorithm from its length (1,952 bytes is `ml-dsa-65`, 2,592 bytes is `ml-dsa-87`); `--ordering-alg <name>` overrides it.
+- `smoke.sh` also brings up `compose.cnsa.yaml` and checks that `hw status` on each participant reports the `cnsa` algorithms read from genesis.
+- `recovery.sh` repeats its participant-restart case on the `cnsa` domain.
+- `bench.sh --quick` runs both profiles; `hw-bench check` gates both.
+- The mutation pass is re-run over the files this flight changes in `hw-ledger`, and `docs/testing/mutants.md` gains a 0.4 section.
 
-`preflight.sh` gains two rows in its step table: `figures.sh` after `check-docs.sh`, and nothing else new, because the network scenarios, the multi-domain soak and the new recovery cases run inside steps it already has. `smoke.sh` brings up the network topology after the 0.1 one and checks `GET /domains` on each participant.
+Exit contracts with a broken-fixture test each: the sequencer's refusal to start on an inconsistent `genesis.version`; `hw-bench check` failing on a missing profile.
 
-The mutation pass (`mutants.sh`) is re-run over `hw-ledger/src/links.rs`, `reassign.rs` and the changed parts of `hw-contracts`, and `docs/testing/mutants.md` gains a 0.3 section with every survivor killed or listed as equivalent with a reason.
-
-Exit contracts, each with a test against a broken fixture: `figures.sh`; `hw reassign` (section 6.2); `bless-transcripts.sh` refusing legacy ids (principle 23).
-
-Host requirements as 0.2. The spike additionally needs to pull the upstream compiler release once.
+Host requirements as 0.3.
 
 ## 8. Phases
 
-### Phase 0: housekeeping and the independent pieces
+### Phase 0: crates, vectors, fixtures
 
-Version, changelog entry, `CLAUDE.md` flight notes. The types task: tags, `Reject` codes, `Command` and `Envelope` variants, `DomainLink`, contract digest, with the appended-variant and 0.2-log-replay tests (which need the fixture produced from the `v0.2.0` tag first). `Proposal.Renew` and S20. The end-to-end parity work of section 6.8 up to the re-baseline.
+The crate spike. The 0.3 fixtures (batch log, version-1 bytes), produced from the `v0.3.0` tag before anything else changes. Version, changelog entry, `CLAUDE.md` flight notes. Each new scheme in `hw-crypto` with its vectors.
 
-Ends with: `./scripts/preflight.sh --bench` green; S1 to S12 goldens untouched.
+Ends with: `./scripts/preflight.sh --quick` green; `docs/spikes/P0-crypto-crates-0.4.md` committed.
 
-### Phase 1: the ledger
+### Phase 1: the algorithm table and the ledger
 
-`reassigners`; `links.rs`; `reassign.rs`; `Swap`; every test of section 6.1; the `hw-sim` multi-domain model, workload, faults, invariants I9 to I12 and sabotage tests; the mutation pass over the new files.
+Principle 26 clean-up if needed. `alg.rs` rows, roles and profiles. `Genesis2` and `DomainParams`. `E_ALGORITHM`. Per-algorithm retirement. `DomainLink2`. `Sealed2`. Every test of section 6.3. The simulation changes of section 6.4. The mutation pass.
 
 Ends with: `./scripts/preflight.sh --quick` green and `./scripts/soak.sh` green.
 
-### Phase 2: the network
+### Phase 2: the network shell and scenarios
 
-Config keys; participant keyed by domain; data directory layout; API routes; CLI; the orchestrator and journal; `compose.network.yaml`; S13 to S19 and S21 in process and in compose with goldens, coverage and negative controls; the adversary additions; `smoke.sh` and `recovery.sh` additions.
+Configuration keys and profiles. Sequencer genesis selection. Participant and CLI reading `DomainParams`. `compose.cnsa.yaml` and overrides. S22 to S26 in process and in compose with goldens, coverage and negative controls. `smoke.sh` and `recovery.sh` additions.
 
-Ends with: `./scripts/preflight.sh` green.
+Ends with: `./scripts/preflight.sh` green; S1 to S21 goldens untouched.
 
-### Phase 3: numbers and claims
+### Phase 3: numbers, claims, guide
 
-The measurements of section 6.7; thresholds; the `limits.max_record_bytes` and `reassign.wait_ms` tuning tasks; one evidence run; claims; README; `docs/api.md`.
+The measurements of section 6.5, thresholds, one evidence run. Claims, README, guide, figures, `docs/api.md`, the explainer site (section 6.7). Then `fresh-clone.sh` and one CI dispatch.
 
-Ends with: `./scripts/preflight.sh --bench` green.
+Ends with: `./scripts/preflight.sh --bench` green, `./scripts/fresh-clone.sh` green and the dispatched run green, recorded in the last task's commit.
 
-### Phase 4: guide, figures, spike
-
-Guide pages and updates, figures and `figures.sh`, the Daml-LF spike. The three are separable. Then `fresh-clone.sh` and one CI dispatch under the 0.2 CI dispatch protocol.
-
-Ends with: `./scripts/fresh-clone.sh` green and the dispatched run green, both recorded in the last task's commit; `docs/spikes/daml-lf.md` committed.
-
-Phase-end tasks push the branch as Kūkulu requires. Where the planner's format asks for a manual check line, write `Manual check: none; covered by ./scripts/preflight.sh`, except the spike's task, which writes `Manual check: owner reads docs/spikes/daml-lf.md`.
+Where the planner's format asks for a manual check line, write `Manual check: none; covered by ./scripts/preflight.sh`.
 
 ### Later flights (not this one)
 
-A Daml-LF interpreter sized by the spike. View encryption and per-stakeholder visibility inside a domain. A fault-tolerant ordering group with encrypt-then-order (closes S12). Root pre-rotation. Auditing a peer domain's history. Ordering-key rotation and link renewal.
+A wider hash, which changes every identifier. Root migration between algorithms, with root pre-rotation. Hardware security modules. A Daml-LF interpreter. A fault-tolerant ordering group with encrypt-then-order.
 
 ## 9. Open questions
 
-1. **A protocol rule turns out to be wrong or ambiguous.** `docs/protocol.md` is the owner's. Do not edit it to match the code. Implement the reading that keeps PROTO §15.4's argument true, record the reading under Decisions with the section number, and list it in the summary as a spec issue. If no reading keeps §15.4 true, stop that task as blocked and continue with the rest.
-2. **Does `demo.sh` have an in-process mode?** Section 7 covers both answers. Do not add one.
-3. **Where the three network genesis files come from.** Default: each sequencer generates its genesis on first start as 0.2 does, and the demo runner fetches each peer's genesis over the sequencer's existing genesis route to build link records.
-4. **Who relays a registration.** Default: `hw register --domain <d> --relay <registration file>`; the participant that hosts the party exports the file.
-5. **`Assign` when the contract's template is unknown to the target build.** Cannot happen in this flight, where every domain runs the same binary. Reject with `E_UNKNOWN_TEMPLATE` and add a test.
-6. **Runner limits.** As 0.2 question 4: shorten through existing config keys in the workflow environment, never by removing a step, and record the values. The network scenarios may run in CI with `HW_BATCH_INTERVAL_MS` at its default only.
-7. **Mermaid to PDF.** If the pinned `mermaid-cli` cannot write PDF in the container, render SVG and convert with a tool already in the image; if none is, write PNG only at 3000 pixels wide, record that under Decisions, and keep the `.pdf` requirement out of the exit contract.
-8. **The upstream Daml compiler cannot be fetched or run on the host.** Write the Daml sources, vendor the protobuf definitions, build the reader against a DAR fixture if the upstream repository publishes one, and report plainly which parts of section 6.11 were not exercised. Do not approximate the reader's output by hand.
-9. **The e2e gap has more than one cause.** Fix what is in the harness, report the rest, and do not tune any mode's parameters to make the rows closer.
+1. **This spec was written before 0.3 landed.** Before planning, read `docs/flights/headwater-0-3/SUMMARY.md` and its Decisions. Where 0.3 settled something differently from what this spec assumes (file names, the reassignment journal, the load driver, config keys, the number of rejection codes), follow 0.3 as built and record the difference under Decisions. If 0.3 changed a protocol rule through its own question 1, stop and report before planning: `docs/protocol.md` here was amended from the 0.3 draft and may need the same change.
+2. **A protocol rule turns out to be wrong or ambiguous.** As 0.3 SPEC question 1: do not edit `docs/protocol.md`; implement the reading that keeps PROTO §15.4 and the version freeze true, record it, and list it as a spec issue.
+3. **Low-S for P-384.** PROTO §3 requires low-S signatures as for P-256. If the chosen crate does not normalize, normalize in `hw-crypto` and reject high-S on verification, with tests for both.
+4. **`to_scalar` for P-384.** PROTO §4.5 expands the hash to 48 bytes and retries on an out-of-range value. If the chosen crate offers a documented wide reduction that is easier to get right, keep the PROTO method anyway, since participants on other implementations must derive the same keys only for their own lanes and the method is already fixed in the protocol.
+5. **AES-256-GCM nonce.** `Sealed2` carries a random 12-byte nonce under a key that is fresh per submission, so nonce reuse cannot occur across submissions. Do not add a counter.
+6. **Benchmark run time.** Two profiles roughly double `bench.sh`. If the full run exceeds the 0.3 time budget by more than half, halve `bench.duration_secs` for the `cnsa` profile through its config key in `bench.sh`, record it, and state it under the results table.
+7. **A version-2 genesis with an empty `chain_algs`.** Allowed: a domain that never accepts a classical lane. The quantum day is effective from genesis and no quantum-day record is ever valid on it (`E_BAD_ARGS`). Add a test; no scenario.
+
+## 10. Decisions made before the flight
+
+Made by the owner after 0.3 landed. The planner records each under Decisions in `PLAN.md`, does not reopen them, and writes no task that leaves one for a person.
+
+### 10.1 0.3 as built (answers question 1)
+
+- 0.3 changed no protocol rule. Its fifteen spec issues were readings, and it did not edit `docs/protocol.md`. The stop condition of question 1 does not apply.
+- Where this spec assumed otherwise, 0.3 as built wins: 28 `Reject` codes before `E_ALGORITHM` (29 after); `Scenario` topologies `single`, `network` and `compose-only`; domains `coop`, `bank` and `main`; `NetEnv` and `NetTamper`; the reassignment journal states `Started`, `Unassigned`, `Assigned`, `Refused`, `Reclaimed`, `Failed`; `hw-bench thresholds --only <prefix>`; the `figures` row of `preflight.sh`; claims up to C-85, so the next is C-86; guide pages up to 21, so the profiles page is `22-…`; `bench.reassign_count` is 400 in `config.rs`.
+
+### 10.2 Corrections made to the two owner documents
+
+The copies of `docs/protocol.md` and `docs/scenarios.md` that this spec was written against had dropped a few lines 0.3 settled late. They were restored before the flight, and only 0.4 additions differ from 0.3 as built: the paragraph after rule 12 that exempts the authorizations of an `Assign` from rule 11; the clause of §15.2 step 6 that covers the `Assign` submission's own authorizations; the last sentence of §15.3 step 2; the first bullet of §16; the setup of S14, the actor of the second action of S15, and the two actions and expectations of S19 about the refused assign and the reclaim. If any code, test or golden of 0.3 disagrees with the documents, 0.3 as built wins (principle 29).
+
+### 10.3 Decisions
+
+- **D1. Algorithm identifiers.** `u8(alg)` appears in hashed bytes, so the numbers are fixed here. The nine rows of 0.3 keep 0 to 8. The new rows take the next unused index in the order the new rows appear in PROTO §3, left to right where a cell lists two: 9 `ml-dsa-87` party root; 10 `p384` Chain lane; 11 `ml-dsa-65` Static lane; 12 `ml-dsa-87` Static lane; 13 `ml-dsa-87` ordering attestation; 14 `ml-dsa-87` governance; 15 `p384+ml-kem-1024` sealing. The identifier names a (role, scheme) row, as the existing 5, 6 and 7 do, so the same scheme has one identifier per role it can play. The table lives in `alg.rs` and the guide's cryptography page; a known-answer test pins each number.
+- **D2. An algorithm sunset and `Assign` (question 2 applies; `docs/protocol.md` is not edited).** PROTO §6.1 exempts the authorizations of an `Assign` from rule 11, and §15.2 step 6 refuses only on a `PqOnly` link or an effective quantum day. With per-algorithm retirement, an `Assign` authorized on a lane of a retired algorithm would be accepted whenever the quantum day is not effective, which breaks I14 and breaks the claim that an `E_QUANTUM_DAY` outcome on an `Assign` proves the target recorded `Refused`. Implement this reading: step 6's gate also fires when any authorization of the `Assign` submission is on a lane whose algorithm is retired on this domain at `t`; it then records `Refused` and the outcome is `E_QUANTUM_DAY`, exactly as for an effective quantum day. Tests named `rule_15_2_06_…` cover an `Assign` on a retired lane while another classical algorithm stays in service (refused, reclaimable) and on the surviving lane (accepted); the simulation's I14 covers it too. List it as a spec issue for the owner, who either amends §15.2 step 6 or keeps the reading.
+- **D3. A rejected assign is not resent.** The orchestrator's behavior for an assign rejected with a code other than `E_UNKNOWN_PARTY` or `E_QUANTUM_DAY` stays as 0.3 built it, because changing it would change the S21 golden. The guide's page on reassignment already states it; add one limitation claim if none covers it.
+- **D4. Canton.** `docs/guide/15-prior-art.md` credits Canton, as 0.3 SPEC 6.10 required. `CLAUDE.md` states the exception. A reviewer does not raise it.
+- **D5. Benchmark hosts.** The first task of Phase 3 re-baselines every threshold key (`[sizes]`, `[full]`, `[quick]`, `[timings]`, `[machine]`) on the build host with the full `bench.sh`, records the machine in `docs/bench/RESULTS.md` (replacing "Machine: unknown") and in `thresholds.toml`, and says in its commit body which claims keep their older host's numbers. Every table that compares profiles uses one host's numbers only.
+- **D6. The explainer site.** This flight updates it (section 6.7) and does not publish it. Publishing is a one-line step for the owner after the merge.
+- **D7. Golden protection.** The first task of Phase 0 after the spike extends the refusal list of `bless-transcripts.sh` from S1 to S12 to S1 to S21, with its exit-contract test updated.
+- **D8. `CLAUDE.md`.** The 0.4 notes and the corrections of the stale 0.3 lines are already committed. The "`CLAUDE.md` flight notes" of Phase 0 are met; the planner reads the file from disk, extends it only where this spec adds a rule, and never rewrites what is there.
+- **D10. `main` is red when the flight starts.** As in 0.3, the amended documents break tests that compare them with the code: the scenario coverage test (S22 to S26 have no code), the guide test (new codes, tags and §13 limitations the guide does not yet cover), the README limitation table (PROTO §13 has two new entries), and the `Reject` vocabulary test (PROTO lists 29 codes, the enum has 28). The first task makes the baseline green with interim lists that carry a self-check which fails once an entry is no longer needed, in the manner of 0.3's `NOT_YET_BUILT` and `PENDING_GUIDE_SECTIONS`, and the tasks that build each thing remove its entry. It adds nothing else and weakens no test.
+- **D9. Owed checks from 0.3.** Reading `docs/spikes/daml-lf.md` and looking at the figures are not carried into 0.4. The figures are covered by `./scripts/figures.sh` and `check-docs.sh`.
+- **D11. How a genesis says which version it is.** Never inside its canonical bytes, because a version-1 genesis is frozen. `GET /v1/genesis` serves a version-1 genesis and answers 404 on a version-2 domain; `GET /v1/genesis2` serves a `Genesis2` and answers 404 on a version-1 domain. A client asks `/v1/genesis2` first and falls back to `/v1/genesis`. Wherever a genesis is stored or exported on its own (sequencer and participant data directories, `hw` export commands), a version-2 genesis has its own file name, and the planner applies the rule to every such place. `state_digest` does not include retirement times or any other algorithm state; I14 is checked by replay.
+- **D12. Which sealed form a domain accepts.** A `Sealed` is posted to `POST /v1/submit` with content type `application/x-hw-sealed`, as today; a `Sealed2` with `application/x-hw-sealed2`. The ordering service accepts exactly the form that matches its genesis version, a `Sealed` on version 1 and a `Sealed2` on version 2, and refuses the other before ordering, with the same refusal as a `Sealed2` whose `alg` is not the genesis `seal_alg`. A `Sealed2` for `x25519+ml-kem-768` uses ChaCha20-Poly1305 with its 12-byte nonce and the version-2 key derivation; one for `p384+ml-kem-1024` uses AES-256-GCM.
+- **D13. Where `E_ALGORITHM` sits in the order of checks.** For a registration: after decoding and `E_WRONG_DOMAIN`, before `E_BAD_ROOT_SIGNATURE` and `E_DUPLICATE_PARTY`. For a delegation: after `E_UNKNOWN_PARTY` and `E_WRONG_DOMAIN`, before `E_BAD_ROOT_SIGNATURE`. Each has a test named for the order.
+- **D14. Link state keeps the peer's ordering algorithm** beside its key, taken from the peer genesis at link time; for a `DomainLink` written by 0.3 it is `ml-dsa-65`. Evidence from a peer is verified under that algorithm.
+- **D15. A participant never changes a configured algorithm silently.** If `algs.root` (or a lane algorithm) is not one the domain accepts, the registration or delegation is sent as configured and the ledger answers `E_ALGORITHM`, as S23 expects.
+- **D16. American English** in every sentence, comment, commit message and document this flight writes (behavior, normalize, license, honor). Names fixed by a standard, such as the SPDX `License-Identifier`, are kept.
+
+### 10.4 Planning guidance for the length of the flight
+
+A task's verification takes about fifteen minutes whatever its size, and 0.3's 75 tasks ran about 24 hours, almost all of it waiting on commands. So:
+
+- Aim for 40 to 50 tasks. Combine a type, its tests and its guide line into one task wherever a single verify can cover them; the rule that tests ship with the code stands.
+- Use streams. After one serial task that adds the dependencies, module declarations and registry entries, run the P-384, ML-DSA-87 and ML-KEM-1024 with AES-256-GCM schemes as parallel streams touching only `hw-crypto` files and vector directories. Run the guide pages, figures and spike report as a stream in Phase 3.
+- Give a compose-based `extraVerify` a `from` task so it starts when a task can change scenario behavior, not before. Do not weaken a phase-end gate.
+
+### 10.5 Halts, and what stays human
+
+A task blocks only when: no acceptable crate exists for a scheme (section 6.1); a protocol conflict cannot be settled by question 2 or D2; Docker is not running; the push fails because the signing agent is locked, which is logged and not worked around. Nothing else halts. The summary's list of what a human still owes holds only the merge, the tag and the release, publishing the explainer site, the paper's own text, and the owner's decision under D2.
 
 ## Appendix: mockups and fixtures
 
-- `docs/protocol.md`: the normative protocol, version 0.3. Amended before the flight; unchanged by it.
-- `docs/scenarios.md`: scenarios S1 to S21. S13 to S21 were added before the flight; unchanged by it.
-- `docs/flights/headwater-0-2/`: the 0.2 spec, plan, constraints and summary this flight builds on.
-- `docs/spikes/pipelining.md`: context only; out of scope.
+- `docs/protocol.md`: the normative protocol, version 0.4. Amended before the flight; unchanged by it.
+- `docs/scenarios.md`: scenarios S1 to S26. S22 to S26 were added before the flight; unchanged by it.
+- `docs/flights/headwater-0-3/`: the 0.3 spec, plan, constraints and summary this flight builds on.
