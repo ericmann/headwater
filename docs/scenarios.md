@@ -277,3 +277,68 @@ Single domain, on the 0.1 topology.
 - Expect: `E_BAD_EVIDENCE`.
 - Action: `main` governance links `coop` again. M presents the assign.
 - Expect: `Accepted`. The scenario's verdict line reads `PASS known limitation demonstrated: a contract waits in transit while its target refuses the link`.
+
+## Algorithm scenarios (0.4)
+
+S22 to S24 run on one domain with a version-2 genesis on the `cnsa` profile (PROTO §3): roots `ml-dsa-87`, `Chain` lanes `p384`, `Static` lanes `ml-dsa-87`, ordering and governance `ml-dsa-87`, sealing `p384+ml-kem-1024`. S25 and S26 name their own topology.
+
+## S22: the first scenario again, on the larger set
+
+- Setup: fresh `cnsa` domain.
+- Action: A registers an `ml-dsa-87` root, creates one `p384` `Chain` lane, creates `Iou { issuer: A, owner: B, amount: 100 }`. Every submission is sealed.
+- Expect: registration `Accepted`; delegation `Accepted`; create `Accepted`.
+- Expect: the revealed key, signature and next commitment total 177 bytes (49 + 96 + 32); print that, the canonical authorization and the canonical envelope, each beside its S1 value.
+- Expect: the batch attestation is 4,627 bytes and verifies under the genesis ordering key; print the delegation record's size.
+- Expect: participants a, b and c report the same `state_digest`.
+- Action: resubmit the create byte for byte; then a new command signed with the same key.
+- Expect: both `E_COMMITMENT_MISMATCH`.
+- Action: `hw evidence verify` on the create's bundle with only the ordering public key.
+- Expect: it verifies; with one byte of the attestation flipped it does not.
+
+## S23: a domain accepts only what its genesis names
+
+- Setup: S22.
+- Action: C registers an `slh-dsa-sha2-128s` root.
+- Expect: `E_ALGORITHM`.
+- Action: A submits a `p256` `Chain` delegation; then an `ml-dsa-44` `Static` delegation.
+- Expect: both `E_ALGORITHM`.
+- Action: a participant sends a version-1 sealed submission.
+- Expect: the ordering service refuses it before ordering; no entry appears for it; print the refusal.
+- Action: governance submits a quantum-day record with `affected = [p256]`.
+- Expect: `E_BAD_ARGS`, since `p256` is not an algorithm this domain accepts.
+
+## S24: quantum day on the larger set
+
+- Setup: S22, with A and B also holding `ml-dsa-87` `Static` lanes.
+- Action: governance schedules a quantum day with `affected = [p384]`; record time passes it.
+- Expect: before the effective time a `p384` submission is `Accepted`; after it, `E_QUANTUM_DAY`; a new `p384` delegation is `E_QUANTUM_DAY`.
+- Expect: `state_digest` immediately before and after the effective time is identical.
+- Action: B exercises `Transfer` from an `ml-dsa-87` lane.
+- Expect: `Accepted`; print the authorization's size beside the `p384` one.
+
+## S25: sunsetting one curve and keeping another
+
+- Setup: one domain with a version-2 genesis that accepts `Chain` lanes `p256` and `p384` and `Static` lanes `ml-dsa-44`, otherwise on the `default` profile. A holds a `p256` lane and a `p384` lane; B holds a `p256` lane.
+- Action: governance schedules a record with `affected = [p256]`. Before its effective time, governance replaces it with a later time; then with an earlier one that still gives the minimum notice.
+- Expect: all three `Accepted`; `hw status` shows one pending retirement for `p256` at the last time given, and none for `p384`.
+- Action: record time passes the effective time. A submits on the `p256` lane, then on the `p384` lane. B submits a new `p256` delegation, then a new `p384` delegation.
+- Expect: `E_QUANTUM_DAY`; `Accepted`; `E_QUANTUM_DAY`; `Accepted`.
+- Expect: `state_digest` immediately before and after the effective time is identical; print that no contract changed.
+- Action: governance submits another record with `affected = [p256]`.
+- Expect: `E_DUPLICATE`.
+- Action: governance schedules `affected = [p384]`; record time passes it.
+- Expect: from then, every classical submission is `E_QUANTUM_DAY` and `hw status` reports the quantum day as effective.
+
+## S26: a tributary on one profile, a confluence on another
+
+Network topology of S13, with `main` on the `cnsa` profile and `coop` on a version-2 genesis that accepts roots `ml-dsa-87`, `Chain` lanes `p256` and `p384`, and `Static` lanes `ml-dsa-44` and `ml-dsa-87`. Links in both directions, `inbound = Any`.
+
+- Setup: CU and M hold `ml-dsa-87` roots, registered on both domains. M holds a `p256` lane on `coop` and a `p384` lane on `main`. `Iou { issuer: CU, owner: M, amount: 100 }` is active on `coop`.
+- Expect: M's `party_id` is the same on both domains.
+- Action: `coop` governance links `main` with a `DomainLink2`; `main` governance links `coop` with a `DomainLink2`.
+- Expect: both `Accepted`; each domain lists the other with its ordering algorithm.
+- Action: M reassigns the contract from `coop` to `main`, unassigning on the `p256` lane and assigning on the `p384` lane.
+- Expect: both `Accepted`; `main` verified an evidence bundle attested with `coop`'s ordering key; print both domains' ordering algorithms and the size of the `Assign` envelope.
+- Action: a party with an `slh-dsa-sha2-128s` root, registered on a third, version-1 domain linked to `main`, has an `Iou` it owns reassigned toward `main`.
+- Expect: unassign `Accepted` on the source; assign `E_UNKNOWN_PARTY` on `main`, and the owner's registration on `main` is `E_ALGORITHM`. The scenario's verdict line reads `PASS known limitation demonstrated: a root cannot follow its party to a domain that does not accept its algorithm`.
+

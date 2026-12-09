@@ -1,6 +1,6 @@
 # Headwater protocol (proof-of-concept profile)
 
-Version: 0.3 Status: draft
+Version: 0.4 Status: draft
 
 This is the normative description of what the proof of concept implements. `docs/SPEC.md` says how to build and verify it; this file says what the protocol does. Where the two disagree, SPEC.md wins and the disagreement is a spec issue to report.
 
@@ -37,6 +37,8 @@ Domain-separation tags, all of them:
 | `hw/domain-link/v1` | Domain-link signing input (section 14) |
 | `hw/contract/v1` | Contract digest carried by a reassignment (section 15) |
 | `hw/reassign-id/v1` | Reassignment identifier (section 15) |
+| `hw/domain/v2` | Domain identifier of a version-2 genesis (section 12) |
+| `hw/seal/v2` | Sealed-submission key derivation, version 2 (section 11) |
 
 ## 2. Canonical encoding
 
@@ -58,15 +60,29 @@ JSON appears only at the HTTP and CLI boundary, for humans. A JSON rendering is 
 |---|---|---|---|
 | Party root | `slh-dsa-sha2-128s` (default) | SLH-DSA, FIPS 205 | 32 B public key, 7,856 B signature |
 | Party root | `ml-dsa-65` | ML-DSA, FIPS 204 | 1,952 B public key, 3,309 B signature |
+| Party root | `ml-dsa-87` | ML-DSA, FIPS 204 | 2,592 B public key, 4,627 B signature |
 | Chain lane | `p256` (default) | ECDSA P-256, SHA-256, low-S | 33 B compressed key, 64 B signature |
 | Chain lane | `ed25519` | Ed25519 | 32 B key, 64 B signature |
+| Chain lane | `p384` | ECDSA P-384, SHA-384, low-S | 49 B compressed key, 96 B signature |
 | Static lane | `ml-dsa-44` | ML-DSA, FIPS 204 | 1,312 B public key, 2,420 B signature |
-| Ordering attestation | `ml-dsa-65` | ML-DSA, FIPS 204 | One signature per batch |
-| Governance | `ml-dsa-65` | ML-DSA, FIPS 204 | One signature per member |
+| Static lane | `ml-dsa-65` | ML-DSA, FIPS 204 | 1,952 B public key, 3,309 B signature |
+| Static lane | `ml-dsa-87` | ML-DSA, FIPS 204 | 2,592 B public key, 4,627 B signature |
+| Ordering attestation | `ml-dsa-65` (default), `ml-dsa-87` | ML-DSA, FIPS 204 | One signature per batch |
+| Governance | `ml-dsa-65` (default), `ml-dsa-87` | ML-DSA, FIPS 204 | One signature per member. `ml-dsa-87` needs a version-2 genesis |
 | Sealed submission | `x25519+ml-kem-768` | Hybrid KEM, then ChaCha20-Poly1305 | Section 11 |
+| Sealed submission | `p384+ml-kem-1024` | Hybrid KEM, then AES-256-GCM | Section 11; needs a version-2 genesis |
 | Baseline only | `fn-dsa-512` | Falcon-512 | Benchmarks only, never on the ledger |
 
-"Classical" below means `p256` and `ed25519`. "Post-quantum" means everything else in the table.
+"Classical" below means `p256`, `ed25519` and `p384`. "Post-quantum" means everything else in the table. Identifiers are indexes into this table; a new row takes the next unused index for its role, and no existing index changes.
+
+A **profile** is a named choice of one row per role. It is a convenience of configuration (SPEC section 5) and does not appear on the ledger: what a domain accepts is decided by its genesis and by the records of section 9.
+
+| Profile | Root | Chain lane | Static lane | Ordering and governance | Sealing |
+|---|---|---|---|---|---|
+| `default` | `slh-dsa-sha2-128s` | `p256` | `ml-dsa-44` | `ml-dsa-65` | `x25519+ml-kem-768` |
+| `cnsa` | `ml-dsa-87` | `p384` | `ml-dsa-87` | `ml-dsa-87` | `p384+ml-kem-1024` |
+
+The `cnsa` profile follows the signature and key-establishment choices of the CNSA suites. It does not change `H`, which stays SHA3-256 with 32-byte outputs everywhere (section 13).
 
 ## 4. Identity and delegations
 
@@ -82,6 +98,8 @@ PartyRegistration {
 party_id = H("hw/party-id/v1", u8(root_alg) || root_pk)
 ```
 
+A registration whose `root_alg` the domain does not accept (section 12) is rejected with `E_ALGORITHM`.
+
 A party is its root key. The proof of concept does not rotate or recover a root (non-goal; see SPEC section 2).
 
 ### 4.2 Delegation
@@ -91,8 +109,8 @@ Delegation {
   party:        [32]         // party_id
   domain:       [32]         // domain_id from genesis
   kind:         enum {
-                  Chain  { alg: u8, c1: [32] }       // alg is p256 or ed25519
-                  Static { alg: u8, pk: bytes }      // alg is ml-dsa-44
+                  Chain  { alg: u8, c1: [32] }       // alg is a Chain lane row of section 3
+                  Static { alg: u8, pk: bytes }      // alg is a Static lane row of section 3
                 }
   scope:        Scope
   not_before:   u64          // record time, inclusive
@@ -112,7 +130,7 @@ Scope {
 
 A delegation is called a **lane**. A `Chain` lane authorizes a sequence of single-use classical keys, none of which appears in the delegation. A `Static` lane authorizes one post-quantum key for repeated use inside the window.
 
-A delegation is accepted when its party is registered, `domain` is this domain, `root_sig` verifies, `not_before <= not_after`, `max_uses >= 1`, and no delegation with the same id exists. A `Chain` delegation whose record time is at or after an effective quantum day (section 9) is rejected with `E_QUANTUM_DAY`. If `supersedes` names a delegation of the same party, that lane becomes `Revoked` at this record's record time. The root signature is verified once, here; the lane state is the cache.
+A delegation is accepted when its party is registered, `domain` is this domain, `root_sig` verifies, `not_before <= not_after`, `max_uses >= 1`, and no delegation with the same id exists. A delegation whose `alg` the domain does not accept (section 12) is rejected with `E_ALGORITHM`. A `Chain` delegation whose `alg` is retired at its record time (section 9) is rejected with `E_QUANTUM_DAY`. If `supersedes` names a delegation of the same party, that lane becomes `Revoked` at this record's record time. The root signature is verified once, here; the lane state is the cache.
 
 ### 4.3 Revocation
 
@@ -148,7 +166,7 @@ pk_i = public key of sk_i, compressed
 c_i  = H("hw/commit/v1", u8(alg) || pk_i)
 ```
 
-`counter` starts at 0 and increments until the output is a valid non-zero scalar for the curve. For `ed25519` the 32 bytes are the seed of the signing key and `counter` stays 0. The seed never leaves the participant's keystore.
+`counter` starts at 0 and increments until the output is a valid non-zero scalar for the curve. For `p384` the hash is expanded to 48 bytes as `H(tag, seed || u64(i) || u32(counter) || u8(0)) || first 16 bytes of H(tag, seed || u64(i) || u32(counter) || u8(1))` before `to_scalar`. For `ed25519` the 32 bytes are the seed of the signing key and `counter` stays 0. The seed never leaves the participant's keystore.
 
 ## 5. Commands and submissions
 
@@ -193,7 +211,7 @@ The signature covers `c_next`, which binds the next link of the chain to this tr
 
 ```text
 Envelope enum {
-  PartyRegistration, Delegation, Revocation, Submission, QuantumDay, DomainLink
+  PartyRegistration, Delegation, Revocation, Submission, QuantumDay, DomainLink, DomainLink2
 }
 ```
 
@@ -225,7 +243,7 @@ Then the **window checks**, for each authorization, with `t` the record time. A 
 8. `t <= max_sequencing_time`, else `E_MAX_SEQUENCING_TIME`.
 9. `not_before <= t`, else `E_NOT_YET_VALID`. `t <= not_after`, else `E_EXPIRED`.
 10. `uses <= max_uses` after the increment, else `E_MAX_USES`.
-11. If the lane is classical and a quantum day is effective at `t` (section 9): `E_QUANTUM_DAY`.
+11. If the lane's algorithm is retired at `t` (section 9): `E_QUANTUM_DAY`.
 12. The command's template is in `scope.templates` (or the list is empty), and its `amount` argument, if the template declares one, is at most `scope.max_amount`. Else `E_OUT_OF_SCOPE`.
 
 For `Unassign`, `Assign` and `Reclaim`, the template and amount that rule 12 checks are those of the contract being moved.
@@ -246,7 +264,7 @@ Holder rule: on any `E_COMMITMENT_MISMATCH` for its own lane, and on any submiss
 
 ### 6.3 Rejection codes
 
-`E_WRONG_DOMAIN`, `E_UNKNOWN_PARTY`, `E_UNKNOWN_DELEGATION`, `E_DUPLICATE_PARTY`, `E_REPLAY`, `E_LANE_CLOSED`, `E_REVOKED`, `E_COMMITMENT_MISMATCH`, `E_BAD_SIGNATURE`, `E_MAX_SEQUENCING_TIME`, `E_NOT_YET_VALID`, `E_EXPIRED`, `E_MAX_USES`, `E_QUANTUM_DAY`, `E_OUT_OF_SCOPE`, `E_AUTHORIZATION`, `E_CONTRACT_NOT_ACTIVE`, `E_UNKNOWN_TEMPLATE`, `E_UNKNOWN_CHOICE`, `E_BAD_ARGS`, `E_CHOICE_FAILED`, `E_BAD_ROOT_SIGNATURE`, `E_DUPLICATE`, `E_GOVERNANCE`, `E_MALFORMED`, `E_UNKNOWN_DOMAIN`, `E_NOT_REASSIGNABLE`, `E_BAD_EVIDENCE`.
+`E_WRONG_DOMAIN`, `E_UNKNOWN_PARTY`, `E_UNKNOWN_DELEGATION`, `E_DUPLICATE_PARTY`, `E_REPLAY`, `E_LANE_CLOSED`, `E_REVOKED`, `E_COMMITMENT_MISMATCH`, `E_BAD_SIGNATURE`, `E_MAX_SEQUENCING_TIME`, `E_NOT_YET_VALID`, `E_EXPIRED`, `E_MAX_USES`, `E_QUANTUM_DAY`, `E_OUT_OF_SCOPE`, `E_AUTHORIZATION`, `E_CONTRACT_NOT_ACTIVE`, `E_UNKNOWN_TEMPLATE`, `E_UNKNOWN_CHOICE`, `E_BAD_ARGS`, `E_CHOICE_FAILED`, `E_BAD_ROOT_SIGNATURE`, `E_DUPLICATE`, `E_GOVERNANCE`, `E_MALFORMED`, `E_UNKNOWN_DOMAIN`, `E_NOT_REASSIGNABLE`, `E_BAD_EVIDENCE`, `E_ALGORITHM`.
 
 The set is closed. Each code has one stable string, printed exactly as written here.
 
@@ -276,7 +294,7 @@ Batch { header: BatchHeader, entries: list<Entry>, attestation: bytes }
 ```
 
 - `leaf_i = H("hw/leaf/v1", canonical Entry_i)`; `node = H("hw/node/v1", left || right)`; an odd node is promoted unchanged. An empty batch is never produced.
-- `attestation` is the ordering key's ML-DSA-65 signature over `H("hw/batch/v1", canonical BatchHeader)`.
+- `attestation` is the ordering key's signature, under the genesis `ordering_alg`, over `H("hw/batch/v1", canonical BatchHeader)`.
 - A participant MUST verify the attestation, the `prev_hash` link and the entry root, then re-run `apply` on every entry and compare each outcome and the `state_digest`. Any mismatch stops the participant with a logged divergence.
 
 An **evidence bundle** proves, offline, that an envelope was ordered at a record time with a given outcome:
@@ -293,23 +311,28 @@ Verifying it needs only the domain's ordering public key. It does not depend on 
 QuantumDay {
   domain:                 [32]
   effective_record_time:  u64
-  affected:               list<u8>      // algorithm identifiers; the PoC accepts only [p256, ed25519]
+  affected:               list<u8>      // classical Chain lane identifiers, non-empty, no duplicates
   nonce:                  [16]
-  approvals:              list<{ member: u32, sig: bytes }>   // separate ML-DSA-65 signatures
+  approvals:              list<{ member: u32, sig: bytes }>   // separate signatures under the genesis governance algorithm
 }
 ```
 
 Each approval signs `H("hw/quantum-day/v1", domain || u64(effective_record_time) || affected || nonce)`.
 
+The domain keeps, for each classical algorithm it accepts, at most one **retirement time**. An algorithm is **retired at `t`** when its retirement time is set and is `<= t`.
+
 A quantum-day record is accepted at record time `t` when:
 
 - at least `governance.threshold` distinct genesis members signed validly (`E_GOVERNANCE` otherwise);
+- `affected` is non-empty, has no duplicate, and names only classical algorithms this domain accepts (`E_BAD_ARGS`);
 - `effective_record_time >= t + quantum_day.min_notice_ms * 1000` (`E_GOVERNANCE`);
-- no earlier quantum day is already effective at `t` (`E_DUPLICATE`).
+- no algorithm in `affected` is already retired at `t` (`E_DUPLICATE`).
 
-An accepted record replaces a pending one, so the date can move in either direction until it takes effect. After that it is permanent.
+An accepted record sets the retirement time of every algorithm in `affected` to its `effective_record_time`, replacing a time that is still pending. So a date can move in either direction until it takes effect, and after that it is permanent. A record that names some of the domain's classical algorithms and not others is an **algorithm sunset**: the named algorithms stop and the rest continue.
 
-A quantum day is **effective at `t`** when an accepted record has `effective_record_time <= t`. From then on rule 11 rejects every classical authorization and section 4.2 rejects every new `Chain` delegation.
+From an algorithm's retirement, rule 11 rejects every authorization on a lane of that algorithm and section 4.2 rejects every new delegation of it.
+
+A **quantum day is effective at `t`** when every classical algorithm the domain accepts is retired at `t`. On a version-1 genesis that is `p256` and `ed25519`, so a record with `affected = [p256, ed25519]` means what it meant in 0.1.
 
 There is no grace policy. Under record-time semantics a submission sequenced before the effective time is accepted and one sequenced after it is rejected; the notice period is the only drain.
 
@@ -364,6 +387,15 @@ key = H("hw/seal/v1", x25519_shared || mlkem_shared || x25519_ephemeral || mlkem
 
 The ciphertext is ChaCha20-Poly1305 over the canonical envelope with empty associated data. The ordering service publishes both public keys in genesis.
 
+Version 2, for a domain whose genesis names a `seal_alg`:
+
+```text
+Sealed2 { alg: u8, classical_ephemeral: bytes, kem_ct: bytes, nonce: [12], ciphertext: bytes }
+key = H("hw/seal/v2", u8(alg) || classical_shared || kem_shared || classical_ephemeral || kem_ct)
+```
+
+For `p384+ml-kem-1024`, `classical_ephemeral` is a 49-byte compressed P-384 point, `classical_shared` is the 48-byte x-coordinate of the ECDH result, `kem_ct` is 1,568 bytes, and the ciphertext is AES-256-GCM over the canonical envelope with empty associated data. A `Sealed2` whose `alg` is not the genesis `seal_alg` is refused by the ordering service before ordering.
+
 This protects against outside observers only. It does nothing against the ordering service itself, which decrypts before ordering. That gap is deliberate and demonstrated (SPEC scenario S12).
 
 ## 12. Genesis
@@ -382,15 +414,40 @@ Genesis {
 domain_id = H("hw/domain/v1", canonical Genesis)
 ```
 
+A version-1 genesis accepts roots `slh-dsa-sha2-128s` and `ml-dsa-65`, `Chain` lanes `p256` and `ed25519`, and `Static` lanes `ml-dsa-44`; its governance keys are `ml-dsa-65` and its sealing is `x25519+ml-kem-768`. Nothing about it changes.
+
+A version-2 genesis states its choices:
+
+```text
+Genesis2 {
+  domain_label:       string
+  ordering_alg:       u8
+  ordering_pk:        bytes
+  seal_alg:           u8
+  seal_classical_pk:  bytes
+  seal_kem_pk:        bytes
+  governance_alg:     u8
+  governance:         list<bytes>     // public keys under governance_alg, index = member number
+  threshold:          u32
+  root_algs:          list<u8>        // accepted party-root algorithms, non-empty
+  chain_algs:         list<u8>        // accepted Chain lane algorithms, may be empty
+  static_algs:        list<u8>        // accepted Static lane algorithms, non-empty
+  created_at:         u64
+}
+domain_id = H("hw/domain/v2", canonical Genesis2)
+```
+
+"The algorithms a domain accepts" in sections 4 and 9 means these lists. Every list is in ascending identifier order with no duplicate.
+
 ## 13. What this profile leaves out
 
-Stated so nobody reads the proof of concept as more than it is: a single ordering operator per domain with no fault tolerance; no root rotation or recovery; no payload confidentiality (every participant of a domain sees every contract on it); no way to verify a peer domain's history beyond its ordering attestation (section 14.3); no recovery for a contract left in transit by an unlinked or unavailable target (section 15.5); no rotation of a domain's ordering key; no pruning of reassignment bookkeeping; no formal security proof. Each is tracked as an open item in the white paper.
+Stated so nobody reads the proof of concept as more than it is: a single ordering operator per domain with no fault tolerance; no root rotation or recovery; no payload confidentiality (every participant of a domain sees every contract on it); no way to verify a peer domain's history beyond its ordering attestation (section 14.3); no recovery for a contract left in transit by an unlinked or unavailable target (section 15.5); no rotation of a domain's ordering key; a hash `H` fixed at 256 bits whatever the profile, so identifiers and commitments do not reach the hash strength the CNSA suites name; an algorithm sunset on a target domain that does not look at which classical algorithm authorized an unassignment elsewhere (section 16); no pruning of reassignment bookkeeping; no formal security proof. Each is tracked as an open item in the white paper.
 
 ## 14. Domains and links
 
 ### 14.1 A network is a set of linked domains
 
-A **domain** is one genesis (section 12), one ordering service and one record time. Everything in sections 4 to 12 is per domain: party registrations, delegations, lane state, contracts, batches, the quantum day. Nothing in the protocol ranks domains. A **tributary domain** is a domain operated by one group for its own members (a cooperative, a bank group); a **shared domain** is one that several groups link to. The two differ in who operates and joins them, not in any rule.
+A **domain** is one genesis (section 12), one ordering service and one record time. Everything in sections 4 to 12 is per domain: party registrations, delegations, lane state, contracts, batches, the quantum day. Nothing in the protocol ranks domains. A **tributary domain** is a domain operated by one group for its own members (a cooperative, a bank group); a **confluence** is a domain that several groups link to so that their members can transact with each other (0.3 called it a shared domain). A confluence together with the tributary domains linked to it is a **watershed**. The two differ in who operates and joins them, not in any rule.
 
 A party is its root key, so `party_id` is the same on every domain. A `PartyRegistration` is not bound to a domain and the same envelope registers the party anywhere; any participant MAY relay it. A `Delegation` is bound to one domain by its `domain` field, so a party holds separate lanes on each domain it acts on, and a key revealed on one domain opens no commitment on another.
 
@@ -403,14 +460,16 @@ DomainLink {
   inbound:       enum { Any, PqOnly }
   active:        bool
   nonce:         [16]
-  approvals:     list<{ member: u32, sig: bytes }>   // separate ML-DSA-65 signatures
+  approvals:     list<{ member: u32, sig: bytes }>   // separate signatures under this domain's governance algorithm
 }
 peer_id = H("hw/domain/v1", canonical peer_genesis)
 ```
 
 Each approval signs `H("hw/domain-link/v1", domain || peer_id || u8(inbound) || u8(active) || nonce)`.
 
-A link record is accepted when `domain` is this domain (`E_WRONG_DOMAIN`); `peer_id` differs from this domain's id (`E_BAD_ARGS`); `peer_genesis.ordering_alg` is ML-DSA-65 (`E_BAD_ARGS`); at least `governance.threshold` distinct genesis members signed validly (`E_GOVERNANCE`); and `nonce` has not been used by an accepted link record for the same peer (`E_DUPLICATE`).
+A link record is accepted when `domain` is this domain (`E_WRONG_DOMAIN`); `peer_id` differs from this domain's id (`E_BAD_ARGS`); `peer_genesis.ordering_alg` is an ordering attestation row of section 3 (`E_BAD_ARGS`); at least `governance.threshold` distinct genesis members signed validly (`E_GOVERNANCE`); and `nonce` has not been used by an accepted link record for the same peer (`E_DUPLICATE`).
+
+`DomainLink2` is the same record with `peer_genesis: Genesis2` and `peer_id = H("hw/domain/v2", canonical peer_genesis)`; it is a separate `Envelope` variant, appended, so that a `DomainLink` written by 0.3 keeps its bytes. Either kind of domain may link either kind of peer.
 
 An accepted record replaces any earlier record for the same peer. The domain's link state is `map<peer_id, { ordering_pk, inbound, active }>`. A record with `active = false` unlinks the peer and keeps its ordering key on file.
 
@@ -493,3 +552,5 @@ What the protocol guarantees when domains cut over at different times:
 - On a domain whose quantum day is effective, no classical authorization is accepted (rule 11), including on `Assign`, where section 15.2 step 6 enforces it and records a refusal instead of leaving the reassignment undecided.
 - Such a domain also refuses a contract whose `Unassign` was authorized classically on a peer (section 15.2 step 6), and the owner reclaims it (section 15.3) and moves it again from a `Static` lane.
 - A domain MAY apply the same policy to one peer earlier, by linking it with `inbound = PqOnly`.
+- An algorithm sunset (section 9) that leaves some classical algorithm in service is not a quantum day and does not trigger section 15.2 step 6. A domain that has retired `p256` and kept `p384` still accepts a contract unassigned under `p256` on a peer, unless the link is `PqOnly`.
+- Domains on different profiles link and reassign like any others. A party registers on a domain only if that domain accepts its root algorithm, so a party that means to act on a `cnsa` domain needs an `ml-dsa-87` root from the start: `party_id` is the hash of the root key and cannot be carried to another algorithm.
