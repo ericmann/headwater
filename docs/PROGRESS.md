@@ -38,7 +38,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-09 Scenario S23: a domain accepts only what its genesis names
 - [x] P2-10 Scenario S24: quantum day on the larger set
 - [x] P2-11 Scenario S25: sunsetting one curve and keeping another
-- [ ] P2-12 Scenario S26: a tributary on one profile, a confluence on another
+- [!] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [ ] P2-13 smoke.sh and recovery.sh on the cnsa domain
 - [ ] P2-14 Phase 2 end: preflight green, push
 - [ ] P3-01 Re-baseline every threshold on the build host
@@ -192,3 +192,7 @@ S24 built (s24.rs reusing S8 helpers; assertions S24-E1..E3; negative_s24_e1..e3
 ### P2-11 — f387b0c
 
 S25 built (s25.rs, S25.env: default profile, genesis v2, chain p256,p384; assertions S25-E1..E5; negative_s25_e1..e5; rows; README; golden blessed). Three records move the pending p256 time later then earlier; status shows one pending retirement; after it p256 submission/delegation are E_QUANTUM_DAY, p384 accepted; digest equal across; repeat is E_DUPLICATE; after p384 retired every classical submission refused and status reports quantum_day_effective. Order of E2 actions arranged (rejections first) to keep E3 true. Tamper harness: Rules::algorithms and algorithms() forwarding. demo.sh S25 green over compose; targeted tests, clippy green; full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-12 — blocked
+
+BLOCKED: Tried: read the task against the network environments. Fails: S26 needs per-domain settings (DOMAIN_SETTINGS: main on the cnsa profile, coop on a version-2 genesis with its own lists, bank on version 1) that NetInProcEnv, NetHttpEnv and the NetTamper harness do not have; P2-07 deferred them (its log says so) and this task's file list omits net_inproc.rs, net_http_env.rs and net_env.rs, so the work is unplanned: site() in net_inproc.rs must build each domain from its own layered config through with_domain, the HTTP network environment must read /v1/genesis2 per domain, the scenario needs DomainLink2/DomainLink between coop, bank and main, relayed ml-dsa-87 registrations, an Unassign/Assign across a p256 and a p384 lane and the E_ALGORITHM on a relayed registration, plus the repo_docs comparison of DOMAIN_SETTINGS with deploy/scenarios/S26.compose.yaml. I judged it better to leave S26 and NOT_YET_BUILT (which keeps S26) than to land a partial scenario. Fix: reopen it with net_inproc.rs, net_http_env.rs, net_env.rs, demo/mod.rs (a domain_settings field on Scenario, or a constant per scenario module) and tests/common/net.rs added to Files touched; S22 to S25 and the DemoEnv additions (domain_genesis, submit_sealed_raw, schedule_quantum_day_for, create_party_with) are done and logged.
