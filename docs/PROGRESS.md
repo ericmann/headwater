@@ -5,7 +5,7 @@ Started: 2026-12-09T06:17:40.623Z
 
 ## Tasks
 
-- [ ] P0-01 Green baseline against the amended documents
+- [x] P0-01 Green baseline against the amended documents
 - [ ] P0-02 Spike: crates for P-384, ML-DSA-87, ML-KEM-1024 and AES-256-GCM
 - [ ] P0-03 Version 0.4.0, changelog entry, golden protection to S21
 - [ ] P0-04 Fixtures from the v0.3.0 tag: a three-scenario log and the version-1 bytes
@@ -59,3 +59,7 @@ Started: 2026-12-09T06:17:40.623Z
 ## Log
 
 (one entry per task, appended by implement)
+
+### P0-01 — 1008e1d
+
+Added NOT_YET_BUILT (S22-S26) + self-check in coverage.rs; PENDING_LIMITATIONS (2 keys) + self-check in readme.rs; PENDING_ROWS (4 rows) + self-check in sizes.rs. Whole suite green via kukulu_verify. Later tasks remove ids/keys/rows from these lists as they land. Manual check: none; covered by ./scripts/preflight.sh
