@@ -17,7 +17,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P0-10 Registry wiring by role and identifier
 - [x] P0-11 Phase 0 end: quick preflight, push
 - [x] P1-01 No scheme named outside the algorithm table
-- [ ] P1-02 Roles, profiles, Genesis2 and DomainParams
+- [x] P1-02 Roles, profiles, Genesis2 and DomainParams
 - [ ] P1-03 The ledger reads DomainParams; E_ALGORITHM
 - [ ] P1-04 Per-algorithm retirement and the algorithm sunset
 - [ ] P1-05 DomainLink2 and the peer's ordering algorithm
@@ -108,3 +108,7 @@ Phase 0 end: kukulu_verify green; preflight --quick last line "preflight: PASS" 
 ### P1-01 — 86efe39
 
 Principle 26 clean-up done; constraint no-algorithm-names-outside-table clean; verify incl. demo all (21 pass), smoke, recovery, soak green. Added alg::V1_* sets, V1_KEM_CT_LEN (re-exported from genesis), is_slow_to_sign; renamed Genesis.seal_classical_pk/seal_kem_pk, Sealed.classical_ephemeral/kem_ct everywhere. Interpretation: SealKeyPair fields unchanged (frozen version_freeze.rs reads them); added SealKeyPair::classical_pk()/kem_pk() accessors. registry::attestor returns Box<dyn Attestor + Send>. Sequencer SEAL_OVERHEAD is now fn seal_overhead() from the table. Tests: vocab.rs two new. Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-02 — 553d2ef
+
+Added Genesis2 (hand Decode with Reader::ascending_u8_list, CanonError::Unsorted), ParamsError, DomainParams (From<&Genesis> forces V1_* sets, TryFrom<&Genesis2>), accepts/classical_algs, DomainGenesis{V1,V2} (version, label, ordering_pk, params()->Result), Profile{Default,Cnsa} with row(role), is_classical now p256/ed25519/p384, is_root/is_chain_lane role tests; hashes::domain_id_v2, genesis_id. Vectors in hw-ledger/tests/vectors/genesis2.txt (independent Python check). Interpretation: identity.rs registration filter now uses alg::V1_ROOT_ALGS (not is_root) so v1 domains do not accept ml-dsa-87 roots before P1-03; Profile::row(Baseline)=fn-dsa-512. Old test only_p256_and_ed25519_are_classical replaced. Manual check: none; covered by ./scripts/preflight.sh
