@@ -1,0 +1,17 @@
+%% Linked domains with different quantum days (PROTO 16).
+sequenceDiagram
+  participant A as Participant a
+  participant SC as Sequencer coop
+  participant SM as Sequencer main
+  Note over SC: no quantum day yet
+  Note over SM: quantum day is effective
+  A->>SC: Unassign on Chain lane
+  SC-->>A: accepted
+  A->>SM: Assign with evidence
+  SM-->>A: E_QUANTUM_DAY, recorded as Refused
+  A->>SC: Reclaim with refusal evidence
+  SC-->>A: contract active on coop
+  A->>SC: Unassign on Static lane
+  SC-->>A: accepted
+  A->>SM: Assign on Static lane
+  SM-->>A: accepted

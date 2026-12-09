@@ -1,0 +1,19 @@
+%% One root, a lane per domain, a hash-committed key chain (PROTO 4).
+flowchart TB
+  root["Party root key"]
+  lc["Chain lane on coop"]
+  lm["Chain lane on main"]
+  lb["Chain lane on bank"]
+  c1["c1 = hash of pk1"]
+  k1["Single-use key pk1"]
+  c2["c2 = hash of pk2"]
+  k2["Single-use key pk2"]
+  c3["c3 = hash of pk3"]
+  root -->|"signs delegation"| lc
+  root -->|"signs delegation"| lm
+  root -->|"signs delegation"| lb
+  lm -->|"starts with"| c1
+  c1 -->|"opened by"| k1
+  k1 -->|"signs and commits to"| c2
+  c2 -->|"opened by"| k2
+  k2 -->|"signs and commits to"| c3

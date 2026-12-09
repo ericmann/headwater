@@ -1,0 +1,23 @@
+%% Three domains, their participants and links (PROTO 14).
+flowchart LR
+  subgraph coop["coop: tributary domain"]
+    sc["Sequencer coop"]
+  end
+  subgraph main["main: shared domain"]
+    sm["Sequencer main"]
+  end
+  subgraph bank["bank: tributary domain"]
+    sb["Sequencer bank"]
+  end
+  pa["Participant a"]
+  pb["Participant b"]
+  pc["Participant c"]
+  pa --- sc
+  pa --- sm
+  pb --- sb
+  pb --- sm
+  pc --- sm
+  sc -->|"links"| sm
+  sm -->|"links"| sc
+  sb -->|"links"| sm
+  sm -->|"links"| sb
