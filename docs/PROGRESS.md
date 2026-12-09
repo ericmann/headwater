@@ -78,7 +78,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-12 Spike: Daml-LF report {stream: daml-spike}
 - [x] P4-13 Figures: Mermaid sources and their parse check
 - [x] P4-14 scripts/figures.sh
-- [ ] P4-15 Phase 4 end: fresh clone and the CI dispatch
+- [x] P4-15 Phase 4 end: fresh clone and the CI dispatch
 
 ## Log
 
@@ -496,4 +496,12 @@ SPEC 9 q7: the pinned image writes PDF, no fallback.
 Interpretation: PNG re-rendered at a whole scale until wide enough, narrower fails; image pin read from check-docs.sh.
 mermaid-cli 11.4.2 draws an arrowhead on `---`; network-topology.mmd participant edges are now `follows` arrows. The guide's diagrams using `---` render with arrowheads too (17-domains-and-links.md).
 CLAUDE.md's preflight step list does not name `figures`; left unedited.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-15 — 5a6d264
+
+Flight closed: verify green; fresh-clone.sh at c8e8b38 exit 0, 1461 s, last line preflight: PASS.
+CI run https://github.com/ericmann/headwater/actions/runs/48203578135 success (one dispatch used).
+S1-S12 goldens equal the merge base; docs/spikes/daml-lf.md committed; CHANGELOG 0.3.0 completed.
+Push: done (origin build/2026-12-08).
 Manual check: none; covered by ./scripts/preflight.sh
