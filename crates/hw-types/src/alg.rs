@@ -16,10 +16,30 @@ pub enum AlgId {
     GovernanceMlDsa65 = 6,
     HybridSeal = 7,
     FnDsa512 = 8,
+    MlDsa87 = 9,
+    P384 = 10,
+    StaticMlDsa65 = 11,
+    StaticMlDsa87 = 12,
+    OrderingMlDsa87 = 13,
+    GovernanceMlDsa87 = 14,
+    HybridSealP384 = 15,
+}
+
+/// What a row of PROTO section 3 is for. A name such as `ml-dsa-65` is in more than one
+/// role, so a name is resolved in a role (`AlgId::by_role`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Role {
+    Root,
+    ChainLane,
+    StaticLane,
+    Ordering,
+    Governance,
+    Seal,
+    Baseline,
 }
 
 impl AlgId {
-    pub const ALL: [AlgId; 9] = [
+    pub const ALL: [AlgId; 16] = [
         AlgId::SlhDsaSha2_128s,
         AlgId::MlDsa65,
         AlgId::P256,
@@ -29,6 +49,13 @@ impl AlgId {
         AlgId::GovernanceMlDsa65,
         AlgId::HybridSeal,
         AlgId::FnDsa512,
+        AlgId::MlDsa87,
+        AlgId::P384,
+        AlgId::StaticMlDsa65,
+        AlgId::StaticMlDsa87,
+        AlgId::OrderingMlDsa87,
+        AlgId::GovernanceMlDsa87,
+        AlgId::HybridSealP384,
     ];
 
     pub fn to_u8(self) -> u8 {
@@ -52,11 +79,124 @@ impl AlgId {
             AlgId::GovernanceMlDsa65 => "governance-ml-dsa-65",
             AlgId::HybridSeal => "x25519+ml-kem-768",
             AlgId::FnDsa512 => "fn-dsa-512",
+            AlgId::MlDsa87 => "ml-dsa-87",
+            AlgId::P384 => "p384",
+            AlgId::StaticMlDsa65 => "ml-dsa-65",
+            AlgId::StaticMlDsa87 => "ml-dsa-87",
+            AlgId::OrderingMlDsa87 => "ordering-ml-dsa-87",
+            AlgId::GovernanceMlDsa87 => "governance-ml-dsa-87",
+            AlgId::HybridSealP384 => "p384+ml-kem-1024",
         }
     }
 
+    /// The identifier as the PROTO section 3 table writes it, without the role prefix
+    /// `name` adds for the ordering and governance rows.
+    pub fn bare_name(self) -> &'static str {
+        match self {
+            AlgId::OrderingMlDsa65 | AlgId::GovernanceMlDsa65 => "ml-dsa-65",
+            AlgId::OrderingMlDsa87 | AlgId::GovernanceMlDsa87 => "ml-dsa-87",
+            other => other.name(),
+        }
+    }
+
+    /// The first row in table order with this name. A name shared by several roles
+    /// resolves to the earliest; use `by_role` to ask for a role.
     pub fn from_name(s: &str) -> Option<AlgId> {
         AlgId::ALL.iter().copied().find(|a| a.name() == s)
+    }
+
+    /// The role of this row.
+    pub fn role(self) -> Role {
+        match self {
+            AlgId::SlhDsaSha2_128s | AlgId::MlDsa65 | AlgId::MlDsa87 => Role::Root,
+            AlgId::P256 | AlgId::Ed25519 | AlgId::P384 => Role::ChainLane,
+            AlgId::MlDsa44 | AlgId::StaticMlDsa65 | AlgId::StaticMlDsa87 => Role::StaticLane,
+            AlgId::OrderingMlDsa65 | AlgId::OrderingMlDsa87 => Role::Ordering,
+            AlgId::GovernanceMlDsa65 | AlgId::GovernanceMlDsa87 => Role::Governance,
+            AlgId::HybridSeal | AlgId::HybridSealP384 => Role::Seal,
+            AlgId::FnDsa512 => Role::Baseline,
+        }
+    }
+
+    /// The row of `role` named `name`, written either as `name()` or as `bare_name()`.
+    pub fn by_role(role: Role, name: &str) -> Option<AlgId> {
+        AlgId::ALL
+            .iter()
+            .copied()
+            .find(|a| a.role() == role && (a.name() == name || a.bare_name() == name))
+    }
+
+    /// Public key size of a signing row, from PROTO section 3.
+    pub fn pk_len(self) -> Option<usize> {
+        match self {
+            AlgId::SlhDsaSha2_128s => Some(32),
+            AlgId::MlDsa65
+            | AlgId::StaticMlDsa65
+            | AlgId::OrderingMlDsa65
+            | AlgId::GovernanceMlDsa65 => Some(1952),
+            AlgId::MlDsa87
+            | AlgId::StaticMlDsa87
+            | AlgId::OrderingMlDsa87
+            | AlgId::GovernanceMlDsa87 => Some(2592),
+            AlgId::P256 => Some(33),
+            AlgId::Ed25519 => Some(32),
+            AlgId::P384 => Some(49),
+            AlgId::MlDsa44 => Some(1312),
+            AlgId::FnDsa512 => Some(897),
+            AlgId::HybridSeal | AlgId::HybridSealP384 => None,
+        }
+    }
+
+    /// Signature size of a signing row, from PROTO section 3.
+    pub fn sig_len(self) -> Option<usize> {
+        match self {
+            AlgId::SlhDsaSha2_128s => Some(7856),
+            AlgId::MlDsa65
+            | AlgId::StaticMlDsa65
+            | AlgId::OrderingMlDsa65
+            | AlgId::GovernanceMlDsa65 => Some(3309),
+            AlgId::MlDsa87
+            | AlgId::StaticMlDsa87
+            | AlgId::OrderingMlDsa87
+            | AlgId::GovernanceMlDsa87 => Some(4627),
+            AlgId::P256 | AlgId::Ed25519 => Some(64),
+            AlgId::P384 => Some(96),
+            AlgId::MlDsa44 => Some(2420),
+            AlgId::FnDsa512 => Some(666),
+            AlgId::HybridSeal | AlgId::HybridSealP384 => None,
+        }
+    }
+
+    /// Size of the classical public key of a seal row (PROTO section 11).
+    pub fn classical_pk_len(self) -> Option<usize> {
+        match self {
+            AlgId::HybridSeal => Some(32),
+            AlgId::HybridSealP384 => Some(49),
+            _ => None,
+        }
+    }
+
+    /// Size of the classical ephemeral value of a `Sealed` or `Sealed2`.
+    pub fn classical_ephemeral_len(self) -> Option<usize> {
+        self.classical_pk_len()
+    }
+
+    /// Size of the KEM public key of a seal row.
+    pub fn kem_pk_len(self) -> Option<usize> {
+        match self {
+            AlgId::HybridSeal => Some(1184),
+            AlgId::HybridSealP384 => Some(1568),
+            _ => None,
+        }
+    }
+
+    /// Size of the KEM ciphertext of a seal row.
+    pub fn kem_ct_len(self) -> Option<usize> {
+        match self {
+            AlgId::HybridSeal => Some(1088),
+            AlgId::HybridSealP384 => Some(1568),
+            _ => None,
+        }
     }
 
     /// Classical means `p256` and `ed25519`.

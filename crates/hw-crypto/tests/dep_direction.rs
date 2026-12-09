@@ -33,17 +33,19 @@ const WORKSPACE: [&str; 10] = [
     "hw-bench",
     "hw-sim",
 ];
-const CRYPTO: [&str; 10] = [
+const CRYPTO: [&str; 12] = [
     "ml-dsa",
     "slh-dsa",
     "ml-kem",
     "p256",
+    "p384",
     "ed25519-dalek",
     "x25519-dalek",
     "fn-dsa",
     "sha3",
     "sha2",
     "chacha20poly1305",
+    "aes-gcm",
 ];
 
 fn crate_dirs() -> Vec<PathBuf> {

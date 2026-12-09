@@ -3,7 +3,7 @@
 use hw_types::batch::{BatchHeader, Entry, Evidence};
 use hw_types::canon::{CanonError, from_bytes, to_bytes};
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{Genesis, Sealed2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::*;
 use proptest::prelude::*;
@@ -492,4 +492,56 @@ fn evidence_nested_without_end_is_rejected_not_recursed() {
         from_bytes::<Command>(&to_bytes(&command), LIMIT),
         Err(CanonError::TooDeep)
     );
+}
+
+fn sealed2() -> impl Strategy<Value = Sealed2> {
+    (
+        any::<u8>(),
+        bytes(60),
+        bytes(60),
+        any::<[u8; 12]>(),
+        bytes(80),
+    )
+        .prop_map(
+            |(alg, classical_ephemeral, kem_ct, nonce, ciphertext)| Sealed2 {
+                alg,
+                classical_ephemeral,
+                kem_ct,
+                nonce,
+                ciphertext,
+            },
+        )
+}
+
+proptest! {
+    #[test]
+    fn sealed2_round_trips(s in sealed2()) {
+        let bytes = to_bytes(&s);
+        let back: Sealed2 = from_bytes(&bytes, LIMIT).unwrap();
+        prop_assert_eq!(back, s);
+    }
+
+    #[test]
+    fn sealed2_trailing_bytes_are_rejected(s in sealed2(), extra in 1usize..5) {
+        let mut bytes = to_bytes(&s);
+        bytes.extend(std::iter::repeat_n(0u8, extra));
+        prop_assert!(from_bytes::<Sealed2>(&bytes, LIMIT).is_err());
+    }
+}
+
+#[test]
+fn sealed2_encodes_its_fields_in_order() {
+    let s = Sealed2 {
+        alg: 15,
+        classical_ephemeral: vec![1, 2],
+        kem_ct: vec![3],
+        nonce: [9; 12],
+        ciphertext: vec![4, 5],
+    };
+    let mut want = vec![15u8];
+    want.extend([0, 0, 0, 2, 1, 2]);
+    want.extend([0, 0, 0, 1, 3]);
+    want.extend([9u8; 12]);
+    want.extend([0, 0, 0, 2, 4, 5]);
+    assert_eq!(to_bytes(&s), want);
 }

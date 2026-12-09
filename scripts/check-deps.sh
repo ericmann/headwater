@@ -30,7 +30,7 @@ allowed() {
   esac
 }
 workspace_crates="hw-types hw-crypto hw-contracts hw-ledger hw-sequencer hw-participant hw-cli hw-adversary hw-bench hw-sim"
-crypto_crates="ml-dsa slh-dsa ml-kem p256 ed25519-dalek x25519-dalek fn-dsa sha3 sha2 chacha20poly1305"
+crypto_crates="ml-dsa slh-dsa ml-kem p256 p384 ed25519-dalek x25519-dalek fn-dsa sha3 sha2 chacha20poly1305 aes-gcm"
 
 # Dependency names declared in a manifest.
 dep_names() {

@@ -54,3 +54,21 @@ codec!(Sealed {
     nonce: [u8; 12],
     ciphertext: Vec<u8>,
 });
+
+/// PROTO 11, version 2: the form for a domain whose genesis names a `seal_alg`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sealed2 {
+    pub alg: u8,
+    pub classical_ephemeral: Vec<u8>,
+    pub kem_ct: Vec<u8>,
+    pub nonce: [u8; 12],
+    pub ciphertext: Vec<u8>,
+}
+
+codec!(Sealed2 {
+    alg: u8,
+    classical_ephemeral: Vec<u8>,
+    kem_ct: Vec<u8>,
+    nonce: [u8; 12],
+    ciphertext: Vec<u8>,
+});

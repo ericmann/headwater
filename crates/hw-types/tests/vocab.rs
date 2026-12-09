@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::hexfmt;
 use hw_types::reject::{Outcome, Reject};
 use hw_types::tags;
@@ -79,31 +79,179 @@ fn outcome_u8_roundtrip() {
     assert_eq!(Outcome::from_u8(29), None);
 }
 
+/// The sixteen rows: (index, role, name as `name()` writes it, identifier as PROTO section 3 writes it).
+const ROWS: [(u8, Role, &str, &str); 16] = [
+    (0, Role::Root, "slh-dsa-sha2-128s", "slh-dsa-sha2-128s"),
+    (1, Role::Root, "ml-dsa-65", "ml-dsa-65"),
+    (2, Role::ChainLane, "p256", "p256"),
+    (3, Role::ChainLane, "ed25519", "ed25519"),
+    (4, Role::StaticLane, "ml-dsa-44", "ml-dsa-44"),
+    (5, Role::Ordering, "ordering-ml-dsa-65", "ml-dsa-65"),
+    (6, Role::Governance, "governance-ml-dsa-65", "ml-dsa-65"),
+    (7, Role::Seal, "x25519+ml-kem-768", "x25519+ml-kem-768"),
+    (8, Role::Baseline, "fn-dsa-512", "fn-dsa-512"),
+    (9, Role::Root, "ml-dsa-87", "ml-dsa-87"),
+    (10, Role::ChainLane, "p384", "p384"),
+    (11, Role::StaticLane, "ml-dsa-65", "ml-dsa-65"),
+    (12, Role::StaticLane, "ml-dsa-87", "ml-dsa-87"),
+    (13, Role::Ordering, "ordering-ml-dsa-87", "ml-dsa-87"),
+    (14, Role::Governance, "governance-ml-dsa-87", "ml-dsa-87"),
+    (15, Role::Seal, "p384+ml-kem-1024", "p384+ml-kem-1024"),
+];
+
 #[test]
 fn alg_ids_match_protocol_rows() {
-    let names = [
-        "slh-dsa-sha2-128s",
-        "ml-dsa-65",
-        "p256",
-        "ed25519",
-        "ml-dsa-44",
-        "ordering-ml-dsa-65",
-        "governance-ml-dsa-65",
-        "x25519+ml-kem-768",
-        "fn-dsa-512",
-    ];
-    for (i, n) in names.iter().enumerate() {
-        let a = AlgId::from_u8(i as u8).unwrap();
-        assert_eq!(a.to_u8() as usize, i);
-        assert_eq!(a.name(), *n);
-        assert_eq!(AlgId::from_name(n), Some(a));
+    assert_eq!(AlgId::ALL.len(), 16);
+    for (i, role, name, ident) in ROWS {
+        let a = AlgId::from_u8(i).unwrap();
+        assert_eq!(a.to_u8(), i);
+        assert_eq!(a.name(), name);
+        assert_eq!(a.role(), role);
+        assert_eq!(a.bare_name(), ident);
+        // Resolved in its role, a name finds exactly this row.
+        assert_eq!(AlgId::by_role(role, name), Some(a), "{name}");
+        assert_eq!(AlgId::by_role(role, ident), Some(a), "{ident}");
+        // `from_name` keeps its 0.3 meaning: the first row of that name.
+        let first = ROWS.iter().find(|r| r.2 == name).unwrap().0;
+        assert_eq!(AlgId::from_name(name), AlgId::from_u8(first));
     }
-    assert_eq!(AlgId::from_u8(9), None);
+    assert_eq!(AlgId::from_u8(16), None);
     assert_eq!(AlgId::from_name("rsa"), None);
     assert!(AlgId::SlhDsaSha2_128s.is_root() && AlgId::MlDsa65.is_root());
     assert!(!AlgId::P256.is_root());
     assert!(AlgId::P256.is_chain_lane() && AlgId::Ed25519.is_chain_lane());
     assert!(!AlgId::MlDsa44.is_chain_lane());
+    // The 0.3 predicates do not change in this task: nothing new is accepted.
+    for a in [
+        AlgId::MlDsa87,
+        AlgId::P384,
+        AlgId::StaticMlDsa65,
+        AlgId::StaticMlDsa87,
+    ] {
+        assert!(!a.is_root() && !a.is_chain_lane(), "{a}");
+    }
+}
+
+/// The `(role, identifier, notes)` of every row of the PROTO section 3 table.
+fn proto_rows() -> Vec<(Role, Vec<String>, String)> {
+    let proto = include_str!("../../../docs/protocol.md");
+    let section = proto
+        .split("## 3. Algorithms")
+        .nth(1)
+        .unwrap()
+        .split("\n## ")
+        .next()
+        .unwrap();
+    let mut out = Vec::new();
+    for line in section.lines().filter(|l| l.starts_with('|')) {
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        let role = match cols[1] {
+            "Party root" => Role::Root,
+            "Chain lane" => Role::ChainLane,
+            "Static lane" => Role::StaticLane,
+            "Ordering attestation" => Role::Ordering,
+            "Governance" => Role::Governance,
+            "Sealed submission" => Role::Seal,
+            "Baseline only" => Role::Baseline,
+            _ => continue,
+        };
+        // Identifiers are the backticked words of the cell.
+        let idents: Vec<String> = cols[2]
+            .split('`')
+            .enumerate()
+            .filter(|(i, _)| i % 2 == 1)
+            .map(|(_, w)| w.to_string())
+            .collect();
+        out.push((role, idents, cols[4].to_string()));
+    }
+    out
+}
+
+/// `<n> B` quantities of a notes cell, in order.
+fn sizes_in(notes: &str) -> Vec<usize> {
+    let words: Vec<&str> = notes.split_whitespace().collect();
+    words
+        .windows(2)
+        .filter(|w| w[1] == "B")
+        .map(|w| w[0].replace(',', "").parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn every_row_has_its_protocol_role_and_sizes() {
+    let rows = proto_rows();
+    let mut rows_checked = 0;
+    for (role, idents, notes) in &rows {
+        for ident in idents {
+            let a = AlgId::by_role(*role, ident)
+                .unwrap_or_else(|| panic!("{role:?} {ident} is not a row"));
+            assert_eq!(a.role(), *role);
+            rows_checked += 1;
+            if notes.ends_with("signature") {
+                let s = sizes_in(notes);
+                assert_eq!(s.len(), 2, "{notes}");
+                assert_eq!((a.pk_len(), a.sig_len()), (Some(s[0]), Some(s[1])), "{a}");
+            }
+        }
+    }
+    // Sixteen rows, with the two shared-name pairs counted once per role.
+    assert_eq!(rows_checked, 16, "{rows:?}");
+    // The ordering and governance rows have the signature sizes of the scheme they use.
+    for (a, root) in [
+        (AlgId::OrderingMlDsa65, AlgId::MlDsa65),
+        (AlgId::GovernanceMlDsa65, AlgId::MlDsa65),
+        (AlgId::OrderingMlDsa87, AlgId::MlDsa87),
+        (AlgId::GovernanceMlDsa87, AlgId::MlDsa87),
+        (AlgId::StaticMlDsa65, AlgId::MlDsa65),
+        (AlgId::StaticMlDsa87, AlgId::MlDsa87),
+    ] {
+        assert_eq!((a.pk_len(), a.sig_len()), (root.pk_len(), root.sig_len()));
+    }
+    // PROTO section 11: the seal rows.
+    let v1 = AlgId::HybridSeal;
+    assert_eq!(v1.classical_pk_len(), Some(32));
+    assert_eq!(v1.classical_ephemeral_len(), Some(32));
+    assert_eq!((v1.kem_pk_len(), v1.kem_ct_len()), (Some(1184), Some(1088)));
+    let v2 = AlgId::HybridSealP384;
+    assert_eq!(v2.classical_pk_len(), Some(49));
+    assert_eq!(v2.classical_ephemeral_len(), Some(49));
+    assert_eq!((v2.kem_pk_len(), v2.kem_ct_len()), (Some(1568), Some(1568)));
+    assert_eq!(AlgId::P256.kem_ct_len(), None);
+    assert_eq!(v1.pk_len(), None);
+}
+
+#[test]
+fn by_role_resolves_shared_names_in_their_role() {
+    for (name, root, stat, ord, gov) in [
+        (
+            "ml-dsa-65",
+            AlgId::MlDsa65,
+            AlgId::StaticMlDsa65,
+            AlgId::OrderingMlDsa65,
+            AlgId::GovernanceMlDsa65,
+        ),
+        (
+            "ml-dsa-87",
+            AlgId::MlDsa87,
+            AlgId::StaticMlDsa87,
+            AlgId::OrderingMlDsa87,
+            AlgId::GovernanceMlDsa87,
+        ),
+    ] {
+        assert_eq!(AlgId::by_role(Role::Root, name), Some(root));
+        assert_eq!(AlgId::by_role(Role::StaticLane, name), Some(stat));
+        assert_eq!(AlgId::by_role(Role::Ordering, name), Some(ord));
+        assert_eq!(AlgId::by_role(Role::Governance, name), Some(gov));
+        // Not a chain lane, a seal or the baseline.
+        assert_eq!(AlgId::by_role(Role::ChainLane, name), None);
+        assert_eq!(AlgId::by_role(Role::Seal, name), None);
+        assert_eq!(AlgId::by_role(Role::Baseline, name), None);
+    }
+    // A name from another role does not resolve.
+    assert_eq!(AlgId::by_role(Role::Root, "p256"), None);
+    assert_eq!(AlgId::by_role(Role::Root, "ml-dsa-44"), None);
+    assert_eq!(AlgId::by_role(Role::StaticLane, "slh-dsa-sha2-128s"), None);
+    assert_eq!(AlgId::by_role(Role::ChainLane, "p384"), Some(AlgId::P384));
 }
 
 #[test]
@@ -118,13 +266,17 @@ fn only_p256_and_ed25519_are_classical() {
 }
 
 #[test]
-fn all_nineteen_tags_present_and_distinct() {
-    assert_eq!(tags::ALL.len(), 19);
+fn all_twenty_one_tags_present_and_distinct() {
+    assert_eq!(tags::ALL.len(), 21);
     let set: BTreeSet<&str> = tags::ALL.iter().copied().collect();
-    assert_eq!(set.len(), 19);
+    assert_eq!(set.len(), 21);
     for t in tags::ALL {
-        assert!(t.starts_with("hw/") && t.ends_with("/v1"), "{t}");
+        assert!(
+            t.starts_with("hw/") && (t.ends_with("/v1") || t.ends_with("/v2")),
+            "{t}"
+        );
     }
+    assert!(tags::ALL.contains(&"hw/domain/v2") && tags::ALL.contains(&"hw/seal/v2"));
 }
 
 #[test]

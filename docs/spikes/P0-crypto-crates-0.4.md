@@ -15,6 +15,8 @@ The ⚠️ ASSUMPTION of SPEC 6.1 holds: the 0.1 crate families provide ML-DSA-8
 
 New transitive crates the lock gains when `p384` (feature `ecdh`) and `aes-gcm` are added to a lock that already holds the 0.3 set (seven in all): `aes` 0.9.4, `ctr` 0.10.1, `ghash` 0.6.0, `polyval` 0.7.3, `hkdf` 0.13.0 (from `p384`'s `ecdh` feature), plus `p384` and `aes-gcm`. `ecdsa` 0.17.0, `elliptic-curve` 0.14.3, `primeorder` 0.14.0 and `sha2` 0.11.2 are already in the lock. A fresh `cargo generate-lockfile` in the same project resolves `ml-kem` to 0.3.7; the workspace pins 0.3.4 and keeps it, and the API calls below are the same in both.
 
+## Crate facts
+
 Per crate, in the project with the workspace lock:
 
 | Crate | Builds with `--locked` beside the workspace pins | `unsafe` in its own source | `forbid(unsafe_code)` | License | Accepted by `check-deps.sh` license rule |

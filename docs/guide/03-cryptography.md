@@ -1,6 +1,6 @@
 # Cryptography
 
-This page covers every primitive the protocol uses, the hash function `H` and its nineteen domain-separation tags, the canonical encoding, hash commitments and the single-use key chain, and the hybrid seal. It explains `PROTO §1` (notation and tags), `PROTO §2` (canonical encoding), `PROTO §3` (algorithms), `PROTO §4.5` (single-use keys) and `PROTO §11` (sealed submissions). Cryptography is implemented in `crates/hw-crypto/` and nowhere else; every other crate reaches a scheme through its traits and registry.
+This page covers every primitive the protocol uses, the hash function `H` and its twenty-one domain-separation tags, the canonical encoding, hash commitments and the single-use key chain, and the hybrid seal. It explains `PROTO §1` (notation and tags), `PROTO §2` (canonical encoding), `PROTO §3` (algorithms), `PROTO §4.5` (single-use keys) and `PROTO §11` (sealed submissions). Cryptography is implemented in `crates/hw-crypto/` and nowhere else; every other crate reaches a scheme through its traits and registry.
 
 ## Primitives
 
@@ -17,8 +17,15 @@ The protocol names a role for each scheme. The identifier is the string the code
 | 6 | `governance-ml-dsa-65` | Governance | ML-DSA, parameter set 65 | FIPS 204 |
 | 7 | `x25519+ml-kem-768` | Sealed submission | Hybrid KEM, then ChaCha20-Poly1305 | RFC 7748 for X25519, FIPS 203 for ML-KEM-768, RFC 8439 for ChaCha20-Poly1305 |
 | 8 | `fn-dsa-512` | Baseline only | Falcon-512 | draft FN-DSA |
+| 9 | `ml-dsa-87` | Party root | ML-DSA, parameter set 87 | FIPS 204 |
+| 10 | `p384` | Chain lane | ECDSA over P-384 with SHA-384, deterministic nonce, low-S | RFC 6979 |
+| 11 | `ml-dsa-65` | Static lane | ML-DSA, parameter set 65 | FIPS 204 |
+| 12 | `ml-dsa-87` | Static lane | ML-DSA, parameter set 87 | FIPS 204 |
+| 13 | `ordering-ml-dsa-87` | Ordering attestation | ML-DSA, parameter set 87 | FIPS 204 |
+| 14 | `governance-ml-dsa-87` | Governance | ML-DSA, parameter set 87 | FIPS 204 |
+| 15 | `p384+ml-kem-1024` | Sealed submission | Hybrid KEM, then AES-256-GCM | FIPS 186-5 and SP 800-56A for ECDH over P-384, FIPS 203 for ML-KEM-1024, SP 800-38D for AES-GCM |
 
-The hash function is SHA3-256, defined by FIPS 202. "Classical" means `p256` and `ed25519`; "post-quantum" means everything else in the table (`PROTO §3`).
+The hash function is SHA3-256, defined by FIPS 202. "Classical" means `p256`, `ed25519` and `p384`; "post-quantum" means everything else in the table (`PROTO §3`). A new row takes the next unused index for its role and no existing index changes, so a name shared by several roles (`ml-dsa-65`, `ml-dsa-87`) is read in the role of the field that holds it.
 
 Where each is used and why it has that role:
 
@@ -72,6 +79,8 @@ The `x25519+ml-kem-768` row gives the ML-KEM public key and the ML-KEM ciphertex
 | `hw/domain-link/v1` | The domain-link approval signing input (section 14 of the protocol) |
 | `hw/contract/v1` | The contract digest a reassignment carries (section 15 of the protocol) |
 | `hw/reassign-id/v1` | The reassignment identifier (section 15 of the protocol) |
+| `hw/domain/v2` | The domain identifier of a version-2 genesis (`PROTO §12`) |
+| `hw/seal/v2` | Deriving the key of a version-2 sealed submission (`PROTO §11`) |
 
 The constants are in `crates/hw-types/src/tags.rs`; the hash is `hw_crypto::hash::h`.
 

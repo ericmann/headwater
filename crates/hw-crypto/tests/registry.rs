@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use hw_crypto::registry::{lane_scheme, root_scheme};
+use hw_crypto::registry::{lane_scheme, root_scheme, seal};
 use hw_types::alg::AlgId;
 
 #[test]
@@ -35,4 +35,16 @@ fn falcon_is_not_registered() {
     let f = AlgId::from_name("fn-dsa-512").unwrap();
     assert!(root_scheme(f).is_none());
     assert!(lane_scheme(f).is_none());
+}
+
+/// Version-2 rows get their scheme in P0-10, after their known-answer tests pass.
+#[test]
+fn new_rows_have_no_scheme_yet() {
+    for id in 9..=15u8 {
+        let a = AlgId::from_u8(id).unwrap();
+        assert!(root_scheme(a).is_none(), "{a} resolves as a root");
+        assert!(lane_scheme(a).is_none(), "{a} resolves as a lane");
+    }
+    // The 0.3 seal is unchanged.
+    let _ = seal();
 }

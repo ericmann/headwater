@@ -86,13 +86,11 @@ fn lock_pairs() -> Vec<(String, String)> {
         .collect()
 }
 
-#[test]
-fn spike_versions_match_cargo_lock() {
-    let spike = read("docs/spikes/P0-crypto-crates.md");
+/// The `(crate, version)` pairs of a spike report's `## Versions` table.
+fn versions_table(report: &str) -> Vec<(String, String)> {
     let mut pairs: Vec<(String, String)> = Vec::new();
-
     // The `## Versions` table: crate in column 1 (first word), version in column 2.
-    let table = spike
+    let table = report
         .split("## Versions")
         .nth(1)
         .expect("a Versions section")
@@ -108,6 +106,13 @@ fn spike_versions_match_cargo_lock() {
         }
         pairs.push((name.to_string(), version.to_string()));
     }
+    pairs
+}
+
+#[test]
+fn spike_versions_match_cargo_lock() {
+    let spike = read("docs/spikes/P0-crypto-crates.md");
+    let mut pairs = versions_table(&spike);
 
     // The sentence of Question 4 naming the service crates.
     let q4 = spike
@@ -130,6 +135,19 @@ fn spike_versions_match_cargo_lock() {
     }
 
     assert!(pairs.len() >= 10, "only {} pairs found", pairs.len());
+    let lock = lock_pairs();
+    for (name, version) in pairs {
+        assert!(
+            lock.iter().any(|(n, v)| *n == name && *v == version),
+            "{name} {version} is not in Cargo.lock"
+        );
+    }
+}
+
+#[test]
+fn spike_0_4_versions_match_cargo_lock() {
+    let pairs = versions_table(&read("docs/spikes/P0-crypto-crates-0.4.md"));
+    assert!(pairs.len() >= 4, "only {} pairs found", pairs.len());
     let lock = lock_pairs();
     for (name, version) in pairs {
         assert!(

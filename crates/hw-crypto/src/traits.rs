@@ -5,7 +5,7 @@
 //! `false` or `None` on any malformed input and never panic.
 
 use hw_types::alg::AlgId;
-use hw_types::genesis::Sealed;
+use hw_types::genesis::{Sealed, Sealed2};
 
 /// A public and secret key as raw bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +34,16 @@ pub trait LaneScheme: Sync {
     fn sig_len(&self) -> usize;
     /// `None` when the bytes are not a valid non-zero scalar for the scheme.
     fn keypair_from_bytes(&self, candidate: &[u8; 32]) -> Option<KeyPair>;
+    /// Length of the candidate scalar bytes PROTO section 4.5 derives for this scheme.
+    fn candidate_len(&self) -> usize {
+        32
+    }
+    /// Like `keypair_from_bytes` for a candidate of `candidate_len` bytes. The default
+    /// takes a 32-byte candidate and refuses any other length.
+    fn keypair_from_candidate(&self, candidate: &[u8]) -> Option<KeyPair> {
+        let c: &[u8; 32] = candidate.try_into().ok()?;
+        self.keypair_from_bytes(c)
+    }
 }
 
 /// The ordering service's batch signer.
@@ -63,4 +73,30 @@ pub trait Seal: Sync {
         nonce: &[u8; 12],
     ) -> Option<Sealed>;
     fn open(&self, keys: &SealKeyPair, sealed: &Sealed) -> Option<Vec<u8>>;
+}
+
+/// The keys of a `Sealed2` recipient: a classical key pair and a KEM key pair.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seal2KeyPair {
+    pub classical_pk: Vec<u8>,
+    pub classical_sk: Vec<u8>,
+    pub kem_pk: Vec<u8>,
+    pub kem_sk: Vec<u8>,
+}
+
+/// Version-2 sealed submissions (PROTO section 11), one implementation per seal row.
+pub trait Seal2: Sync {
+    fn alg(&self) -> AlgId;
+    fn seed_len(&self) -> usize;
+    fn keygen(&self, seed: &[u8]) -> Option<Seal2KeyPair>;
+    fn seal(
+        &self,
+        classical_pk: &[u8],
+        kem_pk: &[u8],
+        plaintext: &[u8],
+        eph_seed: &[u8],
+        kem_rnd: &[u8; 32],
+        nonce: &[u8; 12],
+    ) -> Option<Sealed2>;
+    fn open(&self, keys: &Seal2KeyPair, sealed: &Sealed2) -> Option<Vec<u8>>;
 }
