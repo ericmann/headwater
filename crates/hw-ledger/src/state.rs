@@ -39,6 +39,9 @@ pub struct Lane {
 pub struct LinkState {
     /// The peer's ordering key, kept when the peer is unlinked.
     pub ordering_pk: Vec<u8>,
+    /// The algorithm the peer's attestations are made under (D14): the row its genesis
+    /// names; the version-1 ordering row for a `DomainLink`, which 0.3 wrote.
+    pub ordering_alg: AlgId,
     pub inbound: Inbound,
     pub active: bool,
     /// The nonces of every accepted record for this peer.

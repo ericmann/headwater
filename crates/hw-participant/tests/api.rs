@@ -296,7 +296,10 @@ async fn evidence_endpoint_returns_verifiable_bundle() {
     assert_eq!(s, StatusCode::OK);
     let ev: Evidence = from_bytes(&bytes, u32::MAX).unwrap();
     let pk = MlDsa65Attestor::from_seed(&[5; 32]).public_key();
-    assert_eq!(verify_evidence(&ev, &pk), Ok(()));
+    assert_eq!(
+        verify_evidence(&ev, hw_types::alg::V1_ORDERING, &pk),
+        Ok(())
+    );
 }
 
 #[tokio::test]

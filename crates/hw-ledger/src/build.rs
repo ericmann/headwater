@@ -5,7 +5,7 @@
 
 use crate::hashes::{
     command_hash, contract_digest, delegation_hash, delegation_id, domain_link_hash,
-    party_reg_hash, quantum_day_hash, revocation_hash, tx_hash,
+    domain_link2_hash, party_reg_hash, quantum_day_hash, revocation_hash, tx_hash,
 };
 use hw_crypto::lane_key::{commit, derive_lane_key};
 use hw_crypto::registry::{governance_scheme, lane_scheme};
@@ -13,10 +13,10 @@ use hw_crypto::traits::{KeyPair, RootScheme};
 use hw_types::alg::{AlgId, Role};
 use hw_types::batch::Evidence;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{Genesis, Genesis2};
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
-    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, Inbound,
+    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, DomainLink2, Inbound,
     PartyRegistration, QuantumDay, Revocation, Scope, Submission,
 };
 
@@ -299,6 +299,32 @@ pub fn new_domain_link(
         nonce,
         approvals: Vec::new(),
     }
+}
+
+/// A `DomainLink2` with no approvals yet (PROTO 14.2).
+pub fn new_domain_link2(
+    domain: DomainId,
+    peer_genesis: Genesis2,
+    inbound: Inbound,
+    active: bool,
+    nonce: [u8; 16],
+) -> DomainLink2 {
+    DomainLink2 {
+        domain,
+        peer_genesis,
+        inbound,
+        active,
+        nonce,
+        approvals: Vec::new(),
+    }
+}
+
+/// Add one governance member's approval to a `DomainLink2`.
+pub fn approve_domain_link2(link: &mut DomainLink2, member: u32, keys: &KeyPair) {
+    let sig = governance_signer(keys)
+        .and_then(|s| s.sign(&keys.sk, &domain_link2_hash(link)))
+        .unwrap_or_default();
+    link.approvals.push(Approval { member, sig });
 }
 
 /// Add one governance member's approval to a link record.

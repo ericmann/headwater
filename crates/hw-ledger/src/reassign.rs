@@ -141,9 +141,10 @@ fn proven_unassign<'a>(
     state: &State,
     contract: &Contract,
     evidence: &'a Evidence,
+    ordering_alg: AlgId,
     ordering_pk: &[u8],
 ) -> Option<&'a Submission> {
-    verify_evidence(evidence, ordering_pk).ok()?;
+    verify_evidence(evidence, ordering_alg, ordering_pk).ok()?;
     if evidence.entry.outcome() != Some(Outcome::Accepted) {
         return None;
     }
@@ -204,8 +205,14 @@ fn assign(
         .filter(|l| l.active)
         .ok_or(Reject::UnknownDomain)?;
     let inbound = link.inbound;
-    let source =
-        proven_unassign(state, contract, evidence, &link.ordering_pk).ok_or(Reject::BadEvidence)?;
+    let source = proven_unassign(
+        state,
+        contract,
+        evidence,
+        link.ordering_alg,
+        &link.ordering_pk,
+    )
+    .ok_or(Reject::BadEvidence)?;
     if Registry::builtin().get(&contract.template).is_none() {
         return Err(Reject::UnknownTemplate);
     }
@@ -256,8 +263,8 @@ fn assign(
 /// Whether the evidence proves the target refused a reassignment: its entry is an
 /// `Assign` with outcome `E_QUANTUM_DAY`. Rule 11 does not apply to an `Assign`, so
 /// that outcome is only ever the refusal of PROTO 15.2 step 6.
-fn proves_refusal(evidence: &Evidence, ordering_pk: &[u8]) -> bool {
-    if verify_evidence(evidence, ordering_pk).is_err() {
+fn proves_refusal(evidence: &Evidence, ordering_alg: AlgId, ordering_pk: &[u8]) -> bool {
+    if verify_evidence(evidence, ordering_alg, ordering_pk).is_err() {
         return false;
     }
     let Envelope::Submission(assign) = &evidence.entry.envelope else {
@@ -278,7 +285,7 @@ fn reclaim(
         .links
         .get(&evidence.header.domain)
         .ok_or(Reject::UnknownDomain)?;
-    if !proves_refusal(evidence, &link.ordering_pk) {
+    if !proves_refusal(evidence, link.ordering_alg, &link.ordering_pk) {
         return Err(Reject::BadEvidence);
     }
     let id = reclaimed_id(evidence).ok_or(Reject::BadEvidence)?;

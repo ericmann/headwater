@@ -44,7 +44,7 @@ pub struct Domain {
     pub state: State,
     pub genesis: Genesis,
     attestor: MlDsa65Attestor,
-    governance: Vec<KeyPair>,
+    pub governance: Vec<KeyPair>,
     pub now: u64,
     prev: Option<BatchHeader>,
 }

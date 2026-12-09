@@ -9,8 +9,8 @@ use hw_types::contract::Contract;
 use hw_types::genesis::{DomainGenesis, Genesis, Genesis2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{
-    Authorization, Command, Delegation, DomainLink, PartyRegistration, QuantumDay, Revocation,
-    party_id_preimage,
+    Authorization, Command, Delegation, DomainLink, DomainLink2, PartyRegistration, QuantumDay,
+    Revocation, party_id_preimage,
 };
 use hw_types::tags;
 
@@ -99,6 +99,15 @@ pub fn domain_link_hash(l: &DomainLink) -> [u8; 32] {
     h(
         tags::DOMAIN_LINK,
         &l.signing_preimage(&domain_id(&l.peer_genesis)),
+    )
+}
+
+/// PROTO 14.2: what each approval of a `DomainLink2` signs, under the same tag as a
+/// `DomainLink`; the peer's id is the version-2 id of the genesis the record carries.
+pub fn domain_link2_hash(l: &DomainLink2) -> [u8; 32] {
+    h(
+        tags::DOMAIN_LINK,
+        &l.signing_preimage(&domain_id_v2(&l.peer_genesis)),
     )
 }
 

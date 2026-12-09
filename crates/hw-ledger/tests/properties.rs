@@ -59,6 +59,7 @@ fn build_fixture() -> Fixture {
         PEER,
         LinkState {
             ordering_pk: MlDsa65Attestor::from_seed(&[77; 32]).public_key(),
+            ordering_alg: AlgId::OrderingMlDsa65,
             inbound: Inbound::Any,
             active: true,
             used_nonces: Default::default(),

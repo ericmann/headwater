@@ -6,7 +6,7 @@
 use crate::hashes::{batch_hash, leaf_hash};
 use crate::merkle::{merkle_path, root_from_path};
 use hw_crypto::registry::verify_attestation;
-use hw_types::alg::V1_ORDERING;
+use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, Evidence};
 use std::fmt;
 
@@ -64,11 +64,15 @@ pub fn evidence(batch: &Batch, index: u32) -> Evidence {
     }
 }
 
-/// Check an evidence bundle against the ordering public key.
-pub fn verify_evidence(evidence: &Evidence, ordering_pk: &[u8]) -> Result<(), EvidenceError> {
+/// Check an evidence bundle against the ordering algorithm and public key.
+pub fn verify_evidence(
+    evidence: &Evidence,
+    ordering_alg: AlgId,
+    ordering_pk: &[u8],
+) -> Result<(), EvidenceError> {
     let h = &evidence.header;
     if !verify_attestation(
-        V1_ORDERING,
+        ordering_alg,
         ordering_pk,
         &batch_hash(h),
         &evidence.attestation,

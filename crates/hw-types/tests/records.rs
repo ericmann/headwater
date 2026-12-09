@@ -3,7 +3,7 @@
 use hw_types::batch::{BatchHeader, Entry, Evidence};
 use hw_types::canon::{CanonError, from_bytes, to_bytes};
 use hw_types::contract::Contract;
-use hw_types::genesis::{Genesis, Sealed2};
+use hw_types::genesis::{Genesis, Genesis2, Sealed2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::*;
 use proptest::prelude::*;
@@ -234,7 +234,7 @@ fn envelope_variant_indexes_are_0_to_4() {
 #[test]
 fn unknown_envelope_variant_rejected() {
     assert_eq!(
-        from_bytes::<Envelope>(&[6], LIMIT),
+        from_bytes::<Envelope>(&[7], LIMIT),
         Err(CanonError::UnknownVariant)
     );
     assert_eq!(
@@ -434,10 +434,72 @@ fn domain_link_round_trips() {
     }
 }
 
+fn domain_link2() -> DomainLink2 {
+    DomainLink2 {
+        domain: DomainId([1; 32]),
+        peer_genesis: Genesis2 {
+            domain_label: "peer".into(),
+            ordering_alg: 13,
+            ordering_pk: vec![2; 4],
+            seal_alg: 15,
+            seal_classical_pk: vec![3; 49],
+            seal_kem_pk: vec![4; 4],
+            governance_alg: 14,
+            governance: vec![vec![5; 4]],
+            threshold: 1,
+            root_algs: vec![9],
+            chain_algs: vec![10],
+            static_algs: vec![12],
+            created_at: 6,
+        },
+        inbound: Inbound::PqOnly,
+        active: true,
+        nonce: [7; 16],
+        approvals: vec![Approval {
+            member: 0,
+            sig: vec![8; 4],
+        }],
+    }
+}
+
 #[test]
-fn envelope_variant_6_is_rejected() {
+fn domain_link2_round_trips() {
+    for (inbound, active) in [(Inbound::Any, false), (Inbound::PqOnly, true)] {
+        let mut link = domain_link2();
+        link.inbound = inbound;
+        link.active = active;
+        let envelope = Envelope::DomainLink2(link);
+        let bytes = to_bytes(&envelope);
+        assert_eq!(bytes[0], 6);
+        assert_eq!(from_bytes::<Envelope>(&bytes, LIMIT), Ok(envelope));
+    }
+}
+
+#[test]
+fn domain_link2_with_an_unsorted_peer_list_fails_to_decode() {
+    let link = domain_link2();
+    let good = to_bytes(&link);
+    assert_eq!(from_bytes::<DomainLink2>(&good, LIMIT), Ok(link.clone()));
+    // Two root algorithms in descending order: the peer genesis does not decode, so the
+    // record is no envelope at all.
+    let mut unsorted = link;
+    unsorted.peer_genesis.root_algs = vec![9, 1];
+    let bytes = to_bytes(&unsorted);
+    assert_eq!(
+        from_bytes::<DomainLink2>(&bytes, LIMIT),
+        Err(CanonError::Unsorted)
+    );
+    let envelope = to_bytes(&Envelope::DomainLink2(unsorted));
+    assert_eq!(
+        from_bytes::<Envelope>(&envelope, LIMIT),
+        Err(CanonError::Unsorted)
+    );
+}
+
+#[test]
+fn envelope_variant_7_is_rejected() {
     let mut bytes = to_bytes(&Envelope::DomainLink(domain_link()));
-    bytes[0] = 6;
+    bytes[0] = 7;
     assert_eq!(
         from_bytes::<Envelope>(&bytes, LIMIT),
         Err(CanonError::UnknownVariant)

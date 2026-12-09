@@ -204,7 +204,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let forged = env.adversary().map_or_else(no_adversary, |adv| {
         adv.forge_evidence(&pk, a, &genuine, &theft, None)
     })?;
-    let verdict = verify_evidence(&forged, &ordering_pk);
+    let verdict = verify_evidence(&forged, hw_types::alg::V1_ORDERING, &ordering_pk);
     t.measured_text(
         "forged_evidence",
         &verdict
@@ -219,7 +219,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     );
     t.assert_that(
         "S11-E4",
-        verify_evidence(&genuine, &ordering_pk).is_ok(),
+        verify_evidence(&genuine, hw_types::alg::V1_ORDERING, &ordering_pk).is_ok(),
         "the genuine bundle for the same lane index verifies",
     );
 

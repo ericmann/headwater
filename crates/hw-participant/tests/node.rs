@@ -325,7 +325,10 @@ fn evidence_for_indexed_submission_verifies() {
     let ev = a.evidence(&sid).unwrap();
     assert_eq!(ev.index, 1);
     let pk = MlDsa65Attestor::from_seed(&[5; 32]).public_key();
-    assert_eq!(verify_evidence(&ev, &pk), Ok(()));
+    assert_eq!(
+        verify_evidence(&ev, hw_types::alg::V1_ORDERING, &pk),
+        Ok(())
+    );
     assert!(a.evidence(&SubmissionId([0; 16])).is_none());
 }
 

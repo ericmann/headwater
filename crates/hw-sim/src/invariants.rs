@@ -272,7 +272,7 @@ pub fn check_i6_with(
 pub fn check_i6(batch: &Batch, index: u32, flip: u64, ordering_pk: &[u8]) -> Option<Violation> {
     check_i6_with(batch, index, flip, &|bytes| {
         from_bytes::<Evidence>(bytes, u32::MAX)
-            .map(|e| verify_evidence(&e, ordering_pk).is_ok())
+            .map(|e| verify_evidence(&e, hw_types::alg::V1_ORDERING, ordering_pk).is_ok())
             .unwrap_or(false)
     })
 }

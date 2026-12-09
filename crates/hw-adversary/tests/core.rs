@@ -273,11 +273,14 @@ fn forged_evidence_fails_verification_and_genuine_one_passes() {
     let mut state = w.state.clone();
     let batch = batch_of(&mut state, vec![(10, w.revealed.clone())], &att);
     let genuine = evidence(&batch, 0);
-    assert_eq!(verify_evidence(&genuine, &pk), Ok(()));
+    assert_eq!(
+        verify_evidence(&genuine, hw_types::alg::V1_ORDERING, &pk),
+        Ok(())
+    );
     let forged = forge::forged_evidence(&w.recovered, &w.victim, &genuine, iou(w.party, 5));
     assert_ne!(forged.entry.envelope, genuine.entry.envelope);
     assert_eq!(
-        verify_evidence(&forged, &pk),
+        verify_evidence(&forged, hw_types::alg::V1_ORDERING, &pk),
         Err(EvidenceError::EntryNotInBatch)
     );
 }
@@ -370,13 +373,19 @@ fn reattested_evidence_fails_under_the_genuine_key() {
     ));
     let batch = build_batch(&mut state, None, vec![(10, envelope)], &genuine_key);
     let bundle = evidence(&batch, 0);
-    assert_eq!(verify_evidence(&bundle, &genesis.ordering_pk), Ok(()));
+    assert_eq!(
+        verify_evidence(&bundle, hw_types::alg::V1_ORDERING, &genesis.ordering_pk),
+        Ok(())
+    );
 
     let forged = forge::reattest_with_fresh_key(&bundle, &[9; 32]);
     assert_eq!(forged.header, bundle.header, "it still names the domain");
     assert_ne!(forged.attestation, bundle.attestation);
-    assert!(verify_evidence(&forged, &genesis.ordering_pk).is_err());
+    assert!(verify_evidence(&forged, hw_types::alg::V1_ORDERING, &genesis.ordering_pk).is_err());
     // Under the adversary's own key it would verify: only the link's key matters.
     let theirs = MlDsa65Attestor::from_seed(&[9; 32]).public_key();
-    assert_eq!(verify_evidence(&forged, &theirs), Ok(()));
+    assert_eq!(
+        verify_evidence(&forged, hw_types::alg::V1_ORDERING, &theirs),
+        Ok(())
+    );
 }

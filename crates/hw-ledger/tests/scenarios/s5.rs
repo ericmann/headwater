@@ -26,7 +26,7 @@ fn scenario_s5_evidence_without_classical_signatures() {
         good.entry.envelope == w.create,
         "the evidence is for the S1 create",
     );
-    let ok = verify_evidence(&good, &pk);
+    let ok = verify_evidence(&good, hw_types::alg::V1_ORDERING, &pk);
     tx.expect(
         ok.is_ok(),
         "evidence verifies with only the ordering public key",
@@ -41,7 +41,8 @@ fn scenario_s5_evidence_without_classical_signatures() {
     if let Envelope::Submission(s) = &mut flipped.entry.envelope {
         s.max_sequencing_time ^= 1;
     }
-    let e1 = verify_evidence(&flipped, &pk).expect_err("flipped entry must fail");
+    let e1 = verify_evidence(&flipped, hw_types::alg::V1_ORDERING, &pk)
+        .expect_err("flipped entry must fail");
     tx.measured("flipped_entry_error", e1);
     tx.expect(
         e1 == EvidenceError::EntryNotInBatch,
@@ -51,7 +52,8 @@ fn scenario_s5_evidence_without_classical_signatures() {
     // Flip one bit in the attestation.
     let mut bad_att = good.clone();
     bad_att.attestation[0] ^= 1;
-    let e2 = verify_evidence(&bad_att, &pk).expect_err("flipped attestation must fail");
+    let e2 = verify_evidence(&bad_att, hw_types::alg::V1_ORDERING, &pk)
+        .expect_err("flipped attestation must fail");
     tx.measured("flipped_attestation_error", e2);
     tx.expect(
         e2 == EvidenceError::BadAttestation,
@@ -63,7 +65,8 @@ fn scenario_s5_evidence_without_classical_signatures() {
     let mut swapped = good.clone();
     swapped.header = other.header.clone();
     swapped.attestation = other.attestation.clone();
-    let e3 = verify_evidence(&swapped, &pk).expect_err("swapped header must fail");
+    let e3 = verify_evidence(&swapped, hw_types::alg::V1_ORDERING, &pk)
+        .expect_err("swapped header must fail");
     tx.measured("swapped_header_error", e3);
     tx.expect(
         e3 == EvidenceError::RecordTimeOutsideBatch,

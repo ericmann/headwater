@@ -117,6 +117,21 @@ fn link_rule_3_peer_ordering_alg_not_ml_dsa_65() {
 }
 
 #[test]
+fn link_rule_3_v1_link_refuses_an_ml_dsa_87_peer() {
+    // A `DomainLink` keeps its 0.3 meaning: only the version-1 ordering row. The
+    // ml-dsa-87 ordering row is for a `DomainLink2`.
+    let mut r = rig();
+    let mut peer = r.peer.clone();
+    peer.ordering_alg = AlgId::OrderingMlDsa87.to_u8();
+    let l = r.link(r.state.domain, &peer, true, 1, &[0, 1]);
+    r.refused(l, Reject::BadArgs);
+    let good = r.good(2);
+    assert_eq!(r.run(good), Outcome::Accepted);
+    let link = &r.state.links[&domain_id(&r.peer)];
+    assert_eq!(link.ordering_alg, AlgId::OrderingMlDsa65);
+}
+
+#[test]
 fn link_rule_4_below_threshold() {
     let mut r = rig();
     let one = r.link(r.state.domain, &r.peer, true, 1, &[0]);

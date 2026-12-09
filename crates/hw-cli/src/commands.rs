@@ -906,7 +906,7 @@ pub fn evidence_verify(
             file.display()
         ))
     })?;
-    verify_evidence(&ev, &pk).map_err(CliError::Evidence)?;
+    verify_evidence(&ev, hw_types::alg::V1_ORDERING, &pk).map_err(CliError::Evidence)?;
     let outcome = ev
         .entry
         .outcome()

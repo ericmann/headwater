@@ -308,7 +308,10 @@ fn evidence_from_a_built_batch_verifies() {
     let (b, _) = built();
     for i in 0..4 {
         let e = try_evidence(&b, i).unwrap();
-        assert_eq!(verify_evidence(&e, &attestor().public_key()), Ok(()));
+        assert_eq!(
+            verify_evidence(&e, hw_types::alg::V1_ORDERING, &attestor().public_key()),
+            Ok(())
+        );
     }
 }
 
