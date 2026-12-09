@@ -76,7 +76,7 @@ Started: 2026-12-08T01:43:50.291Z
 - [x] P4-10 Daml-LF: the four templates in Daml and the DAR {stream: daml-spike}
 - [x] P4-11 Daml-LF: a Rust reader for the DAR {stream: daml-spike}
 - [x] P4-12 Spike: Daml-LF report {stream: daml-spike}
-- [ ] P4-13 Figures: Mermaid sources and their parse check
+- [x] P4-13 Figures: Mermaid sources and their parse check
 - [ ] P4-14 scripts/figures.sh
 - [ ] P4-15 Phase 4 end: fresh clone and the CI dispatch
 
@@ -477,4 +477,13 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Updated 12 (new modules), 14 (new pages mapped, C-36 dropped, "federated" defined, title verbatim), 15 (Daml and Canton credit, three differences), 16 (four decisions), glossary (+federated ledger, stale entries), README (domains and reassignment). guide.rs passes; check-docs over all guide pages: 29 blocks, 0 failed.
 Interpretation: page 14 keeps its five sentences and adds a separate section for "federated"; Canton is named only on page 15, per SPEC 6.10.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### P4-13 — 4be887f
+
+Six sources in docs/figures/ plus README.md; check-docs.sh parses each whole .mmd file and, in a run without file arguments, fails when docs/figures has none.
+Tests: figure_sources_are_parsed, fails_when_no_figure_source_is_found, figure_sources_respect_the_print_rules (check_docs_script.rs).
+Real parse run: check-docs.sh docs/figures/*.mmd, 6 blocks, 0 failed (container runner).
+Interpretation: labels are all visible text, words are whitespace tokens; the size test accepts only a narrow Mermaid subset (a new figure using other syntax must extend it).
+For P4-14: sources carry %% comment first lines; they render.
 Manual check: none; covered by ./scripts/preflight.sh
