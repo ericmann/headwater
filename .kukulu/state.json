@@ -65,6 +65,10 @@
     "p384": {
       "branch": "build/2026-12-09--p384",
       "preexistingUntracked": []
+    },
+    "seal2": {
+      "branch": "build/2026-12-09--seal2",
+      "preexistingUntracked": []
     }
   }
 }
