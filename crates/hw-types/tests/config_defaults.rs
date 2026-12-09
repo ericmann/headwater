@@ -3,7 +3,7 @@
 use hw_types::config::{Config, ConfigError};
 
 /// SPEC section 5: every key and its default.
-const SPEC_TABLE: [(&str, &str); 37] = [
+const SPEC_TABLE: [(&str, &str); 45] = [
     ("algs.root", "slh-dsa-sha2-128s"),
     ("algs.lane", "p256"),
     ("algs.static_lane", "ml-dsa-44"),
@@ -41,6 +41,14 @@ const SPEC_TABLE: [(&str, &str); 37] = [
     ("bench.domain_sweep", "1,2,3"),
     ("bench.reassign_count", "400"),
     ("sim.domains", "3"),
+    ("algs.profile", "default"),
+    ("algs.ordering", "ml-dsa-65"),
+    ("algs.governance", "ml-dsa-65"),
+    ("algs.seal", "x25519+ml-kem-768"),
+    ("genesis.version", "1"),
+    ("genesis.root_algs", "slh-dsa-sha2-128s,ml-dsa-65"),
+    ("genesis.chain_algs", "p256,ed25519"),
+    ("genesis.static_algs", "ml-dsa-44"),
 ];
 
 #[test]
@@ -273,4 +281,144 @@ fn bench_domain_sweep_parses_a_list() {
     assert!(c.set("bench.domain_sweep", "1,x").is_err());
     let t = Config::from_toml_str("[bench]\ndomain_sweep = [1]\n").unwrap();
     assert_eq!(t.bench.domain_sweep, vec![1]);
+}
+
+#[test]
+fn the_0_4_keys_have_their_env_names_and_take_overrides() {
+    let pairs = [
+        ("algs.profile", "HW_ALGS_PROFILE", "cnsa"),
+        ("algs.ordering", "HW_ALGS_ORDERING", "ml-dsa-87"),
+        ("algs.governance", "HW_ALGS_GOVERNANCE", "ml-dsa-87"),
+        ("algs.seal", "HW_ALGS_SEAL", "p384+ml-kem-1024"),
+        ("genesis.version", "HW_GENESIS_VERSION", "2"),
+        (
+            "genesis.root_algs",
+            "HW_GENESIS_ROOT_ALGS",
+            "ml-dsa-65,ml-dsa-87",
+        ),
+        ("genesis.chain_algs", "HW_GENESIS_CHAIN_ALGS", "p256,p384"),
+        ("genesis.static_algs", "HW_GENESIS_STATIC_ALGS", "ml-dsa-65"),
+    ];
+    for (key, env, value) in pairs {
+        assert_eq!(Config::env_name(key), env);
+        let mut c = Config::default();
+        c.apply_overrides([(env.to_string(), value.to_string())].into_iter())
+            .unwrap();
+        assert_eq!(c.get(key).as_deref(), Some(value), "{key}");
+    }
+}
+
+#[test]
+fn profile_refuses_other_values() {
+    let mut c = Config::default();
+    for bad in ["", "fips", "CNSA", "default,cnsa"] {
+        let r = c.set("algs.profile", bad);
+        if bad.is_empty() {
+            assert_eq!(r, Ok(()), "an empty value is ignored");
+        } else {
+            assert_eq!(
+                r,
+                Err(ConfigError::BadValue {
+                    key: "algs.profile".into(),
+                    value: bad.into()
+                })
+            );
+        }
+    }
+    assert_eq!(c.get("algs.profile").as_deref(), Some("default"));
+    assert!(c.set("genesis.version", "3").is_err());
+    assert!(c.set("genesis.version", "0").is_err());
+    assert!(c.set("algs.ordering", "x25519+ml-kem-768").is_err());
+    assert!(c.set("algs.seal", "ml-dsa-65").is_err());
+}
+
+#[test]
+fn cnsa_profile_sets_every_algorithm_key() {
+    use hw_types::alg::Profile;
+    let c = Config::with_profile(Profile::Cnsa);
+    let want = [
+        ("algs.profile", "cnsa"),
+        ("algs.root", "ml-dsa-87"),
+        ("algs.lane", "p384"),
+        ("algs.static_lane", "ml-dsa-87"),
+        ("algs.ordering", "ml-dsa-87"),
+        ("algs.governance", "ml-dsa-87"),
+        ("algs.seal", "p384+ml-kem-1024"),
+        ("genesis.version", "2"),
+        ("genesis.root_algs", "ml-dsa-87"),
+        ("genesis.chain_algs", "p384"),
+        ("genesis.static_algs", "ml-dsa-87"),
+    ];
+    for (k, v) in want {
+        assert_eq!(c.get(k).as_deref(), Some(v), "{k}");
+    }
+    // Every other key keeps its default, and the default profile is `Config::default()`.
+    let mut rest = c.clone();
+    for (k, _) in want {
+        rest.set(k, Config::default().get(k).unwrap().as_str())
+            .unwrap();
+    }
+    assert_eq!(rest, Config::default());
+    assert_eq!(Config::with_profile(Profile::Default), Config::default());
+}
+
+#[test]
+fn list_keys_resolve_names_in_their_role() {
+    let mut c = Config::default();
+    // `ml-dsa-65` is a root and a static lane; each key resolves it in its own role.
+    c.set("genesis.root_algs", "ml-dsa-65").unwrap();
+    c.set("genesis.static_algs", "ml-dsa-65, ml-dsa-87")
+        .unwrap();
+    c.set("genesis.chain_algs", "p384").unwrap();
+    // A name of another role, or no name, is refused and names the key.
+    for (key, bad) in [
+        ("genesis.root_algs", "p256"),
+        ("genesis.chain_algs", "ml-dsa-87"),
+        ("genesis.static_algs", "slh-dsa-sha2-128s"),
+        ("genesis.root_algs", "ml-dsa-65,nope"),
+    ] {
+        assert_eq!(
+            c.set(key, bad),
+            Err(ConfigError::BadValue {
+                key: key.into(),
+                value: bad.into()
+            })
+        );
+    }
+}
+
+#[test]
+fn layering_applies_the_profile_then_the_file_then_the_environment() {
+    let vars = |kv: &[(&str, &str)]| -> Vec<(String, String)> {
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let file = "[algs]\nprofile = \"cnsa\"\nlane = \"p256\"\n[genesis]\nchain_algs = \"\"\n";
+    let c = Config::layered(Some(file), vars(&[]).into_iter()).unwrap();
+    // The file's profile applies; the file's own keys win over it, an empty list included.
+    assert_eq!(c.get("algs.root").as_deref(), Some("ml-dsa-87"));
+    assert_eq!(c.get("algs.lane").as_deref(), Some("p256"));
+    assert_eq!(c.get("genesis.chain_algs").as_deref(), Some(""));
+    assert_eq!(c.get("genesis.version").as_deref(), Some("2"));
+    // The environment's profile wins over the file's, and its keys over both.
+    let c = Config::layered(
+        Some(file),
+        vars(&[
+            ("HW_ALGS_PROFILE", "default"),
+            ("HW_ALGS_ROOT", "ml-dsa-65"),
+        ])
+        .into_iter(),
+    )
+    .unwrap();
+    assert_eq!(c.get("algs.profile").as_deref(), Some("default"));
+    assert_eq!(c.get("algs.root").as_deref(), Some("ml-dsa-65"));
+    assert_eq!(c.get("algs.seal").as_deref(), Some("x25519+ml-kem-768"));
+    assert_eq!(c.get("genesis.version").as_deref(), Some("1"));
+    // No file and no variables is the default profile.
+    assert_eq!(
+        Config::layered(None, vars(&[]).into_iter()).unwrap(),
+        Config::default()
+    );
+    assert!(Config::layered(None, vars(&[("HW_ALGS_PROFILE", "other")]).into_iter()).is_err());
 }

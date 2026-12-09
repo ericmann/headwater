@@ -35,8 +35,8 @@ pub fn http_timeout(config: &Config) -> Duration {
     Duration::from_secs(config.demo.max_scenario_secs.max(1))
 }
 
-/// The configuration from `Config::default()`, then the TOML file named by
-/// `HW_CONFIG`, then every `HW_` environment variable.
+/// The configuration: the profile applied to the defaults, then the TOML file named by
+/// `HW_CONFIG`, then every `HW_` environment variable (`Config::layered`).
 pub fn load_config() -> Result<Config, String> {
     let vars: Vec<(String, String)> = std::env::vars().collect();
     load_config_from(&vars)
@@ -44,20 +44,16 @@ pub fn load_config() -> Result<Config, String> {
 
 /// `load_config` over an explicit set of variables.
 pub fn load_config_from(vars: &[(String, String)]) -> Result<Config, String> {
-    let mut config = Config::default();
     let (path, explicit) = match lookup(vars, "HW_CONFIG") {
         Some(p) => (PathBuf::from(p), true),
         None => (PathBuf::from(DEFAULT_CONFIG_PATH), false),
     };
-    match std::fs::read_to_string(&path) {
-        Ok(text) => config = Config::from_toml_str(&text).map_err(|e| e.to_string())?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !explicit => {}
+    let file = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !explicit => None,
         Err(e) => return Err(format!("read {}: {e}", path.display())),
-    }
-    config
-        .apply_overrides(vars.iter().cloned())
-        .map_err(|e| e.to_string())?;
-    Ok(config)
+    };
+    Config::layered(file.as_deref(), vars.iter().cloned()).map_err(|e| e.to_string())
 }
 
 /// The service data directory: `HW_DATA_DIR`, default `/data`.

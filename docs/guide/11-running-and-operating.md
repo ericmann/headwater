@@ -99,6 +99,14 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 | `bench.domain_sweep` | `1,2,3` | The domain counts of the scaling measurement |
 | `bench.reassign_count` | `400` | The round trips of one reassignment measurement |
 | `sim.domains` | `3` | The domains of a simulated network |
+| `algs.profile` | `default` | `default` or `cnsa`: the profile whose PROTO section 3 row is the default of every `algs.*` key and of `genesis.version` and the three `genesis.*` lists. A key set explicitly wins over it. Read before every other key |
+| `algs.ordering` | `ml-dsa-65` | The ordering service's attestation algorithm: `ml-dsa-65` or `ml-dsa-87` |
+| `algs.governance` | `ml-dsa-65` | The algorithm of the governance keys: `ml-dsa-65` or `ml-dsa-87` (which needs a version-2 genesis) |
+| `algs.seal` | `x25519+ml-kem-768` | The sealing algorithm: `x25519+ml-kem-768` or `p384+ml-kem-1024` (which needs a version-2 genesis) |
+| `genesis.version` | `1` | The genesis version an ordering service writes: `1` or `2` |
+| `genesis.root_algs` | `slh-dsa-sha2-128s,ml-dsa-65` | The party-root algorithms a version-2 genesis accepts, as comma-separated names; never empty |
+| `genesis.chain_algs` | `p256,ed25519` | The `Chain` lane algorithms a version-2 genesis accepts; may be empty |
+| `genesis.static_algs` | `ml-dsa-44` | The `Static` lane algorithms a version-2 genesis accepts; never empty |
 
 Three debug switches share the `HW_` prefix and are not keys: `HW_DEBUG_QUEUE` makes the sequencer's pre-ordering queue readable and writable (`1` in `deploy/scenarios/S12.env` and nowhere else), `HW_DEBUG_DROP` makes a participant drop a submission it signed, which scenario S7 uses, and `HW_DEBUG_REASSIGN_PAUSE` makes a participant exit with status 75 after an unassign it started (`1` in `deploy/scenarios/S17.env` and nowhere else).
 
