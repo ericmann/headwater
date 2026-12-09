@@ -3,7 +3,7 @@
 //! Party registration, delegation and revocation.
 
 use crate::hashes::{delegation_id, party_id, party_reg_hash, revocation_hash};
-use crate::quantum_day::effective_at;
+use crate::quantum_day::retired_at;
 use crate::state::{Lane, PartyRecord, State};
 use hw_crypto::registry::{lane_scheme, root_scheme};
 use hw_types::alg::{AlgId, Role};
@@ -67,7 +67,9 @@ pub fn apply_delegation(state: &mut State, record_time: u64, d: &Delegation) -> 
     if !root_ok {
         return Outcome::Rejected(Reject::BadRootSignature);
     }
-    if matches!(d.kind, DelegationKind::Chain { .. }) && effective_at(state, record_time) {
+    if let DelegationKind::Chain { alg, .. } = &d.kind
+        && AlgId::from_u8(*alg).is_some_and(|a| retired_at(state, a, record_time))
+    {
         return Outcome::Rejected(Reject::QuantumDay);
     }
     if state.lanes.contains_key(&id) {

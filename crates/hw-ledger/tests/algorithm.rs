@@ -12,6 +12,7 @@ use hw_ledger::build::{
     new_registration, party_of,
 };
 use hw_ledger::hashes::party_id;
+use hw_ledger::quantum_day::quantum_day_time;
 use hw_ledger::state::{PartyRecord, genesis_state};
 use hw_ledger::{Divergence, State, apply, verify_and_replay};
 use hw_types::alg::AlgId;
@@ -359,7 +360,8 @@ fn v2_governance_verifies_under_ml_dsa_87() {
     );
     let good = record(&d, &[0, 1], &d.governance);
     assert_eq!(d.order(Envelope::QuantumDay(good)).0, Outcome::Accepted);
-    assert_eq!(d.state.quantum_day, Some(eff));
+    assert_eq!(quantum_day_time(&d.state), Some(eff));
+    assert_eq!(d.state.retirement.len(), 2);
 }
 
 #[test]

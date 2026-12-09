@@ -4,7 +4,7 @@
 
 use crate::hashes::{command_hash, tx_hash};
 use crate::interpret::interpret;
-use crate::quantum_day::effective_at;
+use crate::quantum_day::retired_at;
 use crate::reassign;
 use crate::state::{Lane, State};
 use hw_contracts::{Registry, command_scope};
@@ -200,14 +200,13 @@ fn scope_check(state: &State, s: &Submission, scope: &Scope) -> Result<(), Rejec
     Ok(())
 }
 
-/// Rule 11: once a quantum day is effective, a classical lane no longer authorizes.
-/// The link stays consumed (link steps ran before this check).
+/// Rule 11: once the lane's algorithm is retired, the lane no longer authorizes. The link
+/// stays consumed (link steps ran before this check).
 fn quantum_day_check(state: &State, t: u64, lane: &Lane) -> Result<(), Reject> {
     let alg = match &lane.delegation.kind {
         DelegationKind::Chain { alg, .. } | DelegationKind::Static { alg, .. } => *alg,
     };
-    let classical = AlgId::from_u8(alg).is_some_and(|a| a.is_classical());
-    if classical && effective_at(state, t) {
+    if AlgId::from_u8(alg).is_some_and(|a| retired_at(state, a, t)) {
         return Err(Reject::QuantumDay);
     }
     Ok(())

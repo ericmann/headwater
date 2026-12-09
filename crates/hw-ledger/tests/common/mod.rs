@@ -112,7 +112,7 @@ pub struct Snapshot {
     parties: BTreeSet<PartyId>,
     contracts: BTreeMap<ContractId, Contract>,
     links: BTreeMap<DomainId, LinkState>,
-    quantum_day: Option<u64>,
+    retirement: BTreeMap<AlgId, u64>,
     pub outbound: BTreeMap<ReassignmentId, Contract>,
     pub inbound: BTreeMap<ReassignmentId, InboundDecision>,
 }
@@ -243,15 +243,26 @@ impl Net {
     }
 
     pub fn chain_lane(&mut self, d: usize, party: &Party, scope: Scope) -> Lane {
+        self.chain_lane_with(d, party, scope, AlgId::P256)
+    }
+
+    pub fn chain_lane_with(&mut self, d: usize, party: &Party, scope: Scope, alg: AlgId) -> Lane {
         let n = self.next();
         let mut seed = [0u8; 32];
         seed[..8].copy_from_slice(&n.to_be_bytes());
         let kind = DelegationKind::Chain {
-            alg: AlgId::P256.to_u8(),
-            c1: first_commitment(AlgId::P256, &seed),
+            alg: alg.to_u8(),
+            c1: first_commitment(alg, &seed),
         };
         let id = self.delegate(d, party, kind, scope);
-        Lane::Chain(ChainSigner::new(AlgId::P256, seed, party.id, id))
+        Lane::Chain(ChainSigner::new(alg, seed, party.id, id))
+    }
+
+    /// Retire `alg` on domain `d` as of its clock, leaving every other algorithm in
+    /// service: an algorithm sunset (PROTO 9) as it would stand after its record took effect.
+    pub fn retire(&mut self, d: usize, alg: AlgId) {
+        let domain = &mut self.domains[d];
+        domain.state.retirement.insert(alg, domain.now);
     }
 
     pub fn static_lane(&mut self, d: usize, party: &Party, scope: Scope) -> Lane {
@@ -402,7 +413,7 @@ impl Net {
             parties: s.parties.keys().copied().collect(),
             contracts: s.contracts.clone(),
             links: s.links.clone(),
-            quantum_day: s.quantum_day,
+            retirement: s.retirement.clone(),
             outbound: s.outbound.clone(),
             inbound: s.inbound.clone(),
         }

@@ -6,7 +6,7 @@
 
 use crate::evidence::verify_evidence;
 use crate::hashes::{contract_digest, reassignment_id};
-use crate::quantum_day::effective_at;
+use crate::quantum_day::{quantum_day_effective, retired_at};
 use crate::state::{InboundDecision, State};
 use hw_contracts::Registry;
 use hw_types::alg::AlgId;
@@ -177,6 +177,16 @@ fn post_quantum_here(state: &State, a: &Authorization) -> bool {
         })
 }
 
+/// Whether the lane an authorization names is of an algorithm retired at `t`.
+fn lane_retired(state: &State, a: &Authorization, t: u64) -> bool {
+    state.lanes.get(&a.delegation_id).is_some_and(|lane| {
+        let alg = match &lane.delegation.kind {
+            DelegationKind::Chain { alg, .. } | DelegationKind::Static { alg, .. } => *alg,
+        };
+        AlgId::from_u8(alg).is_some_and(|alg| retired_at(state, alg, t))
+    })
+}
+
 /// PROTO 15.2, steps 1 to 7 in order. Evidence is verified here, with the function
 /// `hw evidence verify` calls; nothing is trusted because somebody else checked it.
 fn assign(
@@ -219,7 +229,13 @@ fn assign(
     if !stakeholder_in(contract, authority) {
         return Err(Reject::Authorization);
     }
-    if inbound == Inbound::PqOnly || effective_at(state, record_time) {
+    // PROTO 15.2 step 6, and D2: also when an authorization of this `Assign` is on a lane
+    // whose algorithm this domain has retired, even if another classical algorithm is
+    // still in service.
+    let on_retired_lane = authorizations
+        .iter()
+        .any(|a| lane_retired(state, a, record_time));
+    if inbound == Inbound::PqOnly || quantum_day_effective(state, record_time) || on_retired_lane {
         let post_quantum = source.authorizations.iter().all(|a| a.pk.is_empty())
             && authorizations.iter().all(|a| post_quantum_here(state, a));
         if !post_quantum {

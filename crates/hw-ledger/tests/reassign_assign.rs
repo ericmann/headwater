@@ -477,3 +477,81 @@ fn assign_step_6_refuses_a_classical_static_lane() {
     let (outcome, _) = r.net.submit(TARGET, &mut [&mut classical], command);
     assert_eq!(outcome, Outcome::Rejected(Reject::QuantumDay));
 }
+
+#[test]
+fn rule_15_2_06_fires_on_a_full_quantum_day() {
+    let mut r = rig();
+    let evidence = r.leave(TARGET);
+    r.net.quantum_day(TARGET);
+    assert_eq!(r.arrive(&evidence), Outcome::Rejected(Reject::QuantumDay));
+    assert_eq!(
+        r.net.domains[TARGET].state.inbound[&r.rid(&evidence)],
+        InboundDecision::Refused
+    );
+}
+
+#[test]
+fn rule_15_2_06_does_not_fire_on_a_sunset_for_a_classical_source() {
+    // The target retires p256 and keeps ed25519. A contract unassigned on a p256 lane at
+    // the source is still taken, because the target's quantum day is not effective and
+    // the link is not post-quantum only (PROTO 16).
+    let mut r = rig();
+    let mut survivor = r
+        .net
+        .chain_lane_with(TARGET, &r.issuer.clone(), any(), AlgId::Ed25519);
+    let evidence = r.leave(TARGET);
+    let Envelope::Submission(source) = &evidence.entry.envelope else {
+        panic!("the unassign is a submission");
+    };
+    assert!(source.authorizations.iter().all(|a| !a.pk.is_empty()));
+    r.net.retire(TARGET, AlgId::P256);
+    let command = assign_command(r.iou.clone(), evidence.clone());
+    let (outcome, _) = r.net.submit(TARGET, &mut [&mut survivor], command);
+    assert_eq!(outcome, Outcome::Accepted);
+    assert_eq!(
+        r.net.domains[TARGET].state.inbound[&r.rid(&evidence)],
+        InboundDecision::Assigned
+    );
+}
+
+#[test]
+fn rule_15_2_06_assign_on_a_retired_lane_is_refused_and_reclaimable() {
+    let mut r = rig();
+    let evidence = r.leave(TARGET);
+    r.net.retire(TARGET, AlgId::P256);
+    let command = assign_command(r.iou.clone(), evidence.clone());
+    let (outcome, refusal) = r.net.submit(TARGET, &mut [&mut r.chain[TARGET]], command);
+    assert_eq!(outcome, Outcome::Rejected(Reject::QuantumDay));
+    assert_eq!(
+        r.net.domains[TARGET].state.inbound[&r.rid(&evidence)],
+        InboundDecision::Refused
+    );
+    // The target recorded Refused, so the source can reclaim on that evidence.
+    let command = hw_ledger::build::reclaim_command(refusal);
+    let (outcome, _) = r.net.submit(SOURCE, &mut [&mut r.chain[SOURCE]], command);
+    assert_eq!(outcome, Outcome::Accepted);
+    assert!(
+        r.net.domains[SOURCE]
+            .state
+            .contracts
+            .contains_key(&r.iou.id)
+    );
+}
+
+#[test]
+fn rule_15_2_06_assign_on_the_surviving_lane_is_accepted() {
+    let mut r = rig();
+    let mut survivor = r
+        .net
+        .chain_lane_with(TARGET, &r.issuer.clone(), any(), AlgId::Ed25519);
+    let evidence = r.leave_pq(TARGET);
+    r.net.retire(TARGET, AlgId::P256);
+    // The issuer is a signatory of the contract and authorizes on the surviving lane.
+    let command = assign_command(r.iou.clone(), evidence.clone());
+    let (outcome, _) = r.net.submit(TARGET, &mut [&mut survivor], command);
+    assert_eq!(outcome, Outcome::Accepted);
+    assert_eq!(
+        r.net.domains[TARGET].state.inbound[&r.rid(&evidence)],
+        InboundDecision::Assigned
+    );
+}

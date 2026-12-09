@@ -3,6 +3,7 @@
 //! The ledger state and its construction from genesis and configuration.
 
 use crate::hashes::{domain_id, genesis_id};
+use hw_types::alg::AlgId;
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::{DomainGenesis, DomainParams, Genesis, ParamsError};
@@ -61,7 +62,9 @@ pub struct State {
     pub parties: BTreeMap<PartyId, PartyRecord>,
     pub lanes: BTreeMap<DelegationId, Lane>,
     pub contracts: BTreeMap<ContractId, Contract>,
-    pub quantum_day: Option<u64>,
+    /// The retirement time of each classical algorithm the domain has scheduled (PROTO 9).
+    /// Not part of `state_digest`.
+    pub retirement: BTreeMap<AlgId, u64>,
     /// Link state by peer domain (PROTO 14.2). Not part of `state_digest`.
     pub links: BTreeMap<DomainId, LinkState>,
     /// Contracts unassigned from here (PROTO 15). Not part of `state_digest`.
@@ -101,7 +104,7 @@ pub fn genesis_state_params(domain: DomainId, params: &DomainParams, config: &Co
         parties: BTreeMap::new(),
         lanes: BTreeMap::new(),
         contracts: BTreeMap::new(),
-        quantum_day: None,
+        retirement: BTreeMap::new(),
         links: BTreeMap::new(),
         outbound: BTreeMap::new(),
         inbound: BTreeMap::new(),

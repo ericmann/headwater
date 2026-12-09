@@ -77,7 +77,7 @@ fn scenario_s9_moving_the_date() {
         "a later record after T' is E_DUPLICATE",
     );
     tx.expect(
-        h.ordering.quantum_day == Some(t_early),
+        hw_ledger::quantum_day::quantum_day_time(&h.ordering) == Some(t_early),
         "the effective day is still T'",
     );
 }

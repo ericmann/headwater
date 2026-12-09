@@ -10,6 +10,7 @@ use hw_crypto::traits::{Attestor, KeyPair, RootScheme};
 use hw_ledger::build::{
     approve_domain_link, approve_quantum_day, assign_command, new_domain_link, new_quantum_day,
 };
+use hw_ledger::quantum_day::quantum_day_time;
 use hw_participant::{
     Domains, InMemoryLink, Journal, JournalEntry, LaneRequest, Participant, ReassignError,
     ReassignState, SequencerLink, SubmissionStatus, parse_domains,
@@ -280,7 +281,7 @@ impl Rig {
             .submit_bytes(&to_bytes(&Envelope::QuantumDay(q)), false)
             .unwrap();
         self.order();
-        assert_eq!(self.node(d).state().quantum_day, Some(effective));
+        assert_eq!(quantum_day_time(self.node(d).state()), Some(effective));
         self.clock.set(effective + 1_000_000);
         self.node(d).create_party("trigger").unwrap();
         for _ in 0..4 {

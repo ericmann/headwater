@@ -25,6 +25,13 @@ struct Party {
     id: PartyId,
 }
 
+/// Both classical algorithms of the version-1 domain retire at `t`: a quantum day.
+fn set_day(st: &mut State, t: u64) {
+    for alg in hw_types::alg::V1_CHAIN_ALGS {
+        st.retirement.insert(alg, t);
+    }
+}
+
 fn new_state() -> State {
     let g = Genesis {
         domain_label: "test".into(),
@@ -162,7 +169,7 @@ fn rule_6_1_11_classical_lane_rejected_at_and_after_effective_time() {
     let mut st = new_state();
     let p = register(&mut st, 1);
     let mut lane = chain_lane(&mut st, &p, AlgId::P256, 5);
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     assert_eq!(
         chain_submit(&mut st, EFFECTIVE, &p, &mut lane, 1),
         quantum()
@@ -178,7 +185,7 @@ fn rule_6_1_11_classical_lane_accepted_one_microsecond_before() {
     let mut st = new_state();
     let p = register(&mut st, 1);
     let mut lane = chain_lane(&mut st, &p, AlgId::P256, 5);
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     assert_eq!(
         chain_submit(&mut st, EFFECTIVE - 1, &p, &mut lane, 1),
         Outcome::Accepted
@@ -191,7 +198,7 @@ fn rule_6_1_11_static_post_quantum_lane_unaffected() {
     let p = register(&mut st, 1);
     let (env, signer) = static_env(&st, &p, AlgId::MlDsa44, 6);
     assert_eq!(apply(&mut st, 2, &env), Outcome::Accepted);
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     assert_eq!(
         static_submit(&mut st, EFFECTIVE + 10, &p, &signer, 1),
         Outcome::Accepted
@@ -204,7 +211,7 @@ fn rule_6_1_11_keeps_link_consumed() {
     let p = register(&mut st, 1);
     let mut lane = chain_lane(&mut st, &p, AlgId::P256, 5);
     let before = st.lanes[&lane.delegation_id].state.clone();
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     assert_eq!(
         chain_submit(&mut st, EFFECTIVE, &p, &mut lane, 1),
         quantum()
@@ -219,7 +226,7 @@ fn rule_6_1_11_applies_to_ed25519_lanes() {
     let mut st = new_state();
     let p = register(&mut st, 1);
     let mut lane = chain_lane(&mut st, &p, AlgId::Ed25519, 7);
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     assert_eq!(
         chain_submit(&mut st, EFFECTIVE - 1, &p, &mut lane, 1),
         Outcome::Accepted
@@ -234,7 +241,7 @@ fn rule_6_1_11_applies_to_ed25519_lanes() {
 fn rule_4_2_chain_delegation_rejected_after_quantum_day() {
     let mut st = new_state();
     let p = register(&mut st, 1);
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     let mk = |st: &State, n: u8| {
         delegation(
             st,
@@ -267,7 +274,7 @@ fn rule_4_2_chain_delegation_rejected_after_quantum_day() {
 fn rule_4_2_static_delegation_accepted_after_quantum_day() {
     let mut st = new_state();
     let p = register(&mut st, 1);
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     let (env, _) = static_env(&st, &p, AlgId::MlDsa44, 8);
     assert_eq!(apply(&mut st, EFFECTIVE + 1, &env), Outcome::Accepted);
 }
@@ -283,7 +290,7 @@ fn contract_store_is_byte_identical_across_cutover() {
     );
     let store = |st: &State| -> Vec<Vec<u8>> { st.contracts.values().map(to_bytes).collect() };
     let (d0, s0) = (state_digest(&st), store(&st));
-    st.quantum_day = Some(EFFECTIVE);
+    set_day(&mut st, EFFECTIVE);
     assert_eq!(
         chain_submit(&mut st, EFFECTIVE, &p, &mut lane, 2),
         quantum()

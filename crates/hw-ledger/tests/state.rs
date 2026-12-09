@@ -76,7 +76,7 @@ fn genesis_state_takes_domain_and_rules_from_genesis_and_config() {
     assert_eq!(s.params.version, 1);
     assert_eq!(s.governance, g.governance);
     assert!(s.parties.is_empty() && s.lanes.is_empty() && s.contracts.is_empty());
-    assert_eq!(s.quantum_day, None);
+    assert!(s.retirement.is_empty());
 }
 
 #[test]

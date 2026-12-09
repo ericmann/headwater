@@ -181,14 +181,14 @@ impl Applier for SkipsAssignStep6 {
         if presented(state, e).is_none() {
             return Canonical.apply(state, t, e);
         }
-        let day = state.quantum_day.take();
+        let day = std::mem::take(&mut state.retirement);
         let policies: Vec<(DomainId, Inbound)> =
             state.links.iter().map(|(d, l)| (*d, l.inbound)).collect();
         for link in state.links.values_mut() {
             link.inbound = Inbound::Any;
         }
         let outcome = Canonical.apply(state, t, e);
-        state.quantum_day = day;
+        state.retirement = day;
         for (domain, inbound) in policies {
             if let Some(link) = state.links.get_mut(&domain) {
                 link.inbound = inbound;

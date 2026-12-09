@@ -577,7 +577,7 @@ proptest! {
                 prop_assert_eq!(&st.parties, &before.parties);
                 prop_assert_eq!(&st.contracts, &before.contracts);
                 prop_assert_eq!(&st.domain, &before.domain);
-                prop_assert_eq!(&st.quantum_day, &before.quantum_day);
+                prop_assert_eq!(&st.retirement, &before.retirement);
                 prop_assert_eq!(&st.links, &before.links);
                 prop_assert_eq!(&st.outbound, &before.outbound);
                 prop_assert_eq!(&st.inbound, &before.inbound);

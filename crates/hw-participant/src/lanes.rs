@@ -445,9 +445,7 @@ impl Participant {
 
     /// A quantum day is effective at the latest record time this node has verified.
     pub(crate) fn cutover_effective(&self) -> bool {
-        self.state
-            .quantum_day
-            .is_some_and(|day| day <= self.latest_record_time)
+        hw_ledger::quantum_day::quantum_day_effective(&self.state, self.latest_record_time)
     }
 
     /// An id and deadline for a submission its caller wants to know before sending.
