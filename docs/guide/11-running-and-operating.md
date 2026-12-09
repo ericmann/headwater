@@ -122,7 +122,7 @@ The ordering service:
 
 - [`GET /v1/genesis`](../api.md#get-v1genesis) serves a version-1 genesis and answers `404` on a version-2 domain
 - [`GET /v1/genesis2`](../api.md#get-v1genesis2) serves a version-2 genesis and answers `404` on a version-1 domain
-- [`POST /v1/submit`](../api.md#post-v1submit)
+- [`POST /v1/submit`](../api.md#post-v1submit) takes a plain envelope, a `Sealed` with content type `application/x-hw-sealed` on a version-1 domain, or a `Sealed2` with `application/x-hw-sealed2` on a version-2 domain; the content type is matched exactly and the other form is refused with `E_ALGORITHM`
 - [`GET /v1/batches`](../api.md#get-v1batches)
 - [`GET /v1/health`](../api.md#get-v1health)
 - [`GET /debug/queue`](../api.md#get-debugqueue), only with `HW_DEBUG_QUEUE`

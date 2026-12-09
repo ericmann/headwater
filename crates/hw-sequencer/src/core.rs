@@ -4,7 +4,7 @@
 //! It re-implements no validity rule: `hw_ledger::build_batch` applies every entry.
 
 use crate::clock::Clock;
-use hw_crypto::registry::seal;
+use hw_crypto::registry::{seal, seal2};
 use hw_crypto::traits::{Attestor, Seal2KeyPair, SealKeyPair};
 use hw_ledger::state::{genesis_state, genesis_state_of};
 use hw_ledger::{Applier, Canonical, State, build_batch_with, verify_and_replay_with};
@@ -12,7 +12,9 @@ use hw_types::alg::{self, AlgId, Role};
 use hw_types::batch::{Batch, BatchHeader};
 use hw_types::canon::from_bytes;
 use hw_types::config::Config;
-use hw_types::genesis::{DomainGenesis, DomainParams, Genesis, Genesis2, Sealed, V1_KEM_CT_LEN};
+use hw_types::genesis::{
+    DomainGenesis, DomainParams, Genesis, Genesis2, Sealed, Sealed2, V1_KEM_CT_LEN,
+};
 use hw_types::records::Envelope;
 use hw_types::reject::Reject;
 use std::collections::VecDeque;
@@ -24,6 +26,26 @@ use std::sync::Arc;
 fn seal_overhead() -> u32 {
     let eph = alg::V1_SEAL.classical_ephemeral_len().unwrap_or(0);
     (eph + V1_KEM_CT_LEN + 12 + 4 + 16) as u32
+}
+
+/// How a body submitted to the ordering service is wrapped (PROTO 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SealedForm {
+    /// A canonical envelope.
+    Plain,
+    /// A version-1 `Sealed`.
+    Sealed,
+    /// A version-2 `Sealed2`.
+    Sealed2,
+}
+
+/// What a `Sealed2` of `row` adds to the envelope it carries: the algorithm byte, the
+/// ephemeral value and the KEM ciphertext (sizes from the algorithm table), the nonce, the
+/// authentication tag and the length prefixes.
+fn seal2_overhead(row: AlgId) -> u32 {
+    let eph = row.classical_ephemeral_len().unwrap_or(0);
+    let ct = row.kem_ct_len().unwrap_or(0);
+    (1 + eph + ct + 12 + 4 + 4 + 4 + 16) as u32
 }
 
 /// The domain genesis for this configuration, version 1.
@@ -383,23 +405,51 @@ impl Sequencer {
         &self.state
     }
 
-    /// Queue one envelope. Nothing is validated here beyond decoding. A `sealed`
-    /// body is opened first. Returns a 16-byte big-endian receipt counter.
+    /// `submit_form` for a body that is plain or a version-1 `Sealed`.
     pub fn submit_bytes(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], Reject> {
-        let max = self.config.limits.max_record_bytes;
-        let plain;
-        let bytes: &[u8] = if sealed {
-            let s: Sealed = from_bytes(body, max.saturating_add(seal_overhead()))
-                .map_err(|_| Reject::Malformed)?;
-            let SealKeys::V1(keys) = &self.seal_keys else {
-                // The version-2 sealed forms are opened in a later change; until then a
-                // version-2 domain accepts no sealed body.
-                return Err(Reject::Algorithm);
-            };
-            plain = seal().open(keys, &s).ok_or(Reject::Malformed)?;
-            &plain
+        let form = if sealed {
+            SealedForm::Sealed
         } else {
-            body
+            SealedForm::Plain
+        };
+        self.submit_form(body, form)
+    }
+
+    /// Queue one envelope. Nothing is validated here beyond decoding. A sealed body is
+    /// opened first, and only in the form of the domain's genesis version (PROTO 11): a
+    /// `Sealed` on version 1, a `Sealed2` of the genesis `seal_alg` on version 2. The wrong
+    /// form is `E_ALGORITHM` and a body that does not open is `E_MALFORMED`; either way
+    /// nothing is queued. Returns a 16-byte big-endian receipt counter.
+    pub fn submit_form(&mut self, body: &[u8], form: SealedForm) -> Result<[u8; 16], Reject> {
+        let max = self.config.limits.max_record_bytes;
+        let version = self.genesis.version();
+        let plain;
+        let bytes: &[u8] = match form {
+            SealedForm::Plain => body,
+            SealedForm::Sealed => {
+                let SealKeys::V1(keys) = &self.seal_keys else {
+                    return Err(Reject::Algorithm);
+                };
+                let s: Sealed = from_bytes(body, max.saturating_add(seal_overhead()))
+                    .map_err(|_| Reject::Malformed)?;
+                plain = seal().open(keys, &s).ok_or(Reject::Malformed)?;
+                &plain
+            }
+            SealedForm::Sealed2 => {
+                let SealKeys::V2(keys) = &self.seal_keys else {
+                    return Err(Reject::Algorithm);
+                };
+                debug_assert_eq!(version, 2);
+                let row = self.state.params.seal_alg;
+                let s: Sealed2 = from_bytes(body, max.saturating_add(seal2_overhead(row)))
+                    .map_err(|_| Reject::Malformed)?;
+                if s.alg != row.to_u8() {
+                    return Err(Reject::Algorithm);
+                }
+                let scheme = seal2(row).ok_or(Reject::Algorithm)?;
+                plain = scheme.open(keys, &s).ok_or(Reject::Malformed)?;
+                &plain
+            }
         };
         let envelope: Envelope = from_bytes(bytes, max).map_err(|_| Reject::Malformed)?;
         self.receipts += 1;

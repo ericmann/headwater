@@ -3,7 +3,7 @@
 //! SPEC 6.3: the sequencer's HTTP interface. Handlers decode and forward; validity
 //! is decided by `hw_ledger::apply` inside batch building.
 
-use crate::core::Sequencer;
+use crate::core::{SealedForm, Sequencer};
 use crate::log::BatchLog;
 use axum::Router;
 use axum::body::Bytes;
@@ -21,6 +21,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 
 const SEALED_CONTENT_TYPE: &str = "application/x-hw-sealed";
+const SEALED2_CONTENT_TYPE: &str = "application/x-hw-sealed2";
 const OCTET_STREAM: &str = "application/octet-stream";
 
 #[derive(Clone)]
@@ -97,11 +98,17 @@ async fn genesis2(State(app): State<AppState>) -> Response {
 }
 
 async fn submit(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    let sealed = headers
+    // The content type is matched exactly: `application/x-hw-sealed` is a `Sealed`,
+    // `application/x-hw-sealed2` a `Sealed2`, anything else a plain envelope.
+    let form = match headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with(SEALED_CONTENT_TYPE));
-    let result = lock(&app.seq).submit_bytes(&body, sealed);
+    {
+        Some(SEALED_CONTENT_TYPE) => SealedForm::Sealed,
+        Some(SEALED2_CONTENT_TYPE) => SealedForm::Sealed2,
+        _ => SealedForm::Plain,
+    };
+    let result = lock(&app.seq).submit_form(&body, form);
     match result {
         Ok(receipt) => (
             StatusCode::ACCEPTED,

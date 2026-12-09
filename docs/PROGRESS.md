@@ -29,7 +29,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [-] P1-11 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Config keys and profiles
 - [x] P2-02 Sequencer: genesis version by configuration
-- [ ] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
+- [~] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
 - [ ] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
 - [ ] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
 - [ ] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2

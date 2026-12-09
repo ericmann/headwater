@@ -355,3 +355,47 @@ async fn genesis2_route_serves_v2_and_404s_on_v1() {
     let (status, _) = call(&r.router, get("/v1/genesis2")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn content_types_are_matched_exactly() {
+    use hw_types::canon::to_bytes as enc;
+    let r = rig(false);
+    let sealed = {
+        let plain = enc(&reg(1));
+        let s = seal()
+            .seal(
+                r.seal_keys.classical_pk(),
+                r.seal_keys.kem_pk(),
+                &plain,
+                &[3; 32],
+                &[4; 32],
+                &[5; 12],
+            )
+            .unwrap();
+        enc(&s)
+    };
+    // The exact `Sealed` type opens it; a longer type (a prefix match would accept) is read
+    // as a plain envelope, which these bytes are not.
+    let (ok, _) = call(
+        &r.router,
+        post("/v1/submit", "application/x-hw-sealed", sealed.clone()),
+    )
+    .await;
+    assert_eq!(ok, StatusCode::ACCEPTED);
+    for other in [
+        "application/x-hw-sealed-extra",
+        "application/x-hw-sealed; q=1",
+    ] {
+        let (status, body) = call(&r.router, post("/v1/submit", other, sealed.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{other}");
+        assert_eq!(body, b"E_MALFORMED", "{other}");
+    }
+    // A `Sealed2` type on a version-1 domain is the wrong form.
+    let (status, body) = call(
+        &r.router,
+        post("/v1/submit", "application/x-hw-sealed2", sealed),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body, b"E_ALGORITHM");
+}
