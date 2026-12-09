@@ -33,7 +33,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
 - [x] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
 - [x] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
-- [~] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
+- [x] P2-07 The cnsa topology: compose file, overrides, demo.sh and the demo environments
 - [ ] P2-08 Scenario S22: the first scenario again, on the larger set
 - [ ] P2-09 Scenario S23: a domain accepts only what its genesis names
 - [ ] P2-10 Scenario S24: quantum day on the larger set
@@ -172,3 +172,7 @@ GET /v1/health gains genesis_version, algorithms, retirements, quantum_day_effec
 ### P2-06 — af02896
 
 hw quantum-day schedule and hw governance quantum-day take --algs (names in the Chain role or decimal ids; default = domain's classical algs via governance::default_affected); hw evidence verify infers the ordering row from the key length, --ordering-alg overrides, unknown length/name is exit 2; hw link writes DomainLink2 for a version-2 peer genesis (file named genesis2.bin or served at /v1/genesis2). Old function signatures kept with _with/_for variants. Tests: governance.rs (4), cli.rs (4), network_cli.rs (2). Guide 11 updated. Targeted tests + clippy green; full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-07 — ba02736
+
+Topology::Cnsa, deploy/compose.cnsa.yaml (profile defaults to cnsa), demo.sh cnsa branch + deploy/scenarios/<id>.compose.yaml override after topology file, InProcEnv via Config::layered + Sequencer::with_domain (S1-S21 goldens/scenarios tests still pass), DemoEnv::domain_genesis/submit_sealed_raw defaults + InProcEnv overrides, NetEnv::domain_genesis default; governance::quantum_day_envelope uses domain_genesis. Tests: demo_runner, demo_script (3), inproc_cnsa (2), repo_docs (3). By hand the cnsa compose stack came up and hw status showed genesis_version=2, ml-dsa-87/p384 lists; down -v run. NOT done: DOMAIN_SETTINGS for NetInProcEnv + net_inproc test, HTTP envs reading /v1/genesis2 first (S26/P2-12 and compose scenarios need them). Full verify skipped (cap). Manual check: none; covered by ./scripts/preflight.sh
