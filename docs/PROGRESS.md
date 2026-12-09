@@ -29,7 +29,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [-] P1-11 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Config keys and profiles
 - [x] P2-02 Sequencer: genesis version by configuration
-- [~] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
+- [x] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
 - [ ] P2-04 Participant: DomainParams from the domain, sealing by genesis, root algorithm per party
 - [ ] P2-05 Participant API and hw status: algorithms, retirements, link ordering algorithms
 - [ ] P2-06 hw CLI: --algs, evidence verify by key length, DomainLink2
@@ -156,3 +156,7 @@ Eight keys added (algs.profile/ordering/governance/seal, genesis.version/root_al
 ### P2-02 — a8d7788
 
 Sequencer writes genesis v1 or v2 by config: make_domain_genesis/genesis_version/key_rows, SealKeys V1|V2, Sequencer holds DomainGenesis (domain_genesis(); with_domain/restore_domain; v1 constructors unchanged), boot.rs stores genesis.bin or genesis2.bin (both present is refused), seal.key length follows the seal row (112 for p384+ml-kem-1024), GET /v1/genesis (404 on v2) and GET /v1/genesis2 (404 on v1); binary refuses to start before listening with messages naming genesis.version / genesis.root_algs / genesis.static_algs / algs.seal. SequencerLink::genesis_versioned() defaulted method; InMemoryLink answers real version. hw governance init/load_members by governance alg. Guide + docs/api.md route entries added (api test demands it). Tests: sequencer core/boot/http/start_refusal. Verify: compose steps green; workspace test step hit the 40 minute cap (known slow suite); targeted tests green. Sealed body on v2 domain is E_ALGORITHM until P2-03. Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-03 — 63ebe8a
+
+Sequencer::submit_form(body, SealedForm::{Plain,Sealed,Sealed2}); submit_bytes(bool) kept as wrapper. HTTP maps content types exactly. v1 domain opens Sealed (0.3 path), v2 opens Sealed2 via registry::seal2(seal_alg); wrong form and wrong alg are E_ALGORITHM, bad open is E_MALFORMED, nothing queued; undecodable DomainLink2 (unsorted list) is E_MALFORMED. Tests: sealed2.rs (7), http content_types_are_matched_exactly. Guide submit line updated. Verify note: kukulu_verify workspace test step hits its 40 min cap on this host (hw-cli tests dominate); compose steps green; touched crates' tests run directly green. Manual check: none; covered by ./scripts/preflight.sh
