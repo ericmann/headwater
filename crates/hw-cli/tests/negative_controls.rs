@@ -774,3 +774,108 @@ fn negative_s12_e2() {
     }));
     assert_control("S12", "S12-E2", rules);
 }
+
+// ---- S20 ------------------------------------------------------------------------------
+
+/// Report the `n`-th (from 0) `E_CHOICE_FAILED` entry of the feed as accepted.
+fn accept_the_nth_choice_failure(n: usize) -> Rules {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(move |batches| {
+        let entry = batches
+            .iter_mut()
+            .flat_map(|b| b.entries.iter_mut())
+            .filter(|e| e.outcome == code(Reject::ChoiceFailed))
+            .nth(n);
+        if let Some(e) = entry {
+            e.outcome = Outcome::Accepted.to_u8();
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s20_e1() {
+    // Participant c, the observer of the proposal's id, shows the first id twice.
+    let mut rules = Rules::default();
+    let mut first = None;
+    let mut reads = 0;
+    rules.contracts.push(Box::new(move |who, list| {
+        if who != Who::C {
+            return;
+        }
+        let Some(p) = list.iter_mut().find(|c| c.template == "Proposal") else {
+            return;
+        };
+        reads += 1;
+        match first {
+            None => first = Some(p.id),
+            // The two reads of the second step.
+            Some(id) if reads == 3 || reads == 4 => p.id = id,
+            Some(_) => {}
+        }
+    }));
+    assert_control("S20", "S20-E1", rules);
+}
+
+#[test]
+fn negative_s20_e2() {
+    let mut rules = Rules::default();
+    rules.evidence.push(Box::new(|who, evidence| {
+        if who == Who::B
+            && let Some(e) = evidence
+        {
+            e.attestation[0] ^= 1;
+        }
+    }));
+    assert_control("S20", "S20-E2", rules);
+}
+
+#[test]
+fn negative_s20_e3() {
+    assert_control("S20", "S20-E3", accept_the_nth_choice_failure(0));
+}
+
+#[test]
+fn negative_s20_e4() {
+    assert_control("S20", "S20-E4", accept_the_nth_choice_failure(1));
+}
+
+#[test]
+fn negative_s20_e5() {
+    assert_control("S20", "S20-E5", accept_the_nth_choice_failure(2));
+}
+
+#[test]
+fn negative_s20_e6() {
+    // The Iou the executed proposal issued is not there.
+    let mut rules = Rules::default();
+    rules.contracts.push(Box::new(|who, list| {
+        if who == Who::C {
+            list.retain(|c| c.template != "Iou");
+        }
+    }));
+    assert_control("S20", "S20-E6", rules);
+}
+
+#[test]
+fn negative_s20_e7() {
+    // The last submission of the feed is shown with two authorizations.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        let last = batches
+            .iter_mut()
+            .flat_map(|b| b.entries.iter_mut())
+            .filter_map(|e| match &mut e.envelope {
+                Envelope::Submission(s) => Some(s),
+                _ => None,
+            })
+            .last();
+        if let Some(s) = last
+            && s.authorizations.len() == 1
+        {
+            let again = s.authorizations[0].clone();
+            s.authorizations.push(again);
+        }
+    }));
+    assert_control("S20", "S20-E7", rules);
+}

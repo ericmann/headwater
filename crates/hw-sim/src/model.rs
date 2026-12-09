@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! An independent model of ledger state, written from `docs/protocol.md` (sections 4,
-//! 6.1, 9 and 10). It sees only what a replica sees: each sequenced entry with the
+//! 6.1, 9, 10, 14 and 15). It sees only what a replica sees: each sequenced entry with the
 //! outcome the ledger gave it. It never calls the ledger crate, so a mistake in the
 //! ledger cannot hide in the model too.
 
 use hw_contracts::iou::{IouArgs, TransferArgs};
-use hw_contracts::proposal::{Action, MemberArg};
+use hw_contracts::proposal::{Action, MemberArg, RenewArg};
+use hw_contracts::swap::SwapArgs;
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_crypto::hash::h;
+use hw_types::batch::Evidence;
 use hw_types::canon::{Decode, Writer, from_bytes};
-use hw_types::ids::{ContractId, DelegationId, PartyId, SubmissionId};
+use hw_types::contract::Contract;
+use hw_types::genesis::Genesis;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{
-    Authorization, Command, DelegationKind, Envelope, LaneStatus, Scope, Submission,
+    Authorization, Command, DelegationKind, DomainLink, Envelope, Inbound, LaneStatus, Scope,
+    Submission,
 };
 use hw_types::reject::{Outcome, Reject};
 use hw_types::tags;
@@ -72,6 +77,13 @@ pub enum ModelContract {
         expires_at: u64,
         approvals: Vec<PartyId>,
     },
+    Swap {
+        party_a: PartyId,
+        party_b: PartyId,
+        iou_a: ContractId,
+        iou_b: ContractId,
+        expires_at: u64,
+    },
 }
 
 /// An active `Iou`.
@@ -83,6 +95,32 @@ pub struct IouView {
     pub amount: u64,
 }
 
+/// PROTO 14.2: what a domain holds about one peer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelLink {
+    pub ordering_pk: Vec<u8>,
+    pub inbound: Inbound,
+    pub active: bool,
+    /// The nonces of every accepted record for the peer.
+    pub nonces: BTreeSet<[u8; 16]>,
+}
+
+/// PROTO 15: how a target decided a reassignment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decision {
+    Assigned,
+    Refused,
+}
+
+/// A contract that has left this domain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub id: ContractId,
+    pub contract: ModelContract,
+    pub created_at: u64,
+    pub target: DomainId,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Model {
     parties: BTreeSet<PartyId>,
@@ -92,6 +130,14 @@ pub struct Model {
     issued: BTreeMap<PartyId, u64>,
     redeemed: BTreeMap<PartyId, u64>,
     last_record_time: u64,
+    /// When each active contract was created (on whichever domain that was).
+    created: BTreeMap<ContractId, u64>,
+    links: BTreeMap<DomainId, ModelLink>,
+    outbound: BTreeMap<ReassignmentId, Moved>,
+    inbound: BTreeMap<ReassignmentId, Decision>,
+    /// `Iou` amounts that arrived from, and left for, other domains, per issuer.
+    arrived: BTreeMap<PartyId, u64>,
+    departed: BTreeMap<PartyId, u64>,
 }
 
 fn decode<T: Decode>(bytes: &[u8]) -> Option<T> {
@@ -103,6 +149,69 @@ fn party_id(root_alg: u8, root_pk: &[u8]) -> PartyId {
     let mut w = Writer::new();
     w.u8(root_alg).bytes(root_pk);
     PartyId(h(tags::PARTY_ID, &w.finish()))
+}
+
+/// `H("hw/domain/v1", canonical Genesis)`.
+pub fn domain_id(genesis: &Genesis) -> DomainId {
+    let mut w = Writer::new();
+    w.str(&genesis.domain_label)
+        .u8(genesis.ordering_alg)
+        .bytes(&genesis.ordering_pk)
+        .array(&genesis.seal_x25519_pk)
+        .bytes(&genesis.seal_mlkem_pk)
+        .count(genesis.governance.len());
+    for member in &genesis.governance {
+        w.bytes(member);
+    }
+    w.u32(genesis.threshold).u64(genesis.created_at);
+    DomainId(h(tags::DOMAIN, &w.finish()))
+}
+
+/// PROTO 15: `H("hw/contract/v1", canonical Contract)`, fields in the order PROTO 10
+/// lists them, sets in ascending order.
+pub fn contract_digest(c: &Contract) -> [u8; 32] {
+    let mut w = Writer::new();
+    w.array(&c.id.0).str(&c.template).bytes(&c.args);
+    for set in [&c.signatories, &c.observers] {
+        w.count(set.len());
+        for party in set {
+            w.array(&party.0);
+        }
+    }
+    w.u64(c.created_at);
+    h(tags::CONTRACT, &w.finish())
+}
+
+/// PROTO 15: `H("hw/reassign-id/v1", S || T || contract_id || u64(t_u))`.
+pub fn reassignment_id(
+    source: &DomainId,
+    target: &DomainId,
+    contract: &ContractId,
+    t_u: u64,
+) -> ReassignmentId {
+    let mut w = Writer::new();
+    w.array(&source.0)
+        .array(&target.0)
+        .array(&contract.0)
+        .u64(t_u);
+    ReassignmentId(h(tags::REASSIGN_ID, &w.finish()))
+}
+
+/// The reassignment a `Reclaim`'s evidence names: the `Assign` it proves, and inside
+/// that the evidence of the `Unassign`.
+pub fn reclaimed_id(refusal: &Evidence) -> Option<ReassignmentId> {
+    let Envelope::Submission(s) = &refusal.entry.envelope else {
+        return None;
+    };
+    let Command::Assign { contract, evidence } = &s.command else {
+        return None;
+    };
+    Some(reassignment_id(
+        &evidence.header.domain,
+        &refusal.header.domain,
+        &contract.id,
+        evidence.entry.record_time,
+    ))
 }
 
 /// `H("hw/contract-id/v1", submission_id || u32(create index))`.
@@ -165,12 +274,105 @@ impl Model {
             Envelope::QuantumDay(q) if accepted => {
                 self.quantum_day = Some(q.effective_record_time);
             }
-            Envelope::Submission(s) => self.observe_submission(s, outcome),
+            Envelope::DomainLink(l) if accepted => self.observe_link(l),
+            Envelope::Submission(s) => self.observe_submission(record_time, s, outcome),
             _ => {}
         }
     }
 
-    fn observe_submission(&mut self, s: &Submission, outcome: Outcome) {
+    /// PROTO 14.2: an accepted record replaces the peer's entry; an unlinking one keeps
+    /// the ordering key.
+    fn observe_link(&mut self, l: &DomainLink) {
+        let peer = domain_id(&l.peer_genesis);
+        let mut nonces = self
+            .links
+            .remove(&peer)
+            .map(|link| link.nonces)
+            .unwrap_or_default();
+        nonces.insert(l.nonce);
+        self.links.insert(
+            peer,
+            ModelLink {
+                ordering_pk: l.peer_genesis.ordering_pk.clone(),
+                inbound: l.inbound,
+                active: l.active,
+                nonces,
+            },
+        );
+    }
+
+    /// PROTO 15: the effects of the three reassignment commands.
+    fn observe_reassignment(&mut self, record_time: u64, s: &Submission, outcome: Outcome) {
+        match &s.command {
+            Command::Unassign {
+                contract_id: target_id,
+                target,
+                ..
+            } if outcome == Outcome::Accepted => {
+                let Some(contract) = self.contracts.remove(target_id) else {
+                    return;
+                };
+                if let ModelContract::Iou { issuer, amount, .. } = &contract {
+                    *self.departed.entry(*issuer).or_insert(0) += amount;
+                }
+                let id = reassignment_id(&s.domain, target, target_id, record_time);
+                let created_at = self.created.remove(target_id).unwrap_or(0);
+                self.outbound.insert(
+                    id,
+                    Moved {
+                        id: *target_id,
+                        contract,
+                        created_at,
+                        target: *target,
+                    },
+                );
+            }
+            Command::Assign { contract, evidence } => {
+                let id = reassignment_id(
+                    &evidence.header.domain,
+                    &s.domain,
+                    &contract.id,
+                    evidence.entry.record_time,
+                );
+                match outcome {
+                    Outcome::Accepted => {
+                        self.inbound.insert(id, Decision::Assigned);
+                        if let Some(a) = decode::<IouArgs>(&contract.args) {
+                            *self.arrived.entry(a.issuer).or_insert(0) += a.amount;
+                            self.contracts.insert(
+                                contract.id,
+                                ModelContract::Iou {
+                                    issuer: a.issuer,
+                                    owner: a.owner,
+                                    amount: a.amount,
+                                },
+                            );
+                            self.created.insert(contract.id, contract.created_at);
+                        }
+                    }
+                    // Only step 6 gives an `Assign` this code, and it records a refusal.
+                    Outcome::Rejected(Reject::QuantumDay) => {
+                        self.inbound.insert(id, Decision::Refused);
+                    }
+                    Outcome::Rejected(_) => {}
+                }
+            }
+            Command::Reclaim { evidence } if outcome == Outcome::Accepted => {
+                let Some(moved) = reclaimed_id(evidence).and_then(|id| self.outbound.remove(&id))
+                else {
+                    return;
+                };
+                if let ModelContract::Iou { issuer, amount, .. } = &moved.contract {
+                    *self.arrived.entry(*issuer).or_insert(0) += amount;
+                }
+                self.contracts.insert(moved.id, moved.contract);
+                self.created.insert(moved.id, moved.created_at);
+            }
+            _ => {}
+        }
+    }
+
+    fn observe_submission(&mut self, record_time: u64, s: &Submission, outcome: Outcome) {
         let rejection = match outcome {
             Outcome::Accepted => None,
             Outcome::Rejected(r) => Some(r),
@@ -213,6 +415,11 @@ impl Model {
         }
         if rejection.is_none() {
             self.apply_command(&s.submission_id, &s.command);
+        }
+        self.observe_reassignment(record_time, s, outcome);
+        // Whatever the transaction created came into being at its record time.
+        for id in self.contracts.keys() {
+            self.created.entry(*id).or_insert(record_time);
         }
     }
 
@@ -260,6 +467,20 @@ impl Model {
                         );
                     }
                 }
+                "Swap" => {
+                    if let Some(a) = decode::<SwapArgs>(args) {
+                        self.create(
+                            sid,
+                            ModelContract::Swap {
+                                party_a: a.party_a,
+                                party_b: a.party_b,
+                                iou_a: a.iou_a,
+                                iou_b: a.iou_b,
+                                expires_at: a.expires_at,
+                            },
+                        );
+                    }
+                }
                 _ => {}
             },
             Command::Exercise {
@@ -272,6 +493,8 @@ impl Model {
                 };
                 self.exercise(sid, target, &contract, choice, args);
             }
+            // Not template interpretation: see `observe_reassignment`.
+            Command::Unassign { .. } | Command::Assign { .. } | Command::Reclaim { .. } => {}
         }
     }
 
@@ -394,6 +617,66 @@ impl Model {
             (ModelContract::Proposal { .. }, "Expire") => {
                 self.contracts.remove(target);
             }
+            (
+                ModelContract::Proposal {
+                    treasury,
+                    treasury_party,
+                    members,
+                    threshold,
+                    proposer,
+                    owner,
+                    amount,
+                    ..
+                },
+                "Renew",
+            ) => {
+                if let Some(renew) = decode::<RenewArg>(args) {
+                    self.contracts.remove(target);
+                    self.contracts.insert(
+                        contract_id(sid, 0),
+                        ModelContract::Proposal {
+                            treasury: *treasury,
+                            treasury_party: *treasury_party,
+                            members: members.clone(),
+                            threshold: *threshold,
+                            proposer: *proposer,
+                            owner: *owner,
+                            amount: *amount,
+                            expires_at: renew.expires_at,
+                            approvals: Vec::new(),
+                        },
+                    );
+                }
+            }
+            (
+                ModelContract::Swap {
+                    party_a,
+                    party_b,
+                    iou_a,
+                    iou_b,
+                    ..
+                },
+                "Settle",
+            ) => {
+                self.contracts.remove(target);
+                // The two transfers create in this order, in one transaction.
+                for (index, (leg, new_owner)) in
+                    [(iou_a, party_b), (iou_b, party_a)].into_iter().enumerate()
+                {
+                    if let Some(ModelContract::Iou { issuer, amount, .. }) =
+                        self.contracts.remove(leg)
+                    {
+                        self.contracts.insert(
+                            contract_id(sid, index as u32),
+                            ModelContract::Iou {
+                                issuer,
+                                owner: *new_owner,
+                                amount,
+                            },
+                        );
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -503,8 +786,54 @@ impl Model {
         self.redeemed.get(issuer).copied().unwrap_or(0)
     }
 
-    /// What `issuer` has issued and not redeemed.
+    /// The `Iou` amounts of `issuer` that are active on this domain: issued here or
+    /// arrived, less redeemed here or departed.
     pub fn supply(&self, issuer: &PartyId) -> u64 {
-        self.issued(issuer).saturating_sub(self.redeemed(issuer))
+        self.issued(issuer)
+            .saturating_add(self.arrived.get(issuer).copied().unwrap_or(0))
+            .saturating_sub(self.redeemed(issuer))
+            .saturating_sub(self.departed.get(issuer).copied().unwrap_or(0))
+    }
+
+    pub fn link(&self, peer: &DomainId) -> Option<&ModelLink> {
+        self.links.get(peer)
+    }
+
+    pub fn links(&self) -> &BTreeMap<DomainId, ModelLink> {
+        &self.links
+    }
+
+    pub fn outbound(&self) -> &BTreeMap<ReassignmentId, Moved> {
+        &self.outbound
+    }
+
+    pub fn inbound(&self) -> &BTreeMap<ReassignmentId, Decision> {
+        &self.inbound
+    }
+
+    /// The `Contract` record of an active `Iou`, as PROTO 10 defines it (the only
+    /// template that can be reassigned).
+    pub fn contract_record(&self, id: &ContractId) -> Option<Contract> {
+        let ModelContract::Iou {
+            issuer,
+            owner,
+            amount,
+        } = self.contracts.get(id)?
+        else {
+            return None;
+        };
+        let args = IouArgs {
+            issuer: *issuer,
+            owner: *owner,
+            amount: *amount,
+        };
+        Some(Contract {
+            id: *id,
+            template: "Iou".into(),
+            args: args.to_bytes(),
+            signatories: BTreeSet::from([*issuer]),
+            observers: BTreeSet::from([*owner]),
+            created_at: self.created.get(id).copied()?,
+        })
     }
 }

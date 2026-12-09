@@ -15,11 +15,16 @@ pub mod runner;
 pub mod workload;
 pub mod world;
 
-pub use faults::{Fault, FaultPlan, Planned};
+pub use faults::{AssignFault, Fault, FaultPlan, Planned};
 pub use invariants::NodeView;
-pub use model::{IouView, LaneKind, Model, ModelContract, ModelLane, contract_id};
-pub use oracle::{Expect, expect};
+pub use model::{
+    Decision, IouView, LaneKind, Model, ModelContract, ModelLane, ModelLink, Moved, contract_id,
+};
+pub use oracle::{
+    AssignClaim, Expect, LinkClaim, ReclaimClaim, UnassignClaim, expect, expect_assign,
+    expect_link, expect_reclaim, expect_unassign,
+};
 pub use rng::SimRng;
-pub use runner::{FaultRecord, Intent, Params, RunResult, Violation, run};
-pub use workload::{Directory, Generator, Step, StepKind};
+pub use runner::{DomainLog, FaultRecord, Intent, Params, RunResult, Violation, run};
+pub use workload::{Directory, Forgery, Generator, Move, Network, Step, StepKind};
 pub use world::{SimLink, World};

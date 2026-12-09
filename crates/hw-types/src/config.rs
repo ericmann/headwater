@@ -190,6 +190,10 @@ pub struct Bench {
     /// A throughput measurement passes at this fraction of its committed baseline, in
     /// parts per million. ASSUMPTION: tuned in P3-08.
     pub floor_ratio_ppm: u32,
+    /// Domain counts for the scaling measurement.
+    pub domain_sweep: Vec<u32>,
+    /// Round trips per reassignment measurement. Tuned: docs/tuning/reassign-count.md.
+    pub reassign_count: u64,
 }
 
 impl Default for Bench {
@@ -202,6 +206,8 @@ impl Default for Bench {
             target_tps: 10000,
             allow_classical_static: false,
             floor_ratio_ppm: 250000,
+            domain_sweep: vec![1, 2, 3],
+            reassign_count: 400,
         }
     }
 }
@@ -218,6 +224,8 @@ pub struct Sim {
     pub fault_rate_ppm: u32,
     /// Seeds `soak.sh` runs by default. ASSUMPTION: tuned in P2-14.
     pub soak_seeds: u64,
+    /// Domains in a simulated network.
+    pub domains: u32,
 }
 
 impl Default for Sim {
@@ -227,7 +235,78 @@ impl Default for Sim {
             parties: 4,
             fault_rate_ppm: 20000,
             soak_seeds: 10,
+            domains: 3,
         }
+    }
+}
+
+/// The domain a sequencer is.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Domain {
+    /// The `domain_label` written into genesis.
+    pub label: String,
+}
+
+impl Default for Domain {
+    fn default() -> Self {
+        Self {
+            label: "headwater".into(),
+        }
+    }
+}
+
+/// What a participant follows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Participant {
+    /// Comma-separated `label=url` pairs. Empty means the one domain at the
+    /// sequencer URL.
+    pub domains: String,
+}
+
+/// Domain links.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Link {
+    /// The inbound policy a link is written with when none is given: `any` or
+    /// `pq-only`.
+    #[serde(deserialize_with = "inbound_value")]
+    pub inbound: String,
+}
+
+/// The values `link.inbound` takes.
+const INBOUND_VALUES: [&str; 2] = ["any", "pq-only"];
+
+fn inbound_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let v = String::deserialize(d)?;
+    if INBOUND_VALUES.contains(&v.as_str()) {
+        Ok(v)
+    } else {
+        Err(serde::de::Error::custom("link.inbound is any or pq-only"))
+    }
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        Self {
+            inbound: INBOUND_VALUES[0].into(),
+        }
+    }
+}
+
+/// The reassignment orchestrator.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Reassign {
+    /// How long to wait for an unassign to appear in a batch before the reassignment
+    /// is reported as pending, in milliseconds. ASSUMPTION: tuned in P3-06.
+    pub wait_ms: u64,
+}
+
+impl Default for Reassign {
+    fn default() -> Self {
+        Self { wait_ms: 5000 }
     }
 }
 
@@ -245,6 +324,10 @@ pub struct Config {
     pub adversary: Adversary,
     pub bench: Bench,
     pub sim: Sim,
+    pub domain: Domain,
+    pub participant: Participant,
+    pub link: Link,
+    pub reassign: Reassign,
 }
 
 fn parse<T: FromStr>(key: &str, value: &str) -> Result<T, ConfigError> {
@@ -252,6 +335,17 @@ fn parse<T: FromStr>(key: &str, value: &str) -> Result<T, ConfigError> {
         key: key.to_string(),
         value: value.to_string(),
     })
+}
+
+fn parse_list(key: &str, value: &str) -> Result<Vec<u32>, ConfigError> {
+    value.split(',').map(|part| parse(key, part)).collect()
+}
+
+fn join(list: &[u32]) -> String {
+    list.iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn parse_bool(key: &str, value: &str) -> Result<bool, ConfigError> {
@@ -298,6 +392,13 @@ impl Config {
         "sim.parties",
         "sim.fault_rate_ppm",
         "sim.soak_seeds",
+        "domain.label",
+        "participant.domains",
+        "link.inbound",
+        "reassign.wait_ms",
+        "bench.domain_sweep",
+        "bench.reassign_count",
+        "sim.domains",
     ];
 
     /// Parse a TOML document. Missing keys keep their defaults; unknown keys are an error.
@@ -330,13 +431,7 @@ impl Config {
             "bench.duration_secs" => self.bench.duration_secs.to_string(),
             "bench.warmup_secs" => self.bench.warmup_secs.to_string(),
             "bench.parties" => self.bench.parties.to_string(),
-            "bench.lane_sweep" => self
-                .bench
-                .lane_sweep
-                .iter()
-                .map(|n| n.to_string())
-                .collect::<Vec<_>>()
-                .join(","),
+            "bench.lane_sweep" => join(&self.bench.lane_sweep),
             "bench.target_tps" => self.bench.target_tps.to_string(),
             "bench.allow_classical_static" => self.bench.allow_classical_static.to_string(),
             "bench.floor_ratio_ppm" => self.bench.floor_ratio_ppm.to_string(),
@@ -344,6 +439,13 @@ impl Config {
             "sim.parties" => self.sim.parties.to_string(),
             "sim.fault_rate_ppm" => self.sim.fault_rate_ppm.to_string(),
             "sim.soak_seeds" => self.sim.soak_seeds.to_string(),
+            "domain.label" => self.domain.label.clone(),
+            "participant.domains" => self.participant.domains.clone(),
+            "link.inbound" => self.link.inbound.clone(),
+            "reassign.wait_ms" => self.reassign.wait_ms.to_string(),
+            "bench.domain_sweep" => join(&self.bench.domain_sweep),
+            "bench.reassign_count" => self.bench.reassign_count.to_string(),
+            "sim.domains" => self.sim.domains.to_string(),
             _ => return None,
         };
         Some(v)
@@ -380,13 +482,7 @@ impl Config {
             "bench.duration_secs" => self.bench.duration_secs = parse(key, value)?,
             "bench.warmup_secs" => self.bench.warmup_secs = parse(key, value)?,
             "bench.parties" => self.bench.parties = parse(key, value)?,
-            "bench.lane_sweep" => {
-                let mut v = Vec::new();
-                for part in value.split(',') {
-                    v.push(parse::<u32>(key, part)?);
-                }
-                self.bench.lane_sweep = v;
-            }
+            "bench.lane_sweep" => self.bench.lane_sweep = parse_list(key, value)?,
             "bench.target_tps" => self.bench.target_tps = parse(key, value)?,
             "bench.allow_classical_static" => {
                 self.bench.allow_classical_static = parse_bool(key, value)?
@@ -396,6 +492,21 @@ impl Config {
             "sim.parties" => self.sim.parties = parse(key, value)?,
             "sim.fault_rate_ppm" => self.sim.fault_rate_ppm = parse(key, value)?,
             "sim.soak_seeds" => self.sim.soak_seeds = parse(key, value)?,
+            "domain.label" => self.domain.label = value.to_string(),
+            "participant.domains" => self.participant.domains = value.to_string(),
+            "link.inbound" => {
+                if !INBOUND_VALUES.contains(&value) {
+                    return Err(ConfigError::BadValue {
+                        key: key.to_string(),
+                        value: value.to_string(),
+                    });
+                }
+                self.link.inbound = value.to_string();
+            }
+            "reassign.wait_ms" => self.reassign.wait_ms = parse(key, value)?,
+            "bench.domain_sweep" => self.bench.domain_sweep = parse_list(key, value)?,
+            "bench.reassign_count" => self.bench.reassign_count = parse(key, value)?,
+            "sim.domains" => self.sim.domains = parse(key, value)?,
             _ => return Err(ConfigError::UnknownKey(key.to_string())),
         }
         Ok(())

@@ -4,11 +4,16 @@
 //! Every weight and bound is a named constant here or comes from `Config`; none of them
 //! is a SPEC 5 tunable.
 
-use crate::model::{LaneKind, Model, ModelContract};
+use crate::model::{LaneKind, Model, ModelContract, reassignment_id};
+use crate::oracle::{
+    AssignClaim, Expect, LinkClaim, ReclaimClaim, UnassignClaim, expect, expect_assign,
+    expect_link, expect_reclaim, expect_unassign,
+};
 use crate::rng::SimRng;
 use hw_types::config::Config;
-use hw_types::ids::{ContractId, DelegationId, PartyId};
-use hw_types::records::LaneStatus;
+use hw_types::contract::Contract;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
+use hw_types::records::{Inbound, LaneStatus};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Microseconds per millisecond.
@@ -51,6 +56,28 @@ const QUANTUM_DAY_MARGIN_MS: u64 = 2_000;
 const MIGRATION_PRIORITY_PPM: u32 = 800_000;
 /// Bytes of a malformed submission, at most.
 const MAX_MALFORMED_BYTES: u64 = 64;
+/// A new link record accepts only post-quantum moves this often, in parts per million.
+const PQ_ONLY_PPM: u32 = 200_000;
+/// A link record is short of approvals this often.
+const SHORT_LINK_PPM: u32 = 100_000;
+/// An `Assign` carries tampered evidence this often.
+const TAMPERED_PPM: u32 = 80_000;
+/// An `Assign` of a contract already on the target is made from a second attestation by
+/// the source's own key this often.
+const SECOND_COPY_PPM: u32 = 400_000;
+/// How many times likelier a stakeholder is than a stranger to present an `Assign`.
+const STAKEHOLDER_WEIGHT: usize = 12;
+/// How many times likelier an undecided reassignment is to be presented than a decided
+/// one.
+const UNDECIDED_WEIGHT: usize = 8;
+/// How many times likelier a linked target is than an unlinked one for an `Unassign`.
+const LINKED_WEIGHT: usize = 5;
+/// At most this many swaps are open at once on a domain.
+const MAX_SWAPS: usize = 3;
+/// A swap's expiry, far enough off that most settle in time.
+const SWAP_EXPIRY_MS: u64 = 60_000;
+/// A renewed proposal's new expiry.
+const RENEW_EXPIRY_MS: u64 = 3_600_000;
 
 /// What one step does, without its arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -72,10 +99,21 @@ pub enum StepKind {
     RevokedLane,
     ClassicalAfterCutover,
     MalformedBytes,
+    Link,
+    Unlink,
+    Relink,
+    Relay,
+    Unassign,
+    Assign,
+    Reclaim,
+    SwapCreate,
+    Settle,
+    Renew,
 }
 
 impl StepKind {
-    pub const ALL: [StepKind; 17] = [
+    /// The kinds that act on one domain alone.
+    pub const LOCAL: [StepKind; 17] = [
         StepKind::RegisterParty,
         StepKind::CreateLanes,
         StepKind::IssueIou,
@@ -94,6 +132,36 @@ impl StepKind {
         StepKind::ClassicalAfterCutover,
         StepKind::MalformedBytes,
     ];
+
+    /// The kinds drawn only in a world of several domains, so that one-domain runs stay
+    /// as they were.
+    pub const NETWORK: [StepKind; 10] = [
+        StepKind::Link,
+        StepKind::Unlink,
+        StepKind::Relink,
+        StepKind::Relay,
+        StepKind::Unassign,
+        StepKind::Assign,
+        StepKind::Reclaim,
+        StepKind::SwapCreate,
+        StepKind::Settle,
+        StepKind::Renew,
+    ];
+
+    /// Every kind: `LOCAL`, then `NETWORK`.
+    pub const ALL: [StepKind; 27] = {
+        let mut all = [StepKind::Link; 27];
+        let mut i = 0;
+        while i < 17 {
+            all[i] = StepKind::LOCAL[i];
+            i += 1;
+        }
+        while i < 27 {
+            all[i] = StepKind::NETWORK[i - 17];
+            i += 1;
+        }
+        all
+    };
 
     /// A step the ledger is expected to reject (or the sequencer to refuse).
     pub fn is_invalid(self) -> bool {
@@ -128,6 +196,16 @@ impl StepKind {
             StepKind::RevokedLane => 2,
             StepKind::ClassicalAfterCutover => 3,
             StepKind::MalformedBytes => 2,
+            StepKind::Link => 12,
+            StepKind::Unlink => 1,
+            StepKind::Relink => 4,
+            StepKind::Relay => 16,
+            StepKind::Unassign => 12,
+            StepKind::Assign => 18,
+            StepKind::Reclaim => 9,
+            StepKind::SwapCreate => 6,
+            StepKind::Settle => 8,
+            StepKind::Renew => 6,
         }
     }
 }
@@ -220,6 +298,555 @@ pub enum Step {
     MalformedBytes {
         bytes: Vec<u8>,
     },
+    /// This domain's governance records `peer` (PROTO 14.2).
+    Link {
+        peer: usize,
+        inbound: Inbound,
+        nonce: [u8; 16],
+        short_of_approvals: bool,
+    },
+    /// The same, with `active` false.
+    Unlink {
+        peer: usize,
+        nonce: [u8; 16],
+    },
+    /// The same, for a peer that was unlinked.
+    Relink {
+        peer: usize,
+        inbound: Inbound,
+        nonce: [u8; 16],
+    },
+    /// The registration of a party of domain `from` is relayed here.
+    Relay {
+        party: PartyId,
+        from: usize,
+    },
+    Unassign {
+        actor: PartyId,
+        contract: ContractId,
+        target: usize,
+    },
+    /// Present here the unassign that began `reassignment`, on a named lane.
+    Assign {
+        actor: PartyId,
+        lane: DelegationId,
+        reassignment: ReassignmentId,
+        forgery: Option<Forgery>,
+    },
+    /// Present here, on the source, an `Assign` the target decided or turned down.
+    Reclaim {
+        actor: PartyId,
+        lane: DelegationId,
+        reassignment: ReassignmentId,
+    },
+    /// One submission authorized by both parties.
+    SwapCreate {
+        party_a: PartyId,
+        party_b: PartyId,
+        iou_a: ContractId,
+        iou_b: ContractId,
+        expires_at: u64,
+    },
+    Settle {
+        by: PartyId,
+        swap: ContractId,
+        /// The simulated time the step was issued at, in microseconds.
+        at: u64,
+    },
+    Renew {
+        member: PartyId,
+        proposal: ContractId,
+        /// The simulated time the step was issued at, in microseconds.
+        at: u64,
+        expires_at: u64,
+    },
+}
+
+/// A named forgery the workload builds, and tells the oracle about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forgery {
+    /// A bit of the attestation is flipped.
+    Tampered,
+    /// The source's ordering key attests a second unassign of a contract that is
+    /// already on the target: what a dishonest operator can sign (PROTO 14.3).
+    SecondCopy,
+}
+
+/// One reassignment the run has seen begin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Move {
+    pub reassignment: ReassignmentId,
+    pub source: usize,
+    pub target: usize,
+    /// The contract that left, as PROTO 10 defines the record.
+    pub contract: Contract,
+    /// The accepted `Unassign` on the source.
+    pub unassign: SubmissionId,
+    /// Whether every authorization of it used a `Static` lane.
+    pub post_quantum: bool,
+    /// An `Assign` of it that the target refused.
+    pub refused: Option<SubmissionId>,
+    /// An `Assign` of it with any other outcome.
+    pub presented: Option<SubmissionId>,
+}
+
+impl Move {
+    fn stakeholders(&self) -> Vec<PartyId> {
+        self.contract
+            .signatories
+            .iter()
+            .chain(&self.contract.observers)
+            .copied()
+            .collect()
+    }
+}
+
+/// Every domain as the workload sees it, for the kinds that involve two.
+pub struct Network<'a> {
+    /// The domain the step is for.
+    pub at: usize,
+    pub ids: &'a [DomainId],
+    pub models: Vec<&'a Model>,
+    pub dirs: Vec<&'a Directory>,
+    pub moves: &'a [Move],
+}
+
+impl Network<'_> {
+    fn find(&self, reassignment: &ReassignmentId) -> Option<&Move> {
+        self.moves.iter().find(|m| m.reassignment == *reassignment)
+    }
+
+    fn static_lane(&self, lane: &DelegationId) -> bool {
+        self.models[self.at]
+            .lane(lane)
+            .is_some_and(|l| l.kind == LaneKind::Static)
+    }
+
+    /// What the ledger must say about `step`, from the oracle and what the workload
+    /// knows it built.
+    pub fn expect(&self, step: &Step) -> Expect {
+        let model = self.models[self.at];
+        let link = |peer: usize, nonce: [u8; 16], short: bool| {
+            expect_link(
+                model,
+                &LinkClaim {
+                    peer: self.ids[peer],
+                    nonce,
+                    wrong_domain: false,
+                    self_peer: false,
+                    bad_ordering_alg: false,
+                    below_threshold: short,
+                },
+            )
+        };
+        match step {
+            Step::Link {
+                peer,
+                nonce,
+                short_of_approvals,
+                ..
+            } => link(*peer, *nonce, *short_of_approvals),
+            Step::Unlink { peer, nonce } | Step::Relink { peer, nonce, .. } => {
+                link(*peer, *nonce, false)
+            }
+            Step::Unassign {
+                actor,
+                contract,
+                target,
+            } => expect_unassign(
+                model,
+                &UnassignClaim {
+                    contract: *contract,
+                    target: self.ids[*target],
+                    actor: *actor,
+                    target_is_here: *target == self.at,
+                    wrong_digest: false,
+                },
+            ),
+            Step::Assign {
+                actor,
+                lane,
+                reassignment,
+                forgery,
+            } => {
+                let Some(m) = self.find(reassignment) else {
+                    return Expect::Rejected(hw_types::reject::Reject::BadEvidence);
+                };
+                let source = self.ids[m.source];
+                let second = *forgery == Some(Forgery::SecondCopy);
+                let id = if second {
+                    // A second attestation is a reassignment of its own.
+                    reassignment_id(&source, &self.ids[self.at], &m.contract.id, u64::MAX)
+                } else {
+                    m.reassignment
+                };
+                expect_assign(
+                    model,
+                    &AssignClaim {
+                        source,
+                        reassignment: id,
+                        contract: m.contract.id,
+                        stakeholders: m.stakeholders(),
+                        actor: *actor,
+                        // Evidence for another target is bad evidence here.
+                        bad_evidence: *forgery == Some(Forgery::Tampered) || m.target != self.at,
+                        // The forged unassign carries no authorization at all.
+                        post_quantum: (second || m.post_quantum) && self.static_lane(lane),
+                    },
+                    self.dirs[self.at].now(),
+                )
+            }
+            Step::Reclaim {
+                actor,
+                reassignment,
+                ..
+            } => {
+                let Some(m) = self.find(reassignment) else {
+                    return Expect::Rejected(hw_types::reject::Reject::BadEvidence);
+                };
+                expect_reclaim(
+                    model,
+                    &ReclaimClaim {
+                        peer: self.ids[m.target],
+                        reassignment: *reassignment,
+                        actor: *actor,
+                        bad_evidence: false,
+                        refused: m.refused.is_some(),
+                    },
+                )
+            }
+            local => expect(model, local),
+        }
+    }
+
+    /// A party and a lane of the current domain that could present an `Assign`.
+    pub fn presenters(&self) -> Vec<(PartyId, DelegationId)> {
+        self.dirs[self.at]
+            .hosted()
+            .filter(|(p, _)| self.models[self.at].is_registered(p))
+            .flat_map(|(p, _)| self.assign_lanes(p).into_iter().map(move |l| (*p, l)))
+            .collect()
+    }
+
+    /// Open lanes of either kind a party may present an `Assign` on here. A fault leaves
+    /// a `Chain` lane's next key in doubt, so a faulted party offers only `Static` ones.
+    fn assign_lanes(&self, party: &PartyId) -> Vec<DelegationId> {
+        let (model, dir) = (self.models[self.at], self.dirs[self.at]);
+        let now = dir.now();
+        model
+            .lanes_of(party)
+            .into_iter()
+            .filter(|(id, l)| {
+                l.status == LaneStatus::Open
+                    && !l.unknown
+                    && !dir.is_pinned(id)
+                    && !dir.lane_tainted(id)
+                    && (l.kind == LaneKind::Static || !dir.party_tainted(party))
+                    && l.not_before <= now
+                    && now.saturating_add(dir.guard()) <= l.not_after
+                    && l.uses.saturating_add(1) < l.max_uses
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Every concrete step of a network kind that is possible now.
+    fn options(&self, kind: StepKind) -> Vec<Step> {
+        let a = self.at;
+        let (model, dir) = (self.models[a], self.dirs[a]);
+        let peers = || (0..self.ids.len()).filter(|p| *p != a);
+        let mut out = Vec::new();
+        if self.ids.len() < 2 {
+            return out;
+        }
+        match kind {
+            StepKind::Link => {
+                for peer in peers().filter(|p| model.link(&self.ids[*p]).is_none()) {
+                    out.push(Step::Link {
+                        peer,
+                        inbound: Inbound::Any,
+                        nonce: [0; 16],
+                        short_of_approvals: false,
+                    });
+                }
+            }
+            StepKind::Unlink => {
+                for peer in peers().filter(|p| model.link(&self.ids[*p]).is_some_and(|l| l.active))
+                {
+                    out.push(Step::Unlink {
+                        peer,
+                        nonce: [0; 16],
+                    });
+                }
+            }
+            StepKind::Relink => {
+                for peer in peers().filter(|p| {
+                    !dir.link_held(*p) && model.link(&self.ids[*p]).is_some_and(|l| !l.active)
+                }) {
+                    out.push(Step::Relink {
+                        peer,
+                        inbound: Inbound::Any,
+                        nonce: [0; 16],
+                    });
+                }
+            }
+            StepKind::Relay => {
+                for from in peers() {
+                    for (party, _) in self.dirs[from].hosted() {
+                        if self.models[from].is_registered(party)
+                            && !model.is_registered(party)
+                            && dir.host_of(party).is_none()
+                        {
+                            out.push(Step::Relay {
+                                party: *party,
+                                from,
+                            });
+                        }
+                    }
+                }
+            }
+            StepKind::Unassign => {
+                let ready = ready_parties(model, dir);
+                for iou in model.ious() {
+                    if !ready.contains(&iou.owner) || dir.contract_tainted(&iou.id) {
+                        continue;
+                    }
+                    for target in peers() {
+                        let linked = model.link(&self.ids[target]).is_some_and(|l| l.active);
+                        let weight = if linked { LINKED_WEIGHT } else { 1 };
+                        for _ in 0..weight {
+                            out.push(Step::Unassign {
+                                actor: iou.owner,
+                                contract: iou.id,
+                                target,
+                            });
+                        }
+                    }
+                }
+            }
+            StepKind::Assign => {
+                // Not so close to a quantum day that the record time decides.
+                if model
+                    .quantum_day()
+                    .is_some_and(|day| day.abs_diff(dir.now()) <= dir.guard())
+                {
+                    return out;
+                }
+                for m in self.moves.iter().filter(|m| m.target == a) {
+                    if dir.reassignment_tainted(&m.reassignment) {
+                        continue;
+                    }
+                    let stakeholders = m.stakeholders();
+                    for (party, _) in dir.hosted() {
+                        if !model.is_registered(party) {
+                            continue;
+                        }
+                        let mut weight = if stakeholders.contains(party) {
+                            STAKEHOLDER_WEIGHT
+                        } else {
+                            1
+                        };
+                        if !model.inbound().contains_key(&m.reassignment) {
+                            weight *= UNDECIDED_WEIGHT;
+                        }
+                        for lane in self.assign_lanes(party) {
+                            for _ in 0..weight {
+                                out.push(Step::Assign {
+                                    actor: *party,
+                                    lane,
+                                    reassignment: m.reassignment,
+                                    forgery: None,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            StepKind::Reclaim => {
+                for m in self.moves.iter().filter(|m| m.source == a) {
+                    if m.refused.is_none() && m.presented.is_none() {
+                        continue;
+                    }
+                    if dir.reassignment_tainted(&m.reassignment) {
+                        continue;
+                    }
+                    let weight = if m.refused.is_some() {
+                        STAKEHOLDER_WEIGHT
+                    } else {
+                        1
+                    };
+                    for party in ready_parties(model, dir) {
+                        let lanes = usable_lanes(model, dir, &party);
+                        // A faulted party's `Chain` lanes are not relied on.
+                        let lane = lanes.into_iter().find(|id| {
+                            !dir.lane_tainted(id)
+                                && (!dir.party_tainted(&party)
+                                    || model.lane(id).is_some_and(|l| l.kind == LaneKind::Static))
+                        });
+                        if let Some(lane) = lane {
+                            for _ in 0..weight {
+                                out.push(Step::Reclaim {
+                                    actor: party,
+                                    lane,
+                                    reassignment: m.reassignment,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            StepKind::SwapCreate => {
+                let swaps = model
+                    .contracts()
+                    .values()
+                    .filter(|c| matches!(c, ModelContract::Swap { .. }))
+                    .count();
+                if swaps >= MAX_SWAPS {
+                    return out;
+                }
+                let ready = ready_parties(model, dir);
+                let leg = |party: &PartyId| {
+                    model
+                        .ious_of(party)
+                        .into_iter()
+                        .find(|i| !dir.contract_tainted(&i.id))
+                };
+                for a in &ready {
+                    for b in ready.iter().filter(|b| *b != a) {
+                        if let (Some(x), Some(y)) = (leg(a), leg(b)) {
+                            out.push(Step::SwapCreate {
+                                party_a: *a,
+                                party_b: *b,
+                                iou_a: x.id,
+                                iou_b: y.id,
+                                expires_at: dir.now() + SWAP_EXPIRY_MS * MICROS_PER_MS,
+                            });
+                        }
+                    }
+                }
+            }
+            StepKind::Settle => {
+                let ready = ready_parties(model, dir);
+                for (id, c) in model.contracts() {
+                    let ModelContract::Swap {
+                        party_a,
+                        party_b,
+                        iou_a,
+                        iou_b,
+                        expires_at,
+                    } = c
+                    else {
+                        continue;
+                    };
+                    let tainted = [id, iou_a, iou_b]
+                        .into_iter()
+                        .any(|c| dir.contract_tainted(c));
+                    if tainted || expires_at.abs_diff(dir.now()) <= dir.guard() {
+                        continue;
+                    }
+                    for by in [party_a, party_b] {
+                        if ready.contains(by) {
+                            out.push(Step::Settle {
+                                by: *by,
+                                swap: *id,
+                                at: dir.now(),
+                            });
+                        }
+                    }
+                }
+            }
+            StepKind::Renew => {
+                let ready = ready_parties(model, dir);
+                for (id, c) in model.proposals() {
+                    let ModelContract::Proposal {
+                        members,
+                        expires_at,
+                        ..
+                    } = c
+                    else {
+                        continue;
+                    };
+                    if dir.contract_tainted(&id) || expires_at.abs_diff(dir.now()) <= dir.guard() {
+                        continue;
+                    }
+                    for member in members.iter().filter(|m| ready.contains(m)) {
+                        out.push(Step::Renew {
+                            member: *member,
+                            proposal: id,
+                            at: dir.now(),
+                            expires_at: dir.now() + RENEW_EXPIRY_MS * MICROS_PER_MS,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// The values the seed chooses for a network step.
+    fn fill(&self, rng: &mut SimRng, step: Step) -> Step {
+        let mut nonce = [0u8; 16];
+        match step {
+            Step::Link { peer, .. } => {
+                rng.fill(&mut nonce);
+                let inbound = if rng.chance_ppm(PQ_ONLY_PPM) {
+                    Inbound::PqOnly
+                } else {
+                    Inbound::Any
+                };
+                Step::Link {
+                    peer,
+                    inbound,
+                    nonce,
+                    short_of_approvals: rng.chance_ppm(SHORT_LINK_PPM),
+                }
+            }
+            Step::Unlink { peer, .. } => {
+                rng.fill(&mut nonce);
+                Step::Unlink { peer, nonce }
+            }
+            Step::Relink { peer, .. } => {
+                rng.fill(&mut nonce);
+                let inbound = if rng.chance_ppm(PQ_ONLY_PPM) {
+                    Inbound::PqOnly
+                } else {
+                    Inbound::Any
+                };
+                Step::Relink {
+                    peer,
+                    inbound,
+                    nonce,
+                }
+            }
+            Step::Assign {
+                actor,
+                lane,
+                reassignment,
+                ..
+            } => {
+                // A delayed command could still move the contract away in the same batch.
+                let on_target = self.find(&reassignment).is_some_and(|m| {
+                    self.models[self.at].contract(&m.contract.id).is_some()
+                        && !self.dirs[self.at].contract_tainted(&m.contract.id)
+                });
+                let forgery = if on_target && rng.chance_ppm(SECOND_COPY_PPM) {
+                    Some(Forgery::SecondCopy)
+                } else if rng.chance_ppm(TAMPERED_PPM) {
+                    Some(Forgery::Tampered)
+                } else {
+                    None
+                };
+                Step::Assign {
+                    actor,
+                    lane,
+                    reassignment,
+                    forgery,
+                }
+            }
+            other => other,
+        }
+    }
 }
 
 impl Step {
@@ -242,6 +869,16 @@ impl Step {
             Step::RevokedLane { .. } => StepKind::RevokedLane,
             Step::ClassicalAfterCutover { .. } => StepKind::ClassicalAfterCutover,
             Step::MalformedBytes { .. } => StepKind::MalformedBytes,
+            Step::Link { .. } => StepKind::Link,
+            Step::Unlink { .. } => StepKind::Unlink,
+            Step::Relink { .. } => StepKind::Relink,
+            Step::Relay { .. } => StepKind::Relay,
+            Step::Unassign { .. } => StepKind::Unassign,
+            Step::Assign { .. } => StepKind::Assign,
+            Step::Reclaim { .. } => StepKind::Reclaim,
+            Step::SwapCreate { .. } => StepKind::SwapCreate,
+            Step::Settle { .. } => StepKind::Settle,
+            Step::Renew { .. } => StepKind::Renew,
         }
     }
 }
@@ -262,6 +899,8 @@ pub struct Directory {
     /// Parties whose lanes a fault may have put out of step: a participant that repairs a
     /// lane supersedes it, so a step that depends on the lane staying open is not generated.
     tainted_parties: BTreeSet<PartyId>,
+    tainted_reassignments: BTreeSet<ReassignmentId>,
+    held_links: BTreeSet<usize>,
 }
 
 impl Directory {
@@ -323,6 +962,30 @@ impl Directory {
     /// Stop the workload naming `contract`.
     pub fn taint_contract(&mut self, contract: ContractId) {
         self.tainted_contracts.insert(contract);
+    }
+
+    /// Stop the workload presenting `reassignment`: a submission about it may still
+    /// arrive.
+    pub fn taint_reassignment(&mut self, reassignment: ReassignmentId) {
+        self.tainted_reassignments.insert(reassignment);
+    }
+
+    pub fn reassignment_tainted(&self, reassignment: &ReassignmentId) -> bool {
+        self.tainted_reassignments.contains(reassignment)
+    }
+
+    /// Hold off linking `peer` again while a submission that expects it unlinked is on
+    /// its way.
+    pub fn hold_link(&mut self, peer: usize) {
+        self.held_links.insert(peer);
+    }
+
+    pub fn release_link(&mut self, peer: usize) {
+        self.held_links.remove(&peer);
+    }
+
+    pub fn link_held(&self, peer: usize) -> bool {
+        self.held_links.contains(&peer)
     }
 
     pub fn taint_party(&mut self, party: PartyId) {
@@ -419,6 +1082,12 @@ impl Generator {
         self.quantum_day_planned
     }
 
+    /// A quantum day was scheduled on this domain by a fault; the workload schedules no
+    /// second one.
+    pub fn note_quantum_day(&mut self) {
+        self.quantum_day_scheduled = true;
+    }
+
     /// The steps taken so far.
     pub fn steps(&self) -> u64 {
         self.steps
@@ -427,6 +1096,23 @@ impl Generator {
     /// The next step: a kind possible in the model's present state, chosen by weight, with
     /// its arguments. `None` only when nothing at all is possible.
     pub fn next_step(&mut self, rng: &mut SimRng, model: &Model, dir: &Directory) -> Option<Step> {
+        self.choose(rng, model, dir, None)
+    }
+
+    /// `next_step` for domain `network.at` of a world of several, where the network
+    /// kinds are possible too.
+    pub fn next_step_in(&mut self, rng: &mut SimRng, network: &Network<'_>) -> Option<Step> {
+        let (model, dir) = (network.models[network.at], network.dirs[network.at]);
+        self.choose(rng, model, dir, Some(network))
+    }
+
+    fn choose(
+        &mut self,
+        rng: &mut SimRng,
+        model: &Model,
+        dir: &Directory,
+        network: Option<&Network<'_>>,
+    ) -> Option<Step> {
         // A pending quantum day first moves every party to Static lanes.
         if model.quantum_day().is_some()
             && rng.chance_ppm(MIGRATION_PRIORITY_PPM)
@@ -437,7 +1123,10 @@ impl Generator {
         }
         let mut options: Vec<(StepKind, Vec<Step>)> = Vec::new();
         for kind in StepKind::ALL {
-            let steps = self.options(kind, model, dir);
+            let steps = match network {
+                Some(n) if StepKind::NETWORK.contains(&kind) => n.options(kind),
+                _ => self.options(kind, model, dir),
+            };
             if !steps.is_empty() {
                 options.push((kind, steps));
             }
@@ -450,7 +1139,10 @@ impl Generator {
         for (kind, steps) in options {
             if pick < kind.weight() {
                 let at = rng.below(steps.len() as u64) as usize;
-                let step = self.fill(rng, dir, steps[at].clone());
+                let step = match network {
+                    Some(n) if StepKind::NETWORK.contains(&kind) => n.fill(rng, steps[at].clone()),
+                    _ => self.fill(rng, dir, steps[at].clone()),
+                };
                 if matches!(step, Step::ScheduleQuantumDay { .. }) {
                     self.quantum_day_scheduled = true;
                 }
@@ -785,6 +1477,17 @@ impl Generator {
                 }
             }
             StepKind::MalformedBytes => out.push(Step::MalformedBytes { bytes: Vec::new() }),
+            // Network kinds need every domain: `Network::options`.
+            StepKind::Link
+            | StepKind::Unlink
+            | StepKind::Relink
+            | StepKind::Relay
+            | StepKind::Unassign
+            | StepKind::Assign
+            | StepKind::Reclaim
+            | StepKind::SwapCreate
+            | StepKind::Settle
+            | StepKind::Renew => {}
         }
         out
     }

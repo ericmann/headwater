@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | Mirrors @crates/hw-contracts/src/swap.rs@ choice for choice.
+module Swap where
+
+import Iou
+
+-- partyA gives iouA and takes iouB.
+template Swap
+  with
+    partyA : Party
+    partyB : Party
+    iouA : ContractId Iou
+    iouB : ContractId Iou
+    expiresAt : Time
+  where
+    signatory partyA, partyB
+
+    choice Settle : ()
+      with
+        by : Party
+      controller by
+      do
+        assertMsg "not a party to the swap" (by == partyA || by == partyB)
+        now <- getTime
+        assertMsg "lapsed" (now < expiresAt)
+        a <- fetch iouA
+        b <- fetch iouB
+        assertMsg "ownership changed" (a.owner == partyA && b.owner == partyB)
+        _ <- exercise iouA Transfer with newOwner = partyB
+        _ <- exercise iouB Transfer with newOwner = partyA
+        pure ()
+
+    choice Cancel : ()
+      with
+        by : Party
+      controller by
+      do assertMsg "not a party to the swap" (by == partyA || by == partyB)

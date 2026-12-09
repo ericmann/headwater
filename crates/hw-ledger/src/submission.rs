@@ -5,13 +5,14 @@
 use crate::hashes::{command_hash, tx_hash};
 use crate::interpret::interpret;
 use crate::quantum_day::effective_at;
+use crate::reassign;
 use crate::state::{Lane, State};
 use hw_contracts::{Registry, command_scope};
 use hw_crypto::lane_key::commit;
 use hw_crypto::registry::lane_scheme;
 use hw_types::alg::AlgId;
 use hw_types::ids::PartyId;
-use hw_types::records::{Authorization, DelegationKind, LaneStatus, Scope, Submission};
+use hw_types::records::{Authorization, Command, DelegationKind, LaneStatus, Scope, Submission};
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
 
@@ -129,7 +130,15 @@ fn window_and_interpret(state: &mut State, record_time: u64, s: &Submission) -> 
         }
     }
     let authority: BTreeSet<PartyId> = s.authorizations.iter().map(|a| a.party).collect();
-    match interpret(state, record_time, s, &authority) {
+    let interpreted = match &s.command {
+        Command::Create { .. } | Command::Exercise { .. } => {
+            interpret(state, record_time, s, &authority)
+        }
+        Command::Unassign { .. } | Command::Assign { .. } | Command::Reclaim { .. } => {
+            reassign::interpret(state, record_time, s, &authority)
+        }
+    };
+    match interpreted {
         Ok(()) => Outcome::Accepted,
         Err(r) => Outcome::Rejected(r),
     }
@@ -157,15 +166,27 @@ fn window_checks(
     if lane.state.uses > d.max_uses {
         return Err(Reject::MaxUses);
     }
-    quantum_day_check(state, t, lane)?;
+    // Rule 11 does not apply to an `Assign`: its quantum-day gate is PROTO 15.2 step 6,
+    // which records a refusal.
+    if !matches!(s.command, Command::Assign { .. }) {
+        quantum_day_check(state, t, lane)?;
+    }
     scope_check(state, s, &d.scope)
 }
 
 /// Rule 12. A command the registry cannot place (unknown template, inactive or
 /// undecodable contract) is left for interpretation to report.
 fn scope_check(state: &State, s: &Submission, scope: &Scope) -> Result<(), Reject> {
-    let Ok((template, amount)) = command_scope(&Registry::builtin(), &state.contracts, &s.command)
-    else {
+    let placed = match &s.command {
+        Command::Create { .. } | Command::Exercise { .. } => {
+            command_scope(&Registry::builtin(), &state.contracts, &s.command).ok()
+        }
+        // For a reassignment, the template and amount are the moved contract's.
+        Command::Unassign { .. } | Command::Assign { .. } | Command::Reclaim { .. } => {
+            reassign::scope_of(state, &s.command)
+        }
+    };
+    let Some((template, amount)) = placed else {
         return Ok(());
     };
     if !scope.templates.is_empty() && !scope.templates.contains(&template) {

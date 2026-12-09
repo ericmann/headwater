@@ -9,6 +9,11 @@
 //! ```text
 //! machine.<field>
 //! sizes.<mode>.authorization_bytes | core_bytes | envelope_bytes
+//! reassign_sizes.<lane>.<record>_bytes | evidence_<entries>_bytes
+//! reassign_sizes.<lane>.assign_attestation_share_ppm
+//! reassign.<route>.round_trips_per_second | p50_ms | p99_ms
+//! domains.<count>.tps
+//! accumulating.<k>-of-<n>.create_bytes | envelope_bytes | wall_ms
 //! schemes.<identifier>.pk_bytes | sig_bytes
 //! primitives.<scheme>.<sign|verify>.median_ns | p99_ns
 //! inprocess.<mode>.apply_per_second
@@ -33,11 +38,40 @@ struct Section {
     values: &'static [&'static str],
 }
 
-const SECTIONS: [Section; 10] = [
+const SECTIONS: [Section; 14] = [
     Section {
         name: "sizes",
         ids: &["mode"],
         values: &["authorization_bytes", "core_bytes", "envelope_bytes"],
+    },
+    Section {
+        name: "reassign_sizes",
+        ids: &["lane"],
+        values: &[
+            "domain_link_bytes",
+            "unassign_bytes",
+            "evidence_1_bytes",
+            "evidence_16_bytes",
+            "evidence_256_bytes",
+            "assign_bytes",
+            "reclaim_bytes",
+            "assign_attestation_share_ppm",
+        ],
+    },
+    Section {
+        name: "reassign",
+        ids: &["route"],
+        values: &["round_trips_per_second", "p50_ms", "p99_ms"],
+    },
+    Section {
+        name: "domains",
+        ids: &["domains"],
+        values: &["tps"],
+    },
+    Section {
+        name: "accumulating",
+        ids: &["round"],
+        values: &["create_bytes", "envelope_bytes", "wall_ms"],
     },
     Section {
         name: "schemes",

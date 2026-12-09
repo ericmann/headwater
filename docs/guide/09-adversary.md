@@ -1,6 +1,6 @@
 # The adversary
 
-This page covers the adversary model, the escrow that simulates it, each attack of scenario S11 with the rule that defeats it, sealed submissions and what an observer sees with sealing on and off, and the gap that scenario S12 demonstrates: what it is, why this design does not close it, and what would. It explains `PROTO §11` (sealed submissions) and uses `PROTO §4.2`, `PROTO §6.1` and `PROTO §8` for the rules that defeat the attacks. The gap itself is stated in `PROTO §11` and `PROTO §13`.
+This page covers the adversary model, the escrow that simulates it, each attack of scenario S11 with the rule that defeats it, the attacks that exist only between domains (S13 and S16), sealed submissions and what an observer sees with sealing on and off, and the gap that scenario S12 demonstrates: what it is, why this design does not close it, and what would. It explains `PROTO §11` (sealed submissions) and uses `PROTO §4.2`, `PROTO §6.1` and `PROTO §8` for the rules that defeat the attacks. The gap itself is stated in `PROTO §11` and `PROTO §13`.
 
 ## The model
 
@@ -52,6 +52,29 @@ sequenceDiagram
 ```
 
 The last two items of S11 concern the network, not the ledger rules.
+
+## Between domains
+
+A network adds two things to try: a key recovered on one domain used on another, and evidence that the source domain never attested (`PROTO §14`, `PROTO §15`).
+
+### A key from another domain
+
+In S13, with the escrow on, the adversary recovers the key M revealed on `coop` and signs a submission for M's lane on `main` with it. It is rejected with `E_COMMITMENT_MISMATCH` (`S13-E5`, claim C-41): a delegation is bound to one domain, so M's lane on `main` has its own seed and its own commitments, and the recovered key opens none of them. Sending something M did sign for `coop`, its delegation or a submission byte for byte, to `main` is `E_WRONG_DOMAIN` (`S13-E3`, `S13-E4`).
+
+### Forged and altered evidence
+
+An `Assign` moves a contract on the strength of an evidence bundle, so S16 attacks the bundle. The target verifies it inside the ledger, under the ordering key its link records for the source.
+
+| Attempt | Outcome | Assertion |
+|---|---|---|
+| The genuine bundle with the contract's `amount` changed | `E_BAD_EVIDENCE`: the digest in the attested unassign no longer matches | `S16-E2` |
+| One byte of the attestation flipped, or one node of the Merkle path | `E_BAD_EVIDENCE` | `S16-E3` |
+| The bundle of an unassign the source rejected | `E_BAD_EVIDENCE`: the attested outcome is not `Accepted` | `S16-E4` |
+| The genuine entry attested again with an ordering key the adversary generated, under the source's domain id | `E_BAD_EVIDENCE`: only the key on file counts (claim C-45) | `S16-E5` |
+| The genuine assign, presented by a party that is neither signatory nor observer | `E_AUTHORIZATION` | `S16-E6` |
+| The genuine assign after it was accepted | `E_REPLAY`: the contract appears once on the target (claim C-46) | `S16-E8` |
+
+What none of these tries is the source's own ordering key. An attacker holding it, or a dishonest source operator, can attest an unassign its rules should have rejected, and the target will accept it. That is the trust a link carries (`PROTO §14.3`, `17-domains-and-links.md`), not something the target checks. The ordering key is `ml-dsa-65`, which this adversary model does not break.
 
 ## Sealed submissions
 

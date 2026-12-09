@@ -9,6 +9,10 @@
 #   FAKE_HW_HEIGHT_A/B/C     one participant's height
 #   FAKE_HW_DIGEST_A/B/C     one participant's state digest (default: 64 hex "d")
 #   FAKE_HW_NO_IOU_C         when set, C has no contracts (a smoke.sh check)
+#   FAKE_HW_DOMAINS_A/B/C    the labels `hw domains` lists for a participant
+#   FAKE_HW_REASSIGN_STATUS  exit status of `hw reassign` (default 3: in transit)
+#   FAKE_HW_STILL_ON_COOP    when set, `coop` still lists a contract that was moved
+#   FAKE_HW_DECIDED_TWICE    when set, `main` shows the assign accepted twice
 #   FAKE_HW_ISSUE_STATUS     exit status of `iou ... --no-wait` (default 0)
 #   FAKE_HW_OUTCOME          what `hw submission` prints first (default Accepted)
 #   FAKE_HW_BATCH_HEIGHTS    the heights `hw batches` lists (default 1 to the height)
@@ -34,11 +38,13 @@ whose() {
 }
 
 url=""
+domain=""
 has_party=0
 args=("$@")
 for i in "${!args[@]}"; do
   case "${args[$i]}" in
     --participant | --sequencer) url="${args[$((i + 1))]}" ;;
+    --domain) domain="${args[$((i + 1))]}" ;;
     --party) has_party=1 ;;
   esac
 done
@@ -56,7 +62,34 @@ number_of() {
 }
 
 case "${1:-}" in
+  reassign)
+    echo "in transit reassignment=$(hex 9 64): pending"
+    exit "${FAKE_HW_REASSIGN_STATUS:-3}"
+    ;;
+  reassignments)
+    echo "inbound reassignment=$(hex 9 64) decision=Assigned"
+    [ -n "${FAKE_HW_DECIDED_TWICE:-}" ] && echo "inbound reassignment=$(hex 9 64) decision=Assigned"
+    echo "journal local_id=1 reassignment=$(hex 9 64) contract=$(hex 7 64) from=coop to=main state=Assigned code=- states=Started,Unassigned,Assigned"
+    ;;
+  register)
+    echo "party_id=$(hex a 64) submission=$(hex 1 32)"
+    ;;
+  domains)
+    case "$who" in
+      A) labels="coop main" ;;
+      B) labels="bank main" ;;
+      *) labels="main" ;;
+    esac
+    lv="FAKE_HW_DOMAINS_$who"
+    for label in ${!lv-$labels}; do
+      echo "label=$label domain_id=$(hex 1 64) height=0 state_digest=$(hex d 64)"
+    done
+    ;;
   party)
+    if [ "${2:-}" = "registration" ]; then
+      echo "wrote 1 bytes"
+      exit 0
+    fi
     label=""
     for i in "${!args[@]}"; do
       [ "${args[$i]}" = "--label" ] && label="${args[$((i + 1))]}"
@@ -94,7 +127,11 @@ case "${1:-}" in
     fi
     ;;
   contracts)
-    if [ "$has_party" -eq 1 ]; then
+    if [ -n "$domain" ]; then
+      if [ "$domain" = main ] || { [ "$domain" = coop ] && { [ "$has_party" -eq 1 ] || [ -n "${FAKE_HW_STILL_ON_COOP:-}" ]; }; }; then
+        echo "id=$(hex 7 64) template=Iou args=00"
+      fi
+    elif [ "$has_party" -eq 1 ]; then
       if [ "$who" = C ] && [ -n "${FAKE_HW_NO_IOU_C:-}" ]; then
         exit 0
       fi

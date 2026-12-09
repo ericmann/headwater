@@ -5,6 +5,7 @@
 #   FAKE_BUILD_STATUS   exit status of `compose build` (default 0)
 #   FAKE_UP_STATUS      exit status of `compose up` (default 0)
 #   FAKE_FAIL_STEP      name of an hw-bench step (static, inprocess, e2e, report) that fails
+#   FAKE_DOMAIN_SWEEP   what `hw-bench domain-scaling --list` prints (default "1 2")
 # A `report` step writes RESULTS.md into the directory bind-mounted with -v, as the
 # real one does.
 echo "docker $*" >> "${FAKE_DOCKER_LOG:?}"
@@ -44,6 +45,11 @@ case "$sub" in
     if [ -n "${FAKE_FAIL_STEP:-}" ] && [ "$step" = "$FAKE_FAIL_STEP" ]; then
       exit 3
     fi
+    for a in "${args[@]}"; do
+      if [ "$a" = "--list" ]; then
+        printf '%s\n' "${FAKE_DOMAIN_SWEEP-1 2}"
+      fi
+    done
     if [ "$step" = "report" ] && [ -n "$host" ]; then
       printf '# fake report\n' > "$host/RESULTS.md"
     fi

@@ -31,7 +31,7 @@ pub fn make_genesis(
     created_at: u64,
 ) -> Genesis {
     Genesis {
-        domain_label: "headwater".into(),
+        domain_label: config.domain.label.clone(),
         ordering_alg: AlgId::OrderingMlDsa65.to_u8(),
         ordering_pk: ordering_pk.to_vec(),
         seal_x25519_pk: seal_keys.x25519_pk,

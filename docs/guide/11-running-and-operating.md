@@ -1,6 +1,6 @@
 # Running and operating
 
-This page is the reference for running the system: the compose topology, every configuration key with its default and how an environment variable sets it, every HTTP route, every command of the `hw`, `hw-bench` and `hw-sim` binaries, the files each service writes, and every script under `scripts/`. It explains no protocol rule. It covers the operating side of `PROTO §12` (genesis is made when the ordering service first starts) and `PROTO §9` (the governance keys that sign a quantum day), and points to `docs/api.md` for every request and response.
+This page is the reference for running the system: the compose topologies, every configuration key with its default and how an environment variable sets it, every HTTP route, every command of the `hw`, `hw-bench` and `hw-sim` binaries, the files each service writes, and every script under `scripts/`. It explains no protocol rule. It covers the operating side of `PROTO §12` (genesis is made when the ordering service first starts) and `PROTO §9` (the governance keys that sign a quantum day), and points to `docs/api.md` for every request and response.
 
 ## Topology
 
@@ -52,11 +52,13 @@ flowchart LR
 
 The sequencer first runs `hw governance init --if-missing --out /governance` to make the governance keys, then starts. Each participant waits for the sequencer's health check. The participant of party A hosts the treasury party T, so the demonstration has three participants and no fourth. A scenario that needs the adversary starts it with `COMPOSE_PROFILES=adversary` in its env file under `deploy/scenarios/`; `S11` routes the participants through the tap with `HW_PARTICIPANT_SEQUENCER_URL`, and `HW_B_SUBMIT_SEALED` turns sealing off for participant b alone.
 
-`deploy/compose.bench.yaml` adds the one-shot `bench` service and sets `HW_BENCH_ALLOW_CLASSICAL_STATIC` so that the baseline mode with a long-lived classical lane can exist. `deploy/Dockerfile` builds the one image all services share. `deploy/scenarios/` holds `default.env` and one env file per scenario that needs non-default settings (`S2.env`, `S7.env`, `S11.env`, `S12.env`). A value in the host environment overrides the env files.
+That is the single-domain topology. `deploy/compose.network.yaml` is the other one: three ordering services (`coop`, `bank`, `main`), three participants that each follow some of them, and a demo runner holding every domain's governance keys. It is described, with the commands that use it, in `21-running-the-network.md`.
+
+`deploy/compose.bench.yaml` adds the one-shot `bench` service and sets `HW_BENCH_ALLOW_CLASSICAL_STATIC` so that the baseline mode with a long-lived classical lane can exist. `deploy/Dockerfile` builds the one image all services share. `deploy/scenarios/` holds `default.env` and one env file per scenario that needs non-default settings (`S2.env`, `S7.env`, `S11.env`, `S12.env`, `S13.env`, `S17.env`). A value in the host environment overrides the env files.
 
 ## Configuration
 
-Every tunable is a key of `hw_types::config::Config`, compiled in with its default. A key is set in a TOML file named by `HW_CONFIG`, and then overridden by an environment variable `HW_<KEY>`: the key upper-cased with dots as underscores (`batch.interval_ms` is `HW_BATCH_INTERVAL_MS`). An empty variable is ignored. A name that maps to no key is ignored, since `HW_CONFIG`, `HW_DATA_DIR`, `HW_DEBUG_QUEUE` and the service variables share the prefix; an unknown key in the TOML file is an error. The compose file forwards every key from the caller's environment and writes no value of its own. A boolean is `true`, `false`, `1` or `0`. `bench.lane_sweep` is a comma-separated list of integers.
+Every tunable is a key of `hw_types::config::Config`, compiled in with its default. A key is set in a TOML file named by `HW_CONFIG`, and then overridden by an environment variable `HW_<KEY>`: the key upper-cased with dots as underscores (`batch.interval_ms` is `HW_BATCH_INTERVAL_MS`). An empty variable is ignored. A name that maps to no key is ignored, since `HW_CONFIG`, `HW_DATA_DIR`, `HW_DEBUG_QUEUE` and the service variables share the prefix; an unknown key in the TOML file is an error. The compose file forwards every key from the caller's environment and writes no value of its own. A boolean is `true`, `false`, `1` or `0`. `bench.lane_sweep` and `bench.domain_sweep` are comma-separated lists of integers.
 
 | key | default | meaning |
 |---|---|---|
@@ -72,7 +74,7 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 | `submit.max_sequencing_ms` | `2000` | The time a submission is given to be sequenced, in milliseconds: its `max_sequencing_time` is the send time plus this |
 | `submit.sealed` | `true` | Whether a participant seals submissions to the ordering service (`PROTO §11`) |
 | `governance.members` | `3` | The number of governance members `hw governance init` makes |
-| `governance.threshold` | `2` | The number of distinct members a quantum-day record needs |
+| `governance.threshold` | `2` | The number of distinct members a quantum-day record or a domain link needs |
 | `quantum_day.min_notice_ms` | `1000` | The least gap between a quantum-day record's record time and its effective time, in milliseconds |
 | `limits.max_record_bytes` | `65536` | The most bytes in one record |
 | `limits.max_authorizations` | `8` | The most authorizations in one submission |
@@ -90,14 +92,23 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 | `sim.parties` | `4` | Parties in the simulation |
 | `sim.fault_rate_ppm` | `20000` | The chance per step of an injected fault, in parts per million |
 | `sim.soak_seeds` | `10` | The seeds `scripts/soak.sh` runs when it is given no count |
+| `domain.label` | `headwater` | The `domain_label` the ordering service writes into its genesis |
+| `participant.domains` | `` | The domains a participant follows, as comma-separated `label=url` pairs; empty means the one ordering service at `HW_SEQUENCER_URL` |
+| `link.inbound` | `any` | The inbound policy a domain link is written with when none is given: `any` or `pq-only` |
+| `reassign.wait_ms` | `5000` | How long a participant waits for an unassign to appear in a batch before it reports the reassignment as pending, in milliseconds |
+| `bench.domain_sweep` | `1,2,3` | The domain counts of the scaling measurement |
+| `bench.reassign_count` | `400` | The round trips of one reassignment measurement |
+| `sim.domains` | `3` | The domains of a simulated network |
 
-Two debug switches share the `HW_` prefix and are not keys: `HW_DEBUG_QUEUE` makes the sequencer's pre-ordering queue readable and writable (`1` in `deploy/scenarios/S12.env` and nowhere else), and `HW_DEBUG_DROP` makes a participant drop a submission it signed, which scenario S7 uses.
+Three debug switches share the `HW_` prefix and are not keys: `HW_DEBUG_QUEUE` makes the sequencer's pre-ordering queue readable and writable (`1` in `deploy/scenarios/S12.env` and nowhere else), `HW_DEBUG_DROP` makes a participant drop a submission it signed, which scenario S7 uses, and `HW_DEBUG_REASSIGN_PAUSE` makes a participant exit with status 75 after an unassign it started (`1` in `deploy/scenarios/S17.env` and nowhere else).
 
-Other variables the services read: `HW_CONFIG` (the TOML file), `HW_DATA_DIR` (where a service keeps its files), `HW_LISTEN` (its listen address), `HW_SEQUENCER_URL` (where a participant, the adversary or the CLI finds the ordering service), `HW_ESCROW_PATH`, `HW_GOVERNANCE_DIR`, `HW_PARTICIPANT_A_URL`, `HW_PARTICIPANT_B_URL`, `HW_PARTICIPANT_C_URL`, `HW_ADVERSARY_URL` and `HW_ADVERSARY_TAP_LISTEN`.
+The keys of the network are used as follows. `domain.label` is read by an ordering service when it writes its genesis. `participant.domains` is what makes a participant follow more than one domain. `link.inbound` is only the default of `hw link`; the policy that applies is the one in the link record. `reassign.wait_ms` bounds how long a reassignment is watched before it is reported as pending, and never abandons one. `bench.domain_sweep`, `bench.reassign_count` and `sim.domains` shape measurements and the simulation.
+
+Other variables the services read: `HW_CONFIG` (the TOML file), `HW_DATA_DIR` (where a service keeps its files), `HW_LISTEN` (its listen address), `HW_SEQUENCER_URL` (where a participant, the adversary or the CLI finds the ordering service), `HW_ESCROW_PATH`, `HW_GOVERNANCE_DIR`, `HW_NETWORK` (the `label=url` map `hw link` and `hw governance quantum-day` use), `HW_PARTICIPANT_A_URL`, `HW_PARTICIPANT_B_URL`, `HW_PARTICIPANT_C_URL`, `HW_ADVERSARY_URL` and `HW_ADVERSARY_TAP_LISTEN`.
 
 ## HTTP routes
 
-The three services and the tap, each linked to its entry in `docs/api.md`, which has the request and response of every route.
+The three services and the tap, each linked to its entry in `docs/api.md`, which has the request and response of every route. A participant that follows several domains needs `?domain=<label or hex id>` on every route that reads or changes one domain, and answers `400` with the labels without it. `GET /v1/domains`, `GET /v1/links` and `GET /v1/reassignments` report what is followed, linked and moved; `POST /v1/reassign` and `POST /v1/reclaim` move a contract and bring a refused one back; the two registration routes carry a party to another domain.
 
 The ordering service:
 
@@ -119,6 +130,13 @@ A participant:
 - [`GET /v1/submissions/{id}`](../api.md#get-v1submissionsid)
 - [`GET /v1/contracts`](../api.md#get-v1contracts)
 - [`GET /v1/evidence/{id}`](../api.md#get-v1evidenceid)
+- [`GET /v1/domains`](../api.md#get-v1domains)
+- [`GET /v1/links`](../api.md#get-v1links)
+- [`GET /v1/parties/{id}/registration`](../api.md#get-v1partiesidregistration)
+- [`POST /v1/registrations`](../api.md#post-v1registrations)
+- [`POST /v1/reassign`](../api.md#post-v1reassign)
+- [`POST /v1/reclaim`](../api.md#post-v1reclaim)
+- [`GET /v1/reassignments`](../api.md#get-v1reassignments)
 - [`GET /v1/health`](../api.md#get-v1health-1)
 - [`GET /debug/held`](../api.md#get-debugheld)
 
@@ -141,7 +159,7 @@ The adversary's forwarding tap, which declares no routes of its own:
 
 ### `hw`
 
-The `hw` binary is the operator's command line. A command that talks to a participant takes `--participant <url>`, and one that talks to the ordering service takes `--sequencer <url>` or reads `HW_SEQUENCER_URL`.
+The `hw` binary is the operator's command line. A command that talks to a participant takes `--participant <url>`, and one that talks to the ordering service takes `--sequencer <url>` or reads `HW_SEQUENCER_URL`. A participant may follow several domains; a command that reads or changes one domain then takes `--domain <label or hex id>`.
 
 | Command | What it does |
 |---|---|
@@ -163,6 +181,15 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 | `hw batches` | Lists the ordering service's batches from `--from`, one line each |
 | `hw submission` | Prints what a participant knows about a submission id |
 | `hw status` | Prints a participant's height and state digest, or with `--sequencer` the ordering service's height |
+| `hw link` | Records a peer domain on `--domain`, approved by that domain's members: `--peer` is a genesis file, a sequencer URL or a label of `--network` (or `HW_NETWORK`); `--inbound` defaults to `link.inbound`; `--unlink` records the link as not active |
+| `hw governance quantum-day` | Submits one `QuantumDay` per domain of `--domains`, all effective at `--effective`, each approved only by its domain's members, whose keys are under `<governance dir>/<label>/` |
+| `hw reassign` | Moves `--contract` from `--from` to `--to` as `--party`, watching for at most `reassign.wait_ms`; exits 0 when the assign is accepted, 3 when the contract has left and not arrived (the reassignment id and the code, or `pending`, are printed), 1 otherwise |
+| `hw reclaim` | Brings back the contract of a refused `--reassignment` to its source and prints the outcome |
+| `hw domains` | Lists the domains a participant follows: label, domain id, height and state digest |
+| `hw links` | Lists the links a domain records |
+| `hw reassignments` | Lists what has left a domain, what it decided about what arrived, and the participant's reassignment journal |
+| `hw party registration` | Writes a party's registration envelope to `--out` |
+| `hw register` | Relays a registration envelope, `--relay <file>`, to a domain |
 | `hw demo` | Runs scenarios by id or `all`, over HTTP or with `--in-process`; `--list` prints the registered ids; `--transcripts` names the output directory (default `out/transcripts`) |
 | `hw tour build` | Resolves the storyboard against one run into `tour.json` |
 | `hw tour check` | Checks the storyboard against the claims ledger and the protocol without a run |
@@ -175,7 +202,7 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 
 ### `hw-sim`
 
-`hw-sim run --seed <n>` runs one seed of the deterministic simulation and checks every invariant; `--steps`, `--parties` and `--fault-rate-ppm` override `sim.steps`, `sim.parties` and `sim.fault_rate_ppm`. `hw-sim soak` runs many seeds on a pool of threads. A failing run prints its seed and the command that replays it.
+`hw-sim run --seed <n>` runs one seed of the deterministic simulation and checks every invariant; `--steps`, `--parties`, `--fault-rate-ppm` and `--domains` override `sim.steps`, `sim.parties`, `sim.fault_rate_ppm` and `sim.domains`. `hw-sim soak` runs many seeds on a pool of threads, half of them on one domain and half on several. A failing run prints its seed and the command that replays it.
 
 ## Files on disk
 
@@ -187,7 +214,8 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 | Ordering service | `batches.log` | Every batch it produced, in order; it replays from this on restart |
 | Participant | `keystore/root-<party>.key` | A party's root key |
 | Participant | `keystore/lane-<delegation>.key` | A lane's seed |
-| Participant | `batches.log` | The batches it has replayed; it catches up from this on restart |
+| Participant | `<domain id>/batches.log` | The batches of one domain it has replayed; it catches up from this on restart. A single-domain data directory from 0.2, with `batches.log` at the top, is used as it is |
+| Participant | `reassign.journal` | The reassignments it started, appended and flushed before each submission that depends on it (`18-reassignment.md`) |
 | Participant | `escrow/escrow.jsonl` | The classical private keys, only when `adversary.escrow` is on and `HW_ESCROW_PATH` does not name another file |
 | Governance volume | `member-<i>.key`, `member-<i>.pub`, `threshold` | Each member's seed and public key, and the threshold as text; made by `hw governance init` |
 
@@ -198,9 +226,9 @@ The adversary writes no file. `hw demo` writes its transcripts under its `--tran
 | Script | What it does | When to run it |
 |---|---|---|
 | `scripts/preflight.sh` | Runs every check in order, stops at the first failure and ends with `preflight: PASS` or `preflight: FAIL <step>`; `--quick`, `--full`, `--no-docker`, `--scenarios` and `--bench` select what runs | Before a release, and as the only step of the workflow |
-| `scripts/demo.sh` | Runs scenarios over compose, one fresh domain each | To see a scenario run on the real topology |
-| `scripts/smoke.sh` | Brings the stack up, issues and transfers an `Iou`, and checks that the three participants end on the same state digest | After a change to a service or to `deploy/` |
-| `scripts/recovery.sh` | Restarts participant b and then the ordering service in the middle of a workload and checks nothing was lost or doubled | After a change to persistence or restart |
+| `scripts/demo.sh` | Runs scenarios over compose, one fresh environment each, on the topology each needs | To see a scenario run on the real topology |
+| `scripts/smoke.sh` | Brings the stack up, issues and transfers an `Iou`, and checks that the three participants end on the same state digest; then checks which domains each participant of the network topology follows | After a change to a service or to `deploy/` |
+| `scripts/recovery.sh` | Restarts participant b and then the ordering service in the middle of a workload and checks nothing was lost or doubled; then finishes a reassignment across a participant restart and across a stopped target sequencer | After a change to persistence or restart |
 | `scripts/soak.sh` | Runs the simulation over many seeds in a release build | After a change to the ledger or to the simulation |
 | `scripts/bench.sh` | Runs the benchmarks over compose and writes `out/bench/results.json` and `docs/bench/RESULTS.md`; `--quick` runs short ones into `out/bench/quick/` | To measure, never as a verify step |
 | `scripts/evidence.sh` | Exports everything quoted elsewhere into `out/evidence/` from every scenario and three full benchmark runs | When the claims ledger is refreshed |

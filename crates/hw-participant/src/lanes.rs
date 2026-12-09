@@ -3,6 +3,7 @@
 //! Lanes: creation, selection, pipelining and signing with single-use keys.
 
 use crate::node::{NodeError, Participant};
+use crate::reassign::journal::Sent;
 use hw_contracts::{Registry, command_scope};
 use hw_crypto::lane_key::derive_lane_key;
 use hw_crypto::registry::{lane_scheme, root_scheme};
@@ -193,7 +194,6 @@ impl Participant {
         let root = self
             .keystore
             .root(&party)
-            .cloned()
             .ok_or(SubmitError::UnknownParty)?;
         let root_alg = AlgId::from_u8(root.alg)
             .ok_or_else(|| NodeError::Local("bad root algorithm".into()))?;
@@ -306,9 +306,9 @@ impl Participant {
     /// replaces it. A lane created with an explicit window comes back unpinned: the
     /// delegation does not record that it was pinned.
     ///
-    /// Only the ledger's view survives a restart. Counters kept in memory (root
-    /// signature counts, re-anchor counts and their log, pending and held submissions,
-    /// the resign queue) start empty.
+    /// Only the ledger's view survives a restart. Counters kept in memory (the
+    /// keystore's root signature counts, re-anchor counts and their log, pending and
+    /// held submissions, the resign queue) start empty.
     pub(crate) fn restore_lane_book(&mut self) {
         for id in self.keystore.lanes() {
             if self.lane_book.contains_key(&id) {
@@ -393,11 +393,7 @@ impl Participant {
             .get(lane)
             .ok_or(SubmitError::UnknownLane)?
             .clone();
-        let stored = self
-            .keystore
-            .lane(lane)
-            .cloned()
-            .ok_or(SubmitError::UnknownLane)?;
+        let stored = self.keystore.lane(lane).ok_or(SubmitError::UnknownLane)?;
         let seed: [u8; 32] = stored
             .seed
             .as_slice()
@@ -452,6 +448,28 @@ impl Participant {
         self.state
             .quantum_day
             .is_some_and(|day| day <= self.latest_record_time)
+    }
+
+    /// An id and deadline for a submission its caller wants to know before sending.
+    pub(crate) fn next_submission(&mut self) -> Sent {
+        Sent {
+            id: self.fresh_submission_id(),
+            max_sequencing_time: self.default_max_sequencing_time(),
+        }
+    }
+
+    /// Signed here and not yet seen sequenced or given up on.
+    pub(crate) fn tracks(&self, id: &SubmissionId) -> bool {
+        self.pending.contains_key(id)
+    }
+
+    pub(crate) fn pending_max_sequencing_time(&self, id: &SubmissionId) -> Option<u64> {
+        self.pending.get(id).map(|p| p.max_seq)
+    }
+
+    /// Failed and waiting for a lane to be signed again on.
+    pub(crate) fn awaiting_resign(&self, id: &SubmissionId) -> bool {
+        self.resign_queue.iter().any(|r| r.original == *id)
     }
 
     fn fresh_submission_id(&mut self) -> SubmissionId {
@@ -594,7 +612,6 @@ impl Participant {
         let root = self
             .keystore
             .root(&party)
-            .cloned()
             .ok_or(SubmitError::UnknownParty)?;
         let scheme = AlgId::from_u8(root.alg)
             .and_then(root_scheme)
@@ -633,7 +650,11 @@ impl Participant {
             };
             if loc.outcome == Outcome::Rejected(Reject::CommitmentMismatch) {
                 self.lane_failed(p.lane, loc.record_time, vec![(sid, p)]);
-            } else if loc.outcome == Outcome::Rejected(Reject::QuantumDay) && p.resignable {
+            } else if loc.outcome == Outcome::Rejected(Reject::QuantumDay)
+                && p.resignable
+                // For an `Assign` this is the target's decision, not a lane's fault.
+                && !matches!(p.command, Command::Assign { .. })
+            {
                 // The lane is fine; classical keys no longer count. Sign it again on a
                 // Static lane.
                 self.resign_queue.push(Resign {

@@ -106,6 +106,11 @@ impl Template for Treasury {
         Ok(None)
     }
 
+    fn reassigners(&self, args: &[u8]) -> Result<BTreeSet<PartyId>, Reject> {
+        decode_args::<TreasuryArgs>(args)?;
+        Ok(BTreeSet::new())
+    }
+
     fn check_create(&self, args: &[u8]) -> Result<(), Reject> {
         let a: TreasuryArgs = decode_args(args)?;
         let distinct: BTreeSet<&PartyId> = a.members.iter().collect();

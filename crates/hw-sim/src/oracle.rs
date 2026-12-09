@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What each step must produce, written from `docs/protocol.md`. It reads only the model.
+//!
+//! For the cross-domain records the workload also says what it built: the facts of a
+//! link record or an evidence bundle that the model cannot see for itself, genuine or a
+//! named forgery. The rules are applied here in the order PROTO states them.
 
 use crate::model::{Model, ModelContract};
 use crate::workload::Step;
+use hw_types::ids::{ContractId, DomainId, PartyId, ReassignmentId};
+use hw_types::records::Inbound;
 use hw_types::reject::Reject;
 
 /// What the ledger must say about a step.
@@ -125,5 +131,197 @@ pub fn expect(model: &Model, step: &Step) -> Expect {
         Step::ClassicalAfterCutover { .. } => Expect::Rejected(Reject::QuantumDay),
         // PROTO 6.3: bytes that do not decode are E_MALFORMED at intake and never ordered.
         Step::MalformedBytes { .. } => Expect::RefusedAtIntake,
+        // A relayed registration is the party's own envelope (PROTO 14.1).
+        Step::Relay { .. } => Expect::Accepted,
+        // These need two domains: `workload::Network::expect` builds their claims for
+        // the functions below.
+        Step::Link { .. }
+        | Step::Unlink { .. }
+        | Step::Relink { .. }
+        | Step::Unassign { .. }
+        | Step::Assign { .. }
+        | Step::Reclaim { .. } => Expect::Accepted,
+        // PROTO 10, Swap: a create authorized by both parties.
+        Step::SwapCreate { .. } => Expect::Accepted,
+        // PROTO 10, Swap.Settle: before the expiry, with each party still owning its leg.
+        Step::Settle { swap, at, .. } => match model.contract(swap) {
+            Some(ModelContract::Swap {
+                party_a,
+                party_b,
+                iou_a,
+                iou_b,
+                expires_at,
+            }) => {
+                let owns = |id, party| matches!(model.contract(id), Some(ModelContract::Iou { owner, .. }) if owner == party);
+                if *at < *expires_at && owns(iou_a, party_a) && owns(iou_b, party_b) {
+                    Expect::Accepted
+                } else {
+                    Expect::Rejected(Reject::ChoiceFailed)
+                }
+            }
+            _ => Expect::Rejected(Reject::ContractNotActive),
+        },
+        // PROTO 10, Proposal.Renew: only a lapsed proposal, only to a later time.
+        Step::Renew {
+            member,
+            proposal,
+            at,
+            expires_at: new_expiry,
+        } => match model.contract(proposal) {
+            Some(ModelContract::Proposal {
+                members,
+                expires_at,
+                ..
+            }) => {
+                if members.contains(member) && *at >= *expires_at && *new_expiry > *at {
+                    Expect::Accepted
+                } else {
+                    Expect::Rejected(Reject::ChoiceFailed)
+                }
+            }
+            _ => Expect::Rejected(Reject::ContractNotActive),
+        },
+    }
+}
+
+/// What the workload built into a `DomainLink` record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkClaim {
+    pub peer: DomainId,
+    pub nonce: [u8; 16],
+    /// The record names another domain than the one it is sent to.
+    pub wrong_domain: bool,
+    /// The peer genesis is this domain's own.
+    pub self_peer: bool,
+    /// The peer genesis names an ordering algorithm other than ML-DSA-65.
+    pub bad_ordering_alg: bool,
+    /// Fewer than `governance.threshold` distinct members signed it validly.
+    pub below_threshold: bool,
+}
+
+/// PROTO 14.2, the five conditions in order.
+pub fn expect_link(model: &Model, claim: &LinkClaim) -> Expect {
+    if claim.wrong_domain {
+        Expect::Rejected(Reject::WrongDomain)
+    } else if claim.self_peer || claim.bad_ordering_alg {
+        Expect::Rejected(Reject::BadArgs)
+    } else if claim.below_threshold {
+        Expect::Rejected(Reject::Governance)
+    } else if model
+        .link(&claim.peer)
+        .is_some_and(|l| l.nonces.contains(&claim.nonce))
+    {
+        Expect::Rejected(Reject::Duplicate)
+    } else {
+        Expect::Accepted
+    }
+}
+
+/// What the workload built into an `Unassign`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnassignClaim {
+    pub contract: ContractId,
+    pub target: DomainId,
+    pub actor: PartyId,
+    /// The target is the domain the command is sent to.
+    pub target_is_here: bool,
+    pub wrong_digest: bool,
+}
+
+/// PROTO 15.1, steps 1 to 4 in order.
+pub fn expect_unassign(model: &Model, claim: &UnassignClaim) -> Expect {
+    let Some(contract) = model.contract(&claim.contract) else {
+        return Expect::Rejected(Reject::ContractNotActive);
+    };
+    if claim.target_is_here || claim.wrong_digest {
+        return Expect::Rejected(Reject::BadArgs);
+    }
+    if !model.link(&claim.target).is_some_and(|l| l.active) {
+        return Expect::Rejected(Reject::UnknownDomain);
+    }
+    // `reassigners`: the owner of an `Iou`; no other template moves.
+    match contract {
+        ModelContract::Iou { owner, .. } if *owner == claim.actor => Expect::Accepted,
+        ModelContract::Iou { .. } => Expect::Rejected(Reject::Authorization),
+        _ => Expect::Rejected(Reject::NotReassignable),
+    }
+}
+
+/// What the workload built into an `Assign`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssignClaim {
+    pub source: DomainId,
+    pub reassignment: ReassignmentId,
+    pub contract: ContractId,
+    /// The contract's signatories and observers.
+    pub stakeholders: Vec<PartyId>,
+    pub actor: PartyId,
+    /// The evidence is not what PROTO 15.2 step 2 requires: tampered, for another
+    /// target, for another contract, or of a command the source rejected.
+    pub bad_evidence: bool,
+    /// Every authorization of the source submission and of this one used a `Static`
+    /// lane.
+    pub post_quantum: bool,
+}
+
+/// PROTO 15.2, steps 1 to 7 in order, at record time `at`.
+pub fn expect_assign(model: &Model, claim: &AssignClaim, at: u64) -> Expect {
+    let Some(link) = model.link(&claim.source).filter(|l| l.active) else {
+        return Expect::Rejected(Reject::UnknownDomain);
+    };
+    if claim.bad_evidence {
+        return Expect::Rejected(Reject::BadEvidence);
+    }
+    if model.inbound().contains_key(&claim.reassignment) {
+        return Expect::Rejected(Reject::Replay);
+    }
+    if !claim.stakeholders.iter().all(|p| model.is_registered(p)) {
+        return Expect::Rejected(Reject::UnknownParty);
+    }
+    if !claim.stakeholders.contains(&claim.actor) {
+        return Expect::Rejected(Reject::Authorization);
+    }
+    let gated = link.inbound == Inbound::PqOnly || model.quantum_day_effective_at(at);
+    if gated && !claim.post_quantum {
+        return Expect::Rejected(Reject::QuantumDay);
+    }
+    if model.contract(&claim.contract).is_some() {
+        return Expect::Rejected(Reject::Duplicate);
+    }
+    Expect::Accepted
+}
+
+/// What the workload built into a `Reclaim`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReclaimClaim {
+    pub peer: DomainId,
+    pub reassignment: ReassignmentId,
+    pub actor: PartyId,
+    /// The evidence is tampered, or its entry is not an `Assign`.
+    pub bad_evidence: bool,
+    /// The proven `Assign` has outcome `E_QUANTUM_DAY`.
+    pub refused: bool,
+}
+
+/// PROTO 15.3, steps 1 to 4 in order.
+pub fn expect_reclaim(model: &Model, claim: &ReclaimClaim) -> Expect {
+    // A link record on file is enough, active or not.
+    if model.link(&claim.peer).is_none() {
+        return Expect::Rejected(Reject::UnknownDomain);
+    }
+    if claim.bad_evidence || !claim.refused {
+        return Expect::Rejected(Reject::BadEvidence);
+    }
+    let Some(moved) = model.outbound().get(&claim.reassignment) else {
+        return Expect::Rejected(Reject::ContractNotActive);
+    };
+    let stakeholder = match &moved.contract {
+        ModelContract::Iou { issuer, owner, .. } => claim.actor == *issuer || claim.actor == *owner,
+        _ => false,
+    };
+    if stakeholder {
+        Expect::Accepted
+    } else {
+        Expect::Rejected(Reject::Authorization)
     }
 }

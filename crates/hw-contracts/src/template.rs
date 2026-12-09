@@ -15,6 +15,9 @@ pub trait Template: Sync {
     fn observers(&self, args: &[u8]) -> Result<BTreeSet<PartyId>, Reject>;
     /// The declared `amount` argument, if the template has one.
     fn amount(&self, args: &[u8]) -> Result<Option<u64>, Reject>;
+    /// The parties who may move a contract to another domain. Empty means the template
+    /// is not reassignable.
+    fn reassigners(&self, args: &[u8]) -> Result<BTreeSet<PartyId>, Reject>;
     /// Template-specific validity of a new contract's arguments.
     fn check_create(&self, args: &[u8]) -> Result<(), Reject>;
     fn choice(&self, name: &str) -> Option<&dyn Choice>;

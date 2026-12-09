@@ -18,8 +18,11 @@ pub const BATCH: &str = "hw/batch/v1";
 pub const QUANTUM_DAY: &str = "hw/quantum-day/v1";
 pub const SEAL: &str = "hw/seal/v1";
 pub const STATE: &str = "hw/state/v1";
+pub const DOMAIN_LINK: &str = "hw/domain-link/v1";
+pub const CONTRACT: &str = "hw/contract/v1";
+pub const REASSIGN_ID: &str = "hw/reassign-id/v1";
 
-pub const ALL: [&str; 16] = [
+pub const ALL: [&str; 19] = [
     DOMAIN,
     PARTY_ID,
     COMMIT,
@@ -36,4 +39,7 @@ pub const ALL: [&str; 16] = [
     QUANTUM_DAY,
     SEAL,
     STATE,
+    DOMAIN_LINK,
+    CONTRACT,
+    REASSIGN_ID,
 ];

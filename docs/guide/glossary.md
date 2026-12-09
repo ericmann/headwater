@@ -2,6 +2,13 @@
 
 Every term of art that this guide or `docs/protocol.md` uses, one definition each, in alphabetical order. The definitions repeat nothing the protocol does not say; the section in brackets is where to read the rule.
 
+### accumulating authorization
+
+Authorization collected over several transactions, one party at a time, by a contract that counts them, until it has enough to act; no signature is combined (`PROTO §10`).
+
+### assign
+
+The command that makes an unassigned contract active on the target domain, carrying the evidence bundle of the unassign (`PROTO §15.2`).
 
 ### attestation
 
@@ -41,7 +48,7 @@ The algorithms `p256` and `ed25519`: those a quantum computer is assumed to brea
 
 ### command
 
-What a submission asks the ledger to do: create a contract from a template, or exercise a choice on a contract (`PROTO §5`).
+What a submission asks the ledger to do: create a contract from a template, exercise a choice on a contract, or unassign, assign or reclaim a contract between domains (`PROTO §5`).
 
 ### commitment
 
@@ -75,6 +82,10 @@ A mismatch between what a batch says and what a participant computes by replayin
 
 One ledger instance. Its id is `H("hw/domain/v1", canonical Genesis)`; every delegation and submission names it so that nothing signed for one domain is valid in another (`PROTO §12`).
 
+### domain link
+
+One domain's governance record about a peer: its genesis, whether the link is active and which moves are accepted from it. It is one-directional (`PROTO §14.2`).
+
 ### domain-separation tag
 
 The ASCII string that starts every hash input, so that a hash computed for one purpose can never equal a hash computed for another. `H(tag, data)` is SHA3-256 of the length-prefixed tag followed by the data (`PROTO §1`).
@@ -101,7 +112,7 @@ The Merkle root over the hashes of a batch's entries (`PROTO §8`).
 
 ### envelope
 
-What the ordering service orders: a registration, a delegation, a revocation, a submission or a quantum day (`PROTO §5`).
+What the ordering service orders: a registration, a delegation, a revocation, a submission, a quantum day or a domain link (`PROTO §5`).
 
 ### escrow
 
@@ -115,17 +126,33 @@ An entry, its index and Merkle path, its batch header and the attestation, which
 
 Anyone who checks an evidence bundle offline with only the ordering public key (`PROTO §8`).
 
+### federated ledger
+
+A set of independently governed domains that synchronize only through the links their operators choose. It is not federated Byzantine agreement: no vote is taken across domains (`PROTO §14`).
+
 ### genesis
 
 The record that fixes a domain: its label, the ordering key and algorithm, the sealing public keys, the governance keys, the governance threshold and the creation time (`PROTO §12`).
 
 ### governance member
 
-The holder of one of the ML-DSA-65 keys listed in genesis. A quantum-day record needs the signatures of at least `governance.threshold` distinct members (`PROTO §9`).
+The holder of one of the ML-DSA-65 keys listed in genesis. A quantum-day record or a domain link needs the signatures of at least `governance.threshold` distinct members of the domain it is ordered on (`PROTO §9`, `PROTO §14.2`).
 
 ### holder rule
 
 The participant's obligation, on a commitment mismatch for its own lane or a submission not sequenced in time, to stop using the lane and issue a superseding delegation (`PROTO §6.2`).
+
+### in transit
+
+The state of a contract between an accepted unassign and its assign: active on no domain (`PROTO §15.5`).
+
+### inbound policy
+
+What a domain link accepts from its peer: `Any`, or `PqOnly`, under which a classically authorized move is refused (`PROTO §14.2`).
+
+### journal
+
+The participant's own record of the reassignments it started, written before each submission the next step depends on, so that a restart can finish them. It is not part of the protocol.
 
 ### lane
 
@@ -165,7 +192,7 @@ The person who runs the stack and the `hw` commands. The operator has no special
 
 ### ordering service
 
-The one process that assigns record time, orders envelopes, builds and attests batches and decides each outcome by running the ledger (`PROTO §7`, `PROTO §8`). The same process as the sequencer.
+The one process of a domain that assigns record time, orders envelopes, builds and attests batches and decides each outcome by running the ledger (`PROTO §7`, `PROTO §8`). The same process as the sequencer.
 
 ### outcome
 
@@ -173,7 +200,7 @@ The result of applying one envelope: `Accepted`, or `Rejected` with a rejection 
 
 ### participant
 
-The process that holds the root keys and the lane seeds of the parties it serves, signs for them, submits to the ordering service and replays every batch (`PROTO §8`). The demonstration stack runs three, `a`, `b` and `c`.
+The process that holds the root keys and the lane seeds of the parties it serves, signs for them, submits to the ordering service and replays every batch (`PROTO §8`). It follows one or more domains. The demonstration stacks run three, `a`, `b` and `c`.
 
 ### party
 
@@ -182,6 +209,10 @@ An identity, which is its root key. Its id is `H("hw/party-id/v1", u8(root_alg) 
 ### party registration
 
 The record that creates a party: the root algorithm, the root public key, a label and the root's signature over them (`PROTO §4.1`).
+
+### peer
+
+The other domain a domain link names, identified by the hash of its genesis (`PROTO §14.2`).
 
 ### pipelining
 
@@ -199,13 +230,25 @@ A scheduled record time from which classical lanes stop being valid. It is set b
 
 Issuing a new delegation that supersedes a lane, which is what the holder rule does. The new lane starts from a fresh commitment (`PROTO §6.2`).
 
+### reassigners
+
+The parties a template names whose authority is needed to unassign one of its contracts. A template with none cannot be moved (`PROTO §15.1`).
+
+### reassignment
+
+The movement of a contract from one domain to a linked one: an unassign on the source, then an assign on the target. The contract keeps its id (`PROTO §15`).
+
+### reclaim
+
+The command that makes a refused contract active on its source again, carrying the evidence of the target's refusal (`PROTO §15.3`).
+
 ### record time
 
 The `u64` count of microseconds since the Unix epoch that the ordering service assigns to every envelope. Strictly increasing across the domain, and the only clock that takes part in a validity decision (`PROTO §7`).
 
 ### rejection code
 
-One of the 25 closed, stable strings that name why an envelope was rejected, from `E_WRONG_DOMAIN` to `E_MALFORMED` (`PROTO §6.3`).
+One of the 28 closed, stable strings that name why an envelope was rejected, from `E_WRONG_DOMAIN` to `E_BAD_EVIDENCE` (`PROTO §6.3`).
 
 ### revocation
 
@@ -226,6 +269,10 @@ An envelope encrypted to the ordering service with a hybrid X25519 and ML-KEM-76
 ### sequencer
 
 Another name for the ordering service, used in the code and in the routes (`hw-sequencer`).
+
+### shared domain
+
+A domain that several groups link their own domains to. It differs from any other only in who operates and joins it (`PROTO §14.1`).
 
 ### signatory
 
@@ -269,15 +316,23 @@ The delay, `adversary.tau_ms`, between a public key appearing and the adversary 
 
 ### template
 
-A contract type, written in Rust and registered at build time: its argument type, signatories, observers, optional amount and choices (`PROTO §10`).
+A contract type, written in Rust and registered at build time: its argument type, signatories, observers, optional amount, reassigners and choices (`PROTO §10`).
 
 ### treasury member
 
-A party named in the `members` list of a `Treasury` contract. Members propose, approve, execute and expire proposals (`PROTO §10`).
+A party named in the `members` list of a `Treasury` contract. Members propose, approve, execute, expire and renew proposals (`PROTO §10`).
 
 ### treasury party
 
 The ordinary party that stands for a treasury as the issuer of what the treasury creates. It signs once, as one authorization on the submission that creates the `Treasury` (`PROTO §10`).
+
+### tributary domain
+
+A domain operated by one group for its own members (`PROTO §14.1`).
+
+### unassign
+
+The command that takes a contract out of the source domain's contract store, toward a named target (`PROTO §15.1`).
 
 ### window check
 

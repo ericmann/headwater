@@ -1,0 +1,25 @@
+[S13] t=<t0> PartyRegistration of M on coop
+[S13] t=<t0> outcome=Accepted batch=<batch>
+[S13] t=<t1> PartyRegistration of M on main
+[S13] t=<t1> outcome=Accepted batch=<batch>
+[S13] measured party=<party-1>
+[S13] assert S13-E1 held: both registrations are accepted, under one party id
+[S13] measured root_signatures=3
+[S13] assert S13-E2 held: the root key signed one registration and two delegations
+[S13] t=<t2> M's coop delegation, submitted to main
+[S13] t=<t2> outcome=E_WRONG_DOMAIN batch=<batch>
+[S13] assert S13-E3 held: a delegation for another domain (expected E_WRONG_DOMAIN, got E_WRONG_DOMAIN)
+[S13] t=<t3> Iou.Create by M on coop
+[S13] t=<t3> outcome=Accepted batch=<batch>
+[S13] expect held: M transacts on coop (expected Accepted, got Accepted)
+[S13] t=<t4> the same submission, byte for byte, on main
+[S13] t=<t4> outcome=E_WRONG_DOMAIN batch=<batch>
+[S13] assert S13-E4 held: a submission for another domain (expected E_WRONG_DOMAIN, got E_WRONG_DOMAIN)
+[S13] t=<t5> the adversary signs for M's main lane with the key revealed on coop
+[S13] t=<t5> outcome=E_COMMITMENT_MISMATCH batch=<batch>
+[S13] expect held: main ordered the forgery
+[S13] assert S13-E5 held: the recovered key on another domain's lane (expected E_COMMITMENT_MISMATCH, got E_COMMITMENT_MISMATCH)
+[S13] note a key revealed on one domain opens nothing on another
+[S13] measured elapsed_secs=<dur>
+[S13] expect held: the scenario finished within its time budget
+[S13] PASS one identity, three domains

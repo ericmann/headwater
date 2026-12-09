@@ -1,6 +1,6 @@
 # Code map
 
-This page maps the repository to the protocol: each of the ten crates with what it is responsible for, its entry points and what it may import, the dependency graph of the crates, and a table that gives, for every numbered section of `docs/protocol.md` (`PROTO §1` to `PROTO §13`), the file and the function that implement it. It explains no protocol rule; the rules are in `docs/protocol.md`, and the pages of this guide say how to read them.
+This page maps the repository to the protocol: each of the ten crates with what it is responsible for, its entry points and what it may import, the dependency graph of the crates, and a table that gives, for every numbered section of `docs/protocol.md` (`PROTO §1` to `PROTO §16`), the file and the function that implement it. It explains no protocol rule; the rules are in `docs/protocol.md`, and the pages of this guide say how to read them.
 
 ## Crates
 
@@ -10,14 +10,14 @@ The workspace is `crates/*`. Dependencies go one way: `hw-types` is imported by 
 |---|---|---|---|
 | `crates/hw-types/` | The vocabulary: identifiers, algorithm ids, domain-separation tags, the canonical encoding, every record, batch and genesis structure, the rejection codes and the configuration | `canon::Writer`, `canon::Reader`, `alg::AlgId`, `tags::ALL`, `reject::Reject`, `reject::Outcome`, `records::Envelope`, `batch::Batch`, `genesis::Genesis`, `config::Config` | no workspace crate |
 | `crates/hw-crypto/` | The only crate that names a cryptographic library: hashing, the root, lane and seal schemes behind traits, the single-use key derivation | `hash::h`, `registry::root_scheme`, `registry::lane_scheme`, `registry::seal`, `lane_key::derive_lane_key`, `lane_key::commit`, `random` | `hw-types` |
-| `crates/hw-contracts/` | The template trait, the registry and the authority-set interpreter, and the built-in templates `Iou`, `Treasury` and `Proposal` | `template::Template`, `template::Choice`, `registry::Registry`, `interpreter::interpret` | `hw-types` |
-| `crates/hw-ledger/` | The pure ledger: state, every validity rule, batches, the Merkle tree, evidence and the client-side signing helpers. It reads no clock and no randomness | `apply::apply`, `batch::build_batch`, `batch::verify_and_replay`, `evidence::verify_evidence`, `digest::state_digest`, `build` | `hw-types`, `hw-crypto`, `hw-contracts` |
+| `crates/hw-contracts/` | The template trait, the registry and the authority-set interpreter, and the built-in templates `Iou`, `Treasury`, `Proposal` and `Swap` | `template::Template`, `template::Choice`, `registry::Registry`, `interpreter::interpret` | `hw-types` |
+| `crates/hw-ledger/` | The pure ledger: state, every validity rule, batches, the Merkle tree, evidence domain links, reassignment, and the client-side signing helpers. It reads no clock and no randomness | `apply::apply`, `batch::build_batch`, `batch::verify_and_replay`, `evidence::verify_evidence`, `digest::state_digest`, `links::apply_domain_link`, `reassign::interpret`, `build` | `hw-types`, `hw-crypto`, `hw-contracts` |
 | `crates/hw-sequencer/` | The ordering service as a library and a binary: it queues envelopes, assigns record time, builds and attests batches, logs them and serves them over HTTP. It decides no validity | `core::Sequencer`, `boot::load_config`, `clock`, `log::BatchLog`, `http` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger` |
-| `crates/hw-participant/` | The only process that holds root keys and lane seeds: it signs, submits, replays every batch and runs the holder rule. A library and a binary | `node::Participant`, `lanes`, `keystore::Keystore`, `link::SequencerLink`, `escrow::EscrowSink`, `api::router` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-sequencer` |
-| `crates/hw-cli/` | The `hw` binary: operator commands, the multi-party and governance helpers, the scenarios of `docs/scenarios.md` and the tour | `commands`, `client::ParticipantApi`, `governance`, `multiparty`, `demo`, `tour` | all of the above and `hw-adversary` |
+| `crates/hw-participant/` | The only process that holds root keys and lane seeds: it signs, submits, replays every batch and runs the holder rule, for each domain it follows, and it drives reassignments. A library and a binary | `node::Participant`, `domains::Domains`, `reassign` (with `reassign::journal`), `lanes`, `keystore::Keystore`, `link::SequencerLink`, `escrow::EscrowSink`, `api::router` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-sequencer` |
+| `crates/hw-cli/` | The `hw` binary: operator commands, the multi-party and governance helpers, the scenarios of `docs/scenarios.md` and the tour | `commands`, `network`, `client::ParticipantApi`, `governance`, `multiparty`, `demo`, `tour` | all of the above and `hw-adversary` |
 | `crates/hw-adversary/` | The simulated adversary: escrow reader, observation, forgeries, the forwarding tap and the front-run. It never names the participant crate or its keystore | `api::router`, `escrow::EscrowReader`, `forge`, `frontrun::front_run`, `tap::Tap` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-sequencer` |
-| `crates/hw-bench/` | The benchmark binary: sizes, primitive timings, in-process and end-to-end throughput, the report and the threshold check | `sizes`, `primitives`, `inprocess`, `e2e`, `report`, `check` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-participant`, `hw-cli` |
-| `crates/hw-sim/` | The deterministic simulation: a seeded workload, injected faults and invariant checks against an in-memory network | `runner::run`, `world::World`, `workload::Generator`, `faults`, `invariants`, `oracle` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-sequencer`, `hw-participant` |
+| `crates/hw-bench/` | The benchmark binary: sizes, primitive timings, in-process and end-to-end throughput, reassignment sizes and round trips, domain scaling, accumulating-authorization rounds, the report and the threshold check | `sizes`, `primitives`, `inprocess`, `e2e`, `reassign_sizes`, `reassign`, `domain_scaling`, `accumulating`, `report`, `check` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-participant`, `hw-cli` |
+| `crates/hw-sim/` | The deterministic simulation: a seeded workload, injected faults and invariant checks against an in-memory network of one or several domains | `runner::run`, `world::World`, `workload::Generator`, `faults`, `invariants`, `oracle` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-sequencer`, `hw-participant` |
 
 Rules about these boundaries are checked: `scripts/check-deps.sh` checks the direction and that no cryptographic crate is named outside `crates/hw-crypto/`, and a line-pattern constraint keeps clocks, randomness, hash collections and the file system out of `hw-types`, `hw-ledger` and `hw-contracts`. `hw_ledger::apply` is the only place a validity decision is made: the sequencer and the participant call it and re-implement no rule.
 
@@ -60,6 +60,8 @@ An arrow points at a crate that the one it leaves imports directly. Every crate 
 
 Each row names the file and one function in it that carries the section. Several sections are spread over more than one function; the row names the one to start reading at.
 
+For `PROTO §14` to `PROTO §16` the ledger side is two files: `crates/hw-ledger/src/links.rs` records peers, and `crates/hw-ledger/src/reassign.rs` runs the three reassignment commands and keeps `outbound` and `inbound`. Everything that moves a contract on a party's behalf is outside the ledger, in `crates/hw-participant/src/reassign/`, and decides nothing. Some rows name the function that makes a stated property true rather than one that implements a rule: the trust of `PROTO §14.3` is where a peer's attestation is taken as proof, and `PROTO §15.5` is where the participant picks up what was left in transit by its own restart.
+
 | PROTO section | file | function |
 |---|---|---|
 | 1 Notation: the hash `H` and its domain tags | `crates/hw-crypto/src/hash.rs` | `h` |
@@ -87,12 +89,27 @@ Each row names the file and one function in it that carries the section. Several
 | 11 Sealed submissions | `crates/hw-crypto/src/hybrid_seal.rs` | `seal` |
 | 12 Genesis | `crates/hw-ledger/src/hashes.rs` | `domain_id` |
 | 13 What this profile leaves out | `crates/hw-cli/tests/readme.rs` | `readme_states_every_protocol_section_13_limitation` |
+| 14 Domains and links | `crates/hw-ledger/src/links.rs` | `apply_domain_link` |
+| 14.1 A network is a set of linked domains | `crates/hw-ledger/src/hashes.rs` | `domain_id` |
+| 14.2 Domain links | `crates/hw-ledger/src/links.rs` | `check` |
+| 14.3 What a link means | `crates/hw-ledger/src/reassign.rs` | `proven_unassign` |
+| 15 Reassignment | `crates/hw-ledger/src/reassign.rs` | `interpret` |
+| 15 The reassignment orchestrator | `crates/hw-participant/src/reassign/mod.rs` | `step_reassignments` |
+| 15.1 Unassign, on the source | `crates/hw-ledger/src/reassign.rs` | `unassign` |
+| 15.2 Assign, on the target | `crates/hw-ledger/src/reassign.rs` | `assign` |
+| 15.3 Reclaim, on the source | `crates/hw-ledger/src/reassign.rs` | `reclaim` |
+| 15.4 Why this is safe | `crates/hw-ledger/src/reassign.rs` | `proves_refusal` |
+| 15.5 In transit | `crates/hw-participant/src/reassign/mod.rs` | `resume_reassignments` |
+| 16 Quantum day across domains | `crates/hw-ledger/src/reassign.rs` | `post_quantum_here` |
 
 Section 13 has no code of its own. The test named in the last row checks that every limitation of `PROTO §13` is stated in the README.
 
 ## Other places worth knowing
 
+- A participant's view of several domains is `crates/hw-participant/src/domains.rs`: one node per domain over one shared keystore.
+- Who may move a contract is `Template::reassigners` in `crates/hw-contracts/src/template.rs`; the `Swap` template is `crates/hw-contracts/src/swap.rs`.
+- The network scenarios run against `NetEnv` (`crates/hw-cli/src/demo/net_env.rs`), in process (`net_inproc.rs`) or over `deploy/compose.network.yaml` (`net_http_env.rs`).
 - The scenarios are `crates/hw-cli/src/demo/` (one file per scenario), registered in `crates/hw-cli/src/demo/mod.rs`, with transcripts in `crates/hw-cli/src/demo/transcript.rs` and the golden ones under `docs/transcripts/`.
 - The configuration, with every default, is `crates/hw-types/src/config.rs` and nowhere else. The names of the environment variables that the CLI reads are in `crates/hw-cli/src/envnames.rs`.
-- Tests are in the `tests/` directory of each crate. A test for a numbered rule is named after it: `rule_6_1_05_…`, `rule_4_2_…`, `rule_4_3_…`, `rule_9_…`.
+- Tests are in the `tests/` directory of each crate. A test for a numbered rule is named after it: `rule_6_1_05_…`, `rule_4_2_…`, `rule_4_3_…`, `rule_9_…`, and for the network `link_rule_…`, `unassign_step_…`, `assign_step_…`, `reclaim_step_…`.
 - The guide's own checks are `crates/hw-cli/tests/guide.rs`.

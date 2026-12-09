@@ -1,6 +1,6 @@
 # Cryptography
 
-This page covers every primitive the protocol uses, the hash function `H` and its sixteen domain-separation tags, the canonical encoding, hash commitments and the single-use key chain, and the hybrid seal. It explains `PROTO §1` (notation and tags), `PROTO §2` (canonical encoding), `PROTO §3` (algorithms), `PROTO §4.5` (single-use keys) and `PROTO §11` (sealed submissions). Cryptography is implemented in `crates/hw-crypto/` and nowhere else; every other crate reaches a scheme through its traits and registry.
+This page covers every primitive the protocol uses, the hash function `H` and its nineteen domain-separation tags, the canonical encoding, hash commitments and the single-use key chain, and the hybrid seal. It explains `PROTO §1` (notation and tags), `PROTO §2` (canonical encoding), `PROTO §3` (algorithms), `PROTO §4.5` (single-use keys) and `PROTO §11` (sealed submissions). Cryptography is implemented in `crates/hw-crypto/` and nowhere else; every other crate reaches a scheme through its traits and registry.
 
 ## Primitives
 
@@ -69,6 +69,9 @@ The `x25519+ml-kem-768` row gives the ML-KEM public key and the ML-KEM ciphertex
 | `hw/quantum-day/v1` | The quantum-day approval signing input (`PROTO §9`) |
 | `hw/seal/v1` | Deriving the key of a sealed submission (`PROTO §11`) |
 | `hw/state/v1` | The contract-store digest (`PROTO §10`) |
+| `hw/domain-link/v1` | The domain-link approval signing input (section 14 of the protocol) |
+| `hw/contract/v1` | The contract digest a reassignment carries (section 15 of the protocol) |
+| `hw/reassign-id/v1` | The reassignment identifier (section 15 of the protocol) |
 
 The constants are in `crates/hw-types/src/tags.rs`; the hash is `hw_crypto::hash::h`.
 

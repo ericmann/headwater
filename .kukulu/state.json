@@ -15,14 +15,15 @@
     "finalize": "ready",
     "mergeMethod": "merge",
     "syncBase": true,
-    "metrics": true
+    "metrics": true,
+    "holdUnclassified": false
   },
   "signing": null,
   "rounds": [],
   "archived": {
-    "slug": "headwater-0-2",
-    "dir": "docs/flights/headwater-0-2",
-    "at": "2026-11-28T18:27:41.048Z"
+    "slug": "headwater-0-3",
+    "dir": "docs/flights/headwater-0-3",
+    "at": "2026-12-09T05:30:52.943Z"
   },
-  "breaking": false
+  "breaking": true
 }

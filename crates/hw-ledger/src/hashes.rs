@@ -4,11 +4,12 @@
 
 use hw_crypto::hash::h;
 use hw_types::batch::{BatchHeader, Entry};
-use hw_types::canon::Writer;
+use hw_types::canon::{Writer, to_bytes};
+use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
-use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{
-    Authorization, Command, Delegation, PartyRegistration, QuantumDay, Revocation,
+    Authorization, Command, Delegation, DomainLink, PartyRegistration, QuantumDay, Revocation,
     party_id_preimage,
 };
 use hw_types::tags;
@@ -77,4 +78,34 @@ pub fn node_hash(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
     let mut w = Writer::new();
     w.array(left).array(right);
     h(tags::NODE, &w.finish())
+}
+
+/// PROTO 14.2: what each approval of a link record signs. The peer's id is derived from
+/// the genesis the record carries.
+pub fn domain_link_hash(l: &DomainLink) -> [u8; 32] {
+    h(
+        tags::DOMAIN_LINK,
+        &l.signing_preimage(&domain_id(&l.peer_genesis)),
+    )
+}
+
+/// PROTO 15: the digest an `Unassign` carries.
+pub fn contract_digest(contract: &Contract) -> [u8; 32] {
+    h(tags::CONTRACT, &to_bytes(contract))
+}
+
+/// PROTO 15: `H(S || T || contract_id || u64(t_u))`, with `t_u` the record time the
+/// source gave the accepted `Unassign`. It is bytes here and is compared with nothing.
+pub fn reassignment_id(
+    source: &DomainId,
+    target: &DomainId,
+    contract_id: &ContractId,
+    t_u: u64,
+) -> ReassignmentId {
+    let mut w = Writer::new();
+    w.array(&source.0)
+        .array(&target.0)
+        .array(&contract_id.0)
+        .u64(t_u);
+    ReassignmentId(h(tags::REASSIGN_ID, &w.finish()))
 }

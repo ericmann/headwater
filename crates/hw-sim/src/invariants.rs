@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Invariants I1 to I7 of SPEC 6.3. Each check takes an observation and returns the
-//! violation it finds. I8 (no step panics) lives in the runner.
+//! Invariants I1 to I7 of SPEC 6.3 and I9 to I12 of SPEC 6.6. Each check takes an
+//! observation and returns the violation it finds. I8 (no step panics) lives in the
+//! runner. I9 to I11 look across domains, at states replayed from their logs.
 
 use crate::model::{LaneKind, Model};
 use crate::oracle::Expect;
@@ -9,17 +10,18 @@ use crate::runner::{FaultRecord, Intent, Violation};
 use crate::workload::{Step, StepKind};
 use hw_contracts::iou::{IouArgs, decode_args};
 use hw_crypto::hash::h;
-use hw_ledger::Applier;
 use hw_ledger::evidence::{try_evidence, verify_evidence};
+use hw_ledger::hashes::reassignment_id;
 use hw_ledger::state::genesis_state;
+use hw_ledger::{Applier, InboundDecision, State};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, Entry, Evidence};
 use hw_types::canon::{Writer, from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
-use hw_types::ids::{DelegationId, PartyId, SubmissionId};
-use hw_types::records::Envelope;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
+use hw_types::records::{Command, Envelope};
 use hw_types::reject::{Outcome, Reject};
 use hw_types::tags;
 use std::collections::{BTreeMap, BTreeSet};
@@ -445,6 +447,208 @@ pub fn check_i7(
                 {
                     return fail(intent, "refused bytes appear in a batch".to_string());
                 }
+            }
+        }
+    }
+    None
+}
+
+/// I9: a contract id is active on at most one domain.
+pub fn check_i9(states: &[&State]) -> Option<Violation> {
+    let mut holder: BTreeMap<ContractId, usize> = BTreeMap::new();
+    for (d, state) in states.iter().enumerate() {
+        for id in state.contracts.keys() {
+            if let Some(other) = holder.insert(*id, d) {
+                return Some(violation(
+                    "I9",
+                    None,
+                    format!(
+                        "contract {} is active on d{other} and on d{d}",
+                        hw_types::hexfmt::encode(&id.0)
+                    ),
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// What I10 and I11 remember: where each reassignment went, what its target has
+/// decided, and which are still held by their source.
+#[derive(Clone, Debug, Default)]
+pub struct DecisionBook {
+    targets: BTreeMap<ReassignmentId, DomainId>,
+    decided: BTreeMap<(DomainId, ReassignmentId), InboundDecision>,
+    outstanding: BTreeSet<(DomainId, ReassignmentId)>,
+}
+
+impl DecisionBook {
+    pub fn new() -> DecisionBook {
+        DecisionBook::default()
+    }
+
+    /// Learn each accepted `Unassign`'s target.
+    pub fn observe(&mut self, entries: &[Entry]) {
+        for e in entries {
+            let Envelope::Submission(s) = &e.envelope else {
+                continue;
+            };
+            if let Command::Unassign {
+                contract_id,
+                target,
+                ..
+            } = &s.command
+                && e.outcome() == Some(Outcome::Accepted)
+            {
+                let id = reassignment_id(&s.domain, target, contract_id, e.record_time);
+                self.targets.insert(id, *target);
+            }
+        }
+    }
+
+    fn target_decision(&self, states: &[&State], id: &ReassignmentId) -> Option<InboundDecision> {
+        let target = self.targets.get(id)?;
+        states
+            .iter()
+            .find(|s| s.domain == *target)
+            .and_then(|s| s.inbound.get(id).copied())
+    }
+
+    /// I10: for every `reassignment_id` the target's decision, once made, never changes;
+    /// and the source reactivated the contract only if that decision is `Refused`.
+    pub fn check_i10(&mut self, states: &[&State]) -> Option<Violation> {
+        let fail = |detail: String| Some(violation("I10", None, detail));
+        for state in states {
+            for (id, decision) in &state.inbound {
+                self.decided.entry((state.domain, *id)).or_insert(*decision);
+            }
+        }
+        for ((domain, id), decision) in &self.decided {
+            let now = states
+                .iter()
+                .find(|s| s.domain == *domain)
+                .and_then(|s| s.inbound.get(id));
+            if now != Some(decision) {
+                return fail(format!(
+                    "a reassignment decided {decision:?} is now {now:?}"
+                ));
+            }
+        }
+        let gone: Vec<(DomainId, ReassignmentId)> = self
+            .outstanding
+            .iter()
+            .filter(|(domain, id)| {
+                states
+                    .iter()
+                    .any(|s| s.domain == *domain && !s.outbound.contains_key(id))
+            })
+            .copied()
+            .collect();
+        for (domain, id) in gone {
+            self.outstanding.remove(&(domain, id));
+            let decision = self.target_decision(states, &id);
+            if decision != Some(InboundDecision::Refused) {
+                return fail(format!(
+                    "the source reactivated a contract whose target decided {decision:?}"
+                ));
+            }
+        }
+        for state in states {
+            self.outstanding
+                .extend(state.outbound.keys().map(|id| (state.domain, *id)));
+        }
+        None
+    }
+
+    /// I11: per issuer, the `Iou` amounts in every domain's store and in every
+    /// `outbound` entry the target has not decided `Assigned` equal what the model says
+    /// is issued and not redeemed.
+    pub fn check_i11(
+        &self,
+        states: &[&State],
+        supply: &BTreeMap<PartyId, u64>,
+    ) -> Option<Violation> {
+        let mut held: BTreeMap<PartyId, u64> = BTreeMap::new();
+        for state in states {
+            let in_transit = state.outbound.iter().filter(|(id, _)| {
+                self.target_decision(states, id) != Some(InboundDecision::Assigned)
+            });
+            for c in state.contracts.values().chain(in_transit.map(|(_, c)| c)) {
+                if c.template != "Iou" {
+                    continue;
+                }
+                if let Ok(a) = decode_args::<IouArgs>(&c.args) {
+                    let slot = held.entry(a.issuer).or_insert(0);
+                    *slot = slot.saturating_add(a.amount);
+                }
+            }
+        }
+        let issuers: BTreeSet<&PartyId> = held.keys().chain(supply.keys()).collect();
+        for issuer in issuers {
+            let have = held.get(issuer).copied().unwrap_or(0);
+            let want = supply.get(issuer).copied().unwrap_or(0);
+            if have != want {
+                return Some(violation(
+                    "I11",
+                    None,
+                    format!("the domains hold {have} of an issuer's Iou, the model says {want}"),
+                ));
+            }
+        }
+        None
+    }
+}
+
+/// I12: after a domain's quantum day is effective, nothing it accepts was authorized
+/// classically, here or, for an `Assign`, on the source; and every `Assign` rejected
+/// `E_QUANTUM_DAY` recorded `Refused`. `ledger` is the domain's state after `entries`.
+pub fn check_i12(
+    model: &Model,
+    ledger: &State,
+    height: u64,
+    entries: &[Entry],
+) -> Option<Violation> {
+    let fail = |detail: &str| Some(violation("I12", Some(height), detail.to_string()));
+    let refusal = Outcome::Rejected(Reject::QuantumDay);
+    for e in entries {
+        let Envelope::Submission(s) = &e.envelope else {
+            continue;
+        };
+        let assign = match &s.command {
+            Command::Assign { contract, evidence } => Some((contract, evidence)),
+            _ => None,
+        };
+        if e.outcome() == Some(Outcome::Accepted) && model.quantum_day_effective_at(e.record_time) {
+            let classical = s.authorizations.iter().any(|a| {
+                !a.pk.is_empty()
+                    || model
+                        .lane(&a.delegation_id)
+                        .and_then(|l| AlgId::from_u8(l.alg))
+                        .is_some_and(|alg| alg.is_classical())
+            });
+            if classical {
+                return fail("a classical authorization was accepted after the quantum day");
+            }
+            if let Some((_, evidence)) = assign
+                && let Envelope::Submission(source) = &evidence.entry.envelope
+                && source.authorizations.iter().any(|a| !a.pk.is_empty())
+            {
+                return fail(
+                    "an assign of a classical unassign was accepted after the quantum day",
+                );
+            }
+        }
+        if let Some((contract, evidence)) = assign
+            && e.outcome() == Some(refusal)
+        {
+            let id = reassignment_id(
+                &evidence.header.domain,
+                &s.domain,
+                &contract.id,
+                evidence.entry.record_time,
+            );
+            if ledger.inbound.get(&id) != Some(&InboundDecision::Refused) {
+                return fail("an assign was rejected E_QUANTUM_DAY without recording a refusal");
             }
         }
     }

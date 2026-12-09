@@ -1,0 +1,26 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | Mirrors @crates/hw-contracts/src/iou.rs@ choice for choice.
+module Iou where
+
+-- Signatory issuer, observer owner. Every argument list is accepted at creation.
+-- The native template also declares an amount and a set of reassigners (the owner);
+-- a Daml template has no slot for either.
+template Iou
+  with
+    issuer : Party
+    owner : Party
+    amount : Int
+  where
+    signatory issuer
+    observer owner
+
+    choice Transfer : ContractId Iou
+      with
+        newOwner : Party
+      controller owner
+      do create this with owner = newOwner
+
+    choice Redeem : ()
+      controller owner
+      do pure ()

@@ -1,0 +1,14 @@
+%% One submission, from signature to replay (PROTO 5 to 8).
+sequenceDiagram
+  participant A as Participant a
+  participant S as Sequencer
+  participant B as Participant b
+  Note over A: signs with single-use key
+  A->>S: submission
+  Note over S: assigns record time
+  Note over S: ledger rules decide outcome
+  Note over S: signs batch with ML-DSA-65
+  S-->>A: attested batch
+  S-->>B: attested batch
+  Note over A: replays and compares
+  Note over B: replays and compares

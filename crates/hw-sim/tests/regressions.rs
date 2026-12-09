@@ -19,6 +19,7 @@ fn seed_1_steps_60_parties_3_restarted_participant_adopts_a_late_lane() {
         steps: STEPS,
         parties: PARTIES,
         fault_rate_ppm: FAULT_RATE_PPM,
+        domains: 1,
     };
     let result = run(
         SEED,

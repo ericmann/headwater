@@ -3,13 +3,17 @@
 //! The participant API as a trait with two implementations: HTTP (the JSON of
 //! SPEC 6.4, ids and bytes as lowercase hex) and an in-process participant.
 
-use hw_participant::{LaneKind, LaneRequest, Participant, SubmissionStatus, SubmitError};
+use hw_ledger::InboundDecision;
+use hw_participant::{
+    Domains, JournalEntry, LaneKind, LaneRequest, Participant, ReassignError, ReassignState,
+    SubmissionStatus, SubmitError,
+};
 use hw_types::alg::AlgId;
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
-use hw_types::ids::{ContractId, DelegationId, PartyId, SubmissionId};
-use hw_types::records::{Authorization, Command, LaneStatus};
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
+use hw_types::records::{Authorization, Command, Inbound, LaneStatus};
 use hw_types::reject::{Outcome, Reject};
 use serde_json::{Value, json};
 use std::fmt;
@@ -108,7 +112,53 @@ pub struct Health {
     pub state_digest: [u8; 32],
 }
 
-/// One method per SPEC 6.4 row, plus `held` for the debug hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DomainView {
+    pub label: String,
+    pub domain_id: DomainId,
+    pub height: u64,
+    pub state_digest: [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkView {
+    pub peer_id: DomainId,
+    pub ordering_pk: Vec<u8>,
+    /// `any` or `pq-only`.
+    pub inbound: String,
+    pub active: bool,
+}
+
+/// A journal entry as the participant answers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReassignmentEntry {
+    pub local_id: u64,
+    pub reassignment_id: Option<ReassignmentId>,
+    pub contract_id: ContractId,
+    pub from: String,
+    pub to: String,
+    pub party: PartyId,
+    pub state: String,
+    pub code: Option<Reject>,
+    pub states: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReassignmentsView {
+    pub outbound: Vec<(ReassignmentId, ContractId)>,
+    /// With the domain's decision, `Assigned` or `Refused`.
+    pub inbound: Vec<(ReassignmentId, String)>,
+    pub journal: Vec<ReassignmentEntry>,
+}
+
+fn unsupported<T>(method: &str) -> Result<T, ApiError> {
+    Err(ApiError::BadRequest(format!(
+        "not supported by this participant: {method}"
+    )))
+}
+
+/// One method per SPEC 6.4 row, plus `held` for the debug hook, and the methods of a
+/// participant that follows several domains.
 pub trait ParticipantApi {
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError>;
     fn create_lanes(
@@ -135,6 +185,47 @@ pub trait ParticipantApi {
     fn revoke(&mut self, party: PartyId, delegation: DelegationId) -> Result<(), ApiError>;
     fn health(&mut self) -> Result<Health, ApiError>;
     fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError>;
+
+    /// Scope later calls to one domain, by label or hex id; `None` names none.
+    fn select_domain(&mut self, domain: Option<&str>) -> Result<(), ApiError> {
+        match domain {
+            None => Ok(()),
+            Some(_) => unsupported("select_domain"),
+        }
+    }
+    fn domains(&mut self) -> Result<Vec<DomainView>, ApiError> {
+        unsupported("domains")
+    }
+    fn links(&mut self) -> Result<Vec<LinkView>, ApiError> {
+        unsupported("links")
+    }
+    fn reassignments(&mut self) -> Result<ReassignmentsView, ApiError> {
+        unsupported("reassignments")
+    }
+    fn reassign(
+        &mut self,
+        _contract: ContractId,
+        _from: &str,
+        _to: &str,
+        _party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        unsupported("reassign")
+    }
+    fn reclaim(
+        &mut self,
+        _id: ReassignmentId,
+        _party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        unsupported("reclaim")
+    }
+    /// The registration envelope of a party whose root the participant holds.
+    fn registration(&mut self, _party: PartyId) -> Result<Vec<u8>, ApiError> {
+        unsupported("registration")
+    }
+    /// Submit a registration envelope; returns the party and the receipt.
+    fn relay_registration(&mut self, _envelope: &[u8]) -> Result<(PartyId, String), ApiError> {
+        unsupported("relay_registration")
+    }
 }
 
 /// `Outcome` from its `Display` string: `Accepted` or a rejection code.
@@ -151,6 +242,19 @@ pub fn parse_outcome(s: &str) -> Option<Outcome> {
 pub struct HttpParticipant {
     base: String,
     agent: ureq::Agent,
+    domain: Option<String>,
+}
+
+/// A query value with every byte outside the unreserved set escaped.
+fn query_value(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
 }
 
 impl HttpParticipant {
@@ -163,6 +267,7 @@ impl HttpParticipant {
         HttpParticipant {
             base: base.trim_end_matches('/').to_string(),
             agent,
+            domain: None,
         }
     }
 
@@ -172,7 +277,13 @@ impl HttpParticipant {
         path: &str,
         body: Option<Value>,
     ) -> Result<(u16, Vec<u8>), ApiError> {
-        let url = format!("{}{}", self.base, path);
+        let mut url = format!("{}{}", self.base, path);
+        if let Some(domain) = &self.domain {
+            // Routes that need no domain ignore it.
+            url.push(if path.contains('?') { '&' } else { '?' });
+            url.push_str("domain=");
+            url.push_str(&query_value(domain));
+        }
         let result = match (method, body) {
             ("POST", Some(b)) => self
                 .agent
@@ -246,6 +357,53 @@ fn id32<T: From<[u8; 32]>>(s: &str) -> Option<T> {
         .map(T::from)
 }
 
+fn array<'a>(v: &'a Value, what: &str) -> Result<&'a Vec<Value>, ApiError> {
+    v.as_array().ok_or_else(|| bad_reply(what))
+}
+
+fn text(v: &Value, key: &str) -> Result<String, ApiError> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| bad_reply(key))
+}
+
+fn number(v: &Value, key: &str) -> Result<u64, ApiError> {
+    v.get(key)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| bad_reply(key))
+}
+
+fn reassignment_entry(v: &Value) -> Result<ReassignmentEntry, ApiError> {
+    Ok(ReassignmentEntry {
+        local_id: number(v, "local_id")?,
+        reassignment_id: match v.get("reassignment_id") {
+            Some(Value::Null) | None => None,
+            Some(_) => Some(hex32(v, "reassignment_id")?),
+        },
+        contract_id: hex32(v, "contract_id")?,
+        from: text(v, "from")?,
+        to: text(v, "to")?,
+        party: hex32(v, "party")?,
+        state: text(v, "state")?,
+        code: match v.get("code").and_then(Value::as_str) {
+            None => None,
+            Some(c) => Some(Reject::from_code(c).ok_or_else(|| bad_reply("code"))?),
+        },
+        states: v
+            .get("states")
+            .and_then(Value::as_array)
+            .ok_or_else(|| bad_reply("states"))?
+            .iter()
+            .map(|s| {
+                s.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| bad_reply("states"))
+            })
+            .collect::<Result<_, _>>()?,
+    })
+}
+
 fn lane_request_json(req: &LaneRequest) -> Value {
     let mut m = serde_json::Map::new();
     m.insert(
@@ -278,6 +436,119 @@ fn lane_request_json(req: &LaneRequest) -> Value {
 }
 
 impl ParticipantApi for HttpParticipant {
+    fn select_domain(&mut self, domain: Option<&str>) -> Result<(), ApiError> {
+        self.domain = domain.map(str::to_string);
+        Ok(())
+    }
+
+    fn domains(&mut self) -> Result<Vec<DomainView>, ApiError> {
+        let v = self.json("GET", "/v1/domains", None)?;
+        array(&v, "domains")?
+            .iter()
+            .map(|d| {
+                Ok(DomainView {
+                    label: text(d, "label")?,
+                    domain_id: hex32(d, "domain_id")?,
+                    height: number(d, "height")?,
+                    state_digest: hex32::<DigestBytes>(d, "state_digest")?.0,
+                })
+            })
+            .collect()
+    }
+
+    fn links(&mut self) -> Result<Vec<LinkView>, ApiError> {
+        let v = self.json("GET", "/v1/links", None)?;
+        array(&v, "links")?
+            .iter()
+            .map(|l| {
+                Ok(LinkView {
+                    peer_id: hex32(l, "peer_id")?,
+                    ordering_pk: hexfmt::decode(&text(l, "ordering_pk")?)
+                        .ok_or_else(|| bad_reply("ordering_pk"))?,
+                    inbound: text(l, "inbound")?,
+                    active: l
+                        .get("active")
+                        .and_then(Value::as_bool)
+                        .ok_or_else(|| bad_reply("active"))?,
+                })
+            })
+            .collect()
+    }
+
+    fn reassignments(&mut self) -> Result<ReassignmentsView, ApiError> {
+        let v = self.json("GET", "/v1/reassignments", None)?;
+        let part = |key: &str| {
+            v.get(key)
+                .and_then(Value::as_array)
+                .ok_or_else(|| bad_reply(key))
+        };
+        Ok(ReassignmentsView {
+            outbound: part("outbound")?
+                .iter()
+                .map(|x| Ok((hex32(x, "reassignment_id")?, hex32(x, "contract_id")?)))
+                .collect::<Result<_, ApiError>>()?,
+            inbound: part("inbound")?
+                .iter()
+                .map(|x| Ok((hex32(x, "reassignment_id")?, text(x, "decision")?)))
+                .collect::<Result<_, ApiError>>()?,
+            journal: part("journal")?
+                .iter()
+                .map(reassignment_entry)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn reassign(
+        &mut self,
+        contract: ContractId,
+        from: &str,
+        to: &str,
+        party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        let v = self.json(
+            "POST",
+            "/v1/reassign",
+            Some(json!({
+                "contract_id": contract.to_hex(),
+                "from": from,
+                "to": to,
+                "party": party.to_hex(),
+            })),
+        )?;
+        reassignment_entry(&v)
+    }
+
+    fn reclaim(
+        &mut self,
+        id: ReassignmentId,
+        party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        let v = self.json(
+            "POST",
+            "/v1/reclaim",
+            Some(json!({ "reassignment_id": id.to_hex(), "party": party.to_hex() })),
+        )?;
+        reassignment_entry(&v)
+    }
+
+    fn registration(&mut self, party: PartyId) -> Result<Vec<u8>, ApiError> {
+        let v = self.json(
+            "GET",
+            &format!("/v1/parties/{}/registration", party.to_hex()),
+            None,
+        )?;
+        hexfmt::decode(&text(&v, "registration")?).ok_or_else(|| bad_reply("registration"))
+    }
+
+    fn relay_registration(&mut self, envelope: &[u8]) -> Result<(PartyId, String), ApiError> {
+        let v = self.json(
+            "POST",
+            "/v1/registrations",
+            Some(json!({ "registration": hexfmt::encode(envelope) })),
+        )?;
+        Ok((hex32(&v, "party_id")?, text(&v, "submission_id")?))
+    }
+
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
         let v = self.json("POST", "/v1/parties", Some(json!({ "label": label })))?;
         hex32(&v, "party_id")
@@ -527,6 +798,9 @@ impl From<[u8; 32]> for DigestBytes {
 
 // ---- in process ------------------------------------------------------------
 
+/// The API over one participant node, whoever holds it.
+struct NodeApi<'a>(&'a mut Participant);
+
 /// A participant running in this process (the in-process demo and tests).
 #[derive(Clone)]
 pub struct LocalParticipant {
@@ -556,9 +830,9 @@ fn from_submit_error(e: SubmitError) -> ApiError {
     }
 }
 
-impl ParticipantApi for LocalParticipant {
+impl ParticipantApi for NodeApi<'_> {
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
-        self.lock()
+        self.0
             .create_party(label)
             .map_err(|e| ApiError::Server(e.to_string()))
     }
@@ -568,13 +842,13 @@ impl ParticipantApi for LocalParticipant {
         party: PartyId,
         req: &LaneRequest,
     ) -> Result<Vec<DelegationId>, ApiError> {
-        self.lock()
+        self.0
             .create_lanes(party, req.clone())
             .map_err(from_submit_error)
     }
 
     fn lanes(&mut self, party: PartyId) -> Result<LaneListing, ApiError> {
-        let info = self.lock().lanes(&party);
+        let info = self.0.lanes(&party);
         Ok(LaneListing {
             root_signatures: info.root_signatures,
             reanchors: info.reanchors,
@@ -606,7 +880,7 @@ impl ParticipantApi for LocalParticipant {
     }
 
     fn submit_command(&mut self, req: &CommandRequest) -> Result<SubmissionId, ApiError> {
-        self.lock()
+        self.0
             .submit_command(
                 req.party,
                 req.command.clone(),
@@ -624,13 +898,13 @@ impl ParticipantApi for LocalParticipant {
         max_sequencing_time: u64,
         command: &Command,
     ) -> Result<Authorization, ApiError> {
-        self.lock()
+        self.0
             .authorize(party, submission_id, max_sequencing_time, command)
             .map_err(from_submit_error)
     }
 
     fn submission(&mut self, id: SubmissionId) -> Result<SubmissionView, ApiError> {
-        let node = self.lock();
+        let node = &*self.0;
         let resubmitted_as = node.resubmitted_as(&id);
         Ok(match node.submission(&id) {
             SubmissionStatus::Pending => SubmissionView::Pending { resubmitted_as },
@@ -653,7 +927,7 @@ impl ParticipantApi for LocalParticipant {
         party: Option<PartyId>,
     ) -> Result<Vec<ContractView>, ApiError> {
         Ok(self
-            .lock()
+            .0
             .contracts(template, party)
             .into_iter()
             .map(|c| ContractView {
@@ -668,17 +942,15 @@ impl ParticipantApi for LocalParticipant {
     }
 
     fn evidence(&mut self, id: SubmissionId) -> Result<Option<Evidence>, ApiError> {
-        Ok(self.lock().evidence(&id))
+        Ok(self.0.evidence(&id))
     }
 
     fn revoke(&mut self, party: PartyId, delegation: DelegationId) -> Result<(), ApiError> {
-        self.lock()
-            .revoke(party, delegation)
-            .map_err(from_submit_error)
+        self.0.revoke(party, delegation).map_err(from_submit_error)
     }
 
     fn health(&mut self) -> Result<Health, ApiError> {
-        let (height, state_digest) = self.lock().health();
+        let (height, state_digest) = self.0.health();
         Ok(Health {
             height,
             state_digest,
@@ -686,6 +958,323 @@ impl ParticipantApi for LocalParticipant {
     }
 
     fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError> {
-        Ok(self.lock().held())
+        Ok(self.0.held())
+    }
+}
+
+impl ParticipantApi for LocalParticipant {
+    fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
+        NodeApi(&mut self.lock()).create_party(label)
+    }
+
+    fn create_lanes(
+        &mut self,
+        party: PartyId,
+        req: &LaneRequest,
+    ) -> Result<Vec<DelegationId>, ApiError> {
+        NodeApi(&mut self.lock()).create_lanes(party, req)
+    }
+
+    fn lanes(&mut self, party: PartyId) -> Result<LaneListing, ApiError> {
+        NodeApi(&mut self.lock()).lanes(party)
+    }
+
+    fn submit_command(&mut self, req: &CommandRequest) -> Result<SubmissionId, ApiError> {
+        NodeApi(&mut self.lock()).submit_command(req)
+    }
+
+    fn authorize(
+        &mut self,
+        party: PartyId,
+        submission_id: SubmissionId,
+        max_sequencing_time: u64,
+        command: &Command,
+    ) -> Result<Authorization, ApiError> {
+        NodeApi(&mut self.lock()).authorize(party, submission_id, max_sequencing_time, command)
+    }
+
+    fn submission(&mut self, id: SubmissionId) -> Result<SubmissionView, ApiError> {
+        NodeApi(&mut self.lock()).submission(id)
+    }
+
+    fn contracts(
+        &mut self,
+        template: Option<&str>,
+        party: Option<PartyId>,
+    ) -> Result<Vec<ContractView>, ApiError> {
+        NodeApi(&mut self.lock()).contracts(template, party)
+    }
+
+    fn evidence(&mut self, id: SubmissionId) -> Result<Option<Evidence>, ApiError> {
+        NodeApi(&mut self.lock()).evidence(id)
+    }
+
+    fn revoke(&mut self, party: PartyId, delegation: DelegationId) -> Result<(), ApiError> {
+        NodeApi(&mut self.lock()).revoke(party, delegation)
+    }
+
+    fn health(&mut self) -> Result<Health, ApiError> {
+        NodeApi(&mut self.lock()).health()
+    }
+
+    fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError> {
+        NodeApi(&mut self.lock()).held()
+    }
+}
+
+/// A participant of this process that follows several domains (the in-process network).
+pub struct DomainsParticipant {
+    domains: Arc<Mutex<Domains>>,
+    selected: Option<String>,
+}
+
+impl DomainsParticipant {
+    pub fn new(domains: Arc<Mutex<Domains>>) -> Self {
+        DomainsParticipant {
+            domains,
+            selected: None,
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Domains> {
+        self.domains.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Run `f` on the node of the selected domain, or the only one.
+    fn on<T>(
+        &self,
+        f: impl FnOnce(&mut NodeApi<'_>) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let mut domains = self.lock();
+        let id = domains
+            .resolve(self.selected.as_deref())
+            .map_err(ApiError::BadRequest)?;
+        let node = domains
+            .node_mut(&id)
+            .ok_or_else(|| ApiError::BadRequest("the domain is not followed".into()))?;
+        f(&mut NodeApi(node))
+    }
+}
+
+fn from_reassign_error(e: ReassignError) -> ApiError {
+    match e {
+        ReassignError::UnknownDomain => ApiError::BadRequest(e.to_string()),
+        ReassignError::UnknownParty
+        | ReassignError::NotActive
+        | ReassignError::UnknownReassignment => ApiError::NotFound(e.to_string()),
+        ReassignError::Submit(s) => from_submit_error(s),
+        ReassignError::WrongState(_) | ReassignError::Journal(_) => ApiError::Server(e.to_string()),
+    }
+}
+
+fn journal_view(domains: &Domains, e: &JournalEntry) -> ReassignmentEntry {
+    let name = |id| {
+        domains
+            .label_of(id)
+            .map_or_else(|| id.to_hex(), str::to_string)
+    };
+    ReassignmentEntry {
+        local_id: e.local_id,
+        reassignment_id: e.reassignment_id,
+        contract_id: e.contract_id,
+        from: name(&e.from),
+        to: name(&e.to),
+        party: e.party,
+        state: e.state.name().to_string(),
+        code: e.last_code,
+        states: domains
+            .journal()
+            .states(e.local_id)
+            .iter()
+            .map(|s| s.name().to_string())
+            .collect(),
+    }
+}
+
+impl ParticipantApi for DomainsParticipant {
+    fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
+        self.on(|node| node.create_party(label))
+    }
+
+    fn create_lanes(
+        &mut self,
+        party: PartyId,
+        req: &LaneRequest,
+    ) -> Result<Vec<DelegationId>, ApiError> {
+        self.on(|node| node.create_lanes(party, req))
+    }
+
+    fn lanes(&mut self, party: PartyId) -> Result<LaneListing, ApiError> {
+        self.on(|node| node.lanes(party))
+    }
+
+    fn submit_command(&mut self, req: &CommandRequest) -> Result<SubmissionId, ApiError> {
+        self.on(|node| node.submit_command(req))
+    }
+
+    fn authorize(
+        &mut self,
+        party: PartyId,
+        submission_id: SubmissionId,
+        max_sequencing_time: u64,
+        command: &Command,
+    ) -> Result<Authorization, ApiError> {
+        self.on(|node| node.authorize(party, submission_id, max_sequencing_time, command))
+    }
+
+    fn submission(&mut self, id: SubmissionId) -> Result<SubmissionView, ApiError> {
+        self.on(|node| node.submission(id))
+    }
+
+    fn contracts(
+        &mut self,
+        template: Option<&str>,
+        party: Option<PartyId>,
+    ) -> Result<Vec<ContractView>, ApiError> {
+        self.on(|node| node.contracts(template, party))
+    }
+
+    fn evidence(&mut self, id: SubmissionId) -> Result<Option<Evidence>, ApiError> {
+        self.on(|node| node.evidence(id))
+    }
+
+    fn revoke(&mut self, party: PartyId, delegation: DelegationId) -> Result<(), ApiError> {
+        self.on(|node| node.revoke(party, delegation))
+    }
+
+    fn health(&mut self) -> Result<Health, ApiError> {
+        self.on(|node| node.health())
+    }
+
+    fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError> {
+        self.on(|node| node.held())
+    }
+
+    fn select_domain(&mut self, domain: Option<&str>) -> Result<(), ApiError> {
+        self.selected = domain.map(str::to_string);
+        Ok(())
+    }
+
+    fn domains(&mut self) -> Result<Vec<DomainView>, ApiError> {
+        Ok(self
+            .lock()
+            .summaries()
+            .into_iter()
+            .map(|d| DomainView {
+                label: d.label,
+                domain_id: d.domain_id,
+                height: d.height,
+                state_digest: d.state_digest,
+            })
+            .collect())
+    }
+
+    fn links(&mut self) -> Result<Vec<LinkView>, ApiError> {
+        self.on(|node| {
+            Ok(node
+                .0
+                .state()
+                .links
+                .iter()
+                .map(|(peer, link)| LinkView {
+                    peer_id: *peer,
+                    ordering_pk: link.ordering_pk.clone(),
+                    inbound: match link.inbound {
+                        Inbound::Any => "any".into(),
+                        Inbound::PqOnly => "pq-only".into(),
+                    },
+                    active: link.active,
+                })
+                .collect())
+        })
+    }
+
+    fn reassignments(&mut self) -> Result<ReassignmentsView, ApiError> {
+        let (domain, mut view) = self.on(|node| {
+            let state = node.0.state();
+            let view = ReassignmentsView {
+                outbound: state.outbound.iter().map(|(id, c)| (*id, c.id)).collect(),
+                inbound: state
+                    .inbound
+                    .iter()
+                    .map(|(id, d)| {
+                        let decision = match d {
+                            InboundDecision::Assigned => "Assigned",
+                            InboundDecision::Refused => "Refused",
+                        };
+                        (*id, decision.to_string())
+                    })
+                    .collect(),
+                journal: Vec::new(),
+            };
+            Ok((state.domain, view))
+        })?;
+        let domains = self.lock();
+        view.journal = domains
+            .journal()
+            .entries()
+            .filter(|e| e.from == domain || e.to == domain)
+            .map(|e| journal_view(&domains, e))
+            .collect();
+        Ok(view)
+    }
+
+    fn reassign(
+        &mut self,
+        contract: ContractId,
+        from: &str,
+        to: &str,
+        party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        let mut domains = self.lock();
+        let from = domains.resolve(Some(from)).map_err(ApiError::BadRequest)?;
+        let to = domains.resolve(Some(to)).map_err(ApiError::BadRequest)?;
+        // As the HTTP route does: asking again retries a move that waits on a missing
+        // registration.
+        let waiting = domains
+            .journal()
+            .entries()
+            .find(|e| {
+                e.contract_id == contract
+                    && e.from == from
+                    && e.to == to
+                    && e.state == ReassignState::Unassigned
+                    && e.last_code == Some(Reject::UnknownParty)
+            })
+            .map(|e| e.local_id);
+        let entry = match waiting {
+            Some(id) => domains.retry_reassignment(id),
+            None => domains.start_reassignment(contract, from, to, party),
+        }
+        .map_err(from_reassign_error)?;
+        Ok(journal_view(&domains, &entry))
+    }
+
+    fn reclaim(
+        &mut self,
+        id: ReassignmentId,
+        party: PartyId,
+    ) -> Result<ReassignmentEntry, ApiError> {
+        let mut domains = self.lock();
+        let entry = domains
+            .reclaim_reassignment(id, party)
+            .map_err(from_reassign_error)?;
+        Ok(journal_view(&domains, &entry))
+    }
+
+    fn registration(&mut self, party: PartyId) -> Result<Vec<u8>, ApiError> {
+        self.lock()
+            .keystore()
+            .registration(&party)
+            .ok_or_else(|| ApiError::NotFound("no registration is held".into()))
+    }
+
+    fn relay_registration(&mut self, envelope: &[u8]) -> Result<(PartyId, String), ApiError> {
+        self.on(|node| {
+            node.0
+                .relay_registration_receipt(envelope)
+                .map(|(party, receipt)| (party, hexfmt::encode(&receipt)))
+                .map_err(|e| ApiError::BadRequest(e.to_string()))
+        })
     }
 }

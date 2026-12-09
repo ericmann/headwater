@@ -357,3 +357,101 @@ fn script_starts_with_strict_mode() {
         .find(|l| !l.trim().is_empty() && !l.starts_with('#'));
     assert_eq!(first, Some("set -euo pipefail"));
 }
+
+/// The calls made for one network case: those between its `up` and its `down`.
+fn case_calls(c: &Checkout, case: &str) -> Vec<String> {
+    let calls = c.calls();
+    let project = format!("-recovery-{case} ");
+    let first = calls
+        .iter()
+        .position(|l| l.contains(&project))
+        .unwrap_or_else(|| panic!("no {case} case in {calls:?}"));
+    let last = calls.iter().rposition(|l| l.contains(&project)).unwrap();
+    calls[first..=last].to_vec()
+}
+
+fn at(calls: &[String], needle: &str) -> usize {
+    calls
+        .iter()
+        .position(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no call with {needle:?} in {calls:?}"))
+}
+
+#[test]
+fn runs_the_participant_restart_reassignment_case() {
+    let c = checkout();
+    let o = c.run(&[]);
+    assert_eq!(o.status.code(), Some(0), "{}\n{}", stdout(&o), stderr(&o));
+    let calls = case_calls(&c, "pause");
+    assert!(calls[0].contains("--env-file deploy/scenarios/S17.env"));
+    assert!(calls[0].contains("-f deploy/compose.network.yaml"));
+    let order = [
+        at(&calls, "hw link --domain coop --peer main"),
+        at(&calls, "hw iou issue"),
+        at(&calls, "hw reassign --participant"),
+        at(&calls, "hw reassignments"),
+        at(&calls, " down -v"),
+    ];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    assert!(stdout(&o).contains("recovery: pause: assigned once, active on main only"));
+    // A dropped connection, which is how a process that exits answers, is accepted too.
+    let c = checkout();
+    let o = c.run(&[("FAKE_HW_REASSIGN_STATUS", "1")]);
+    assert!(stdout(&o).contains("recovery: pause: assigned once"));
+}
+
+#[test]
+fn runs_the_main_sequencer_restart_case() {
+    let c = checkout();
+    let o = c.run(&[]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let calls = case_calls(&c, "target-down");
+    assert!(!calls[0].contains("S17.env"), "{}", calls[0]);
+    let order = [
+        at(&calls, " stop sequencer-main"),
+        at(&calls, "hw reassign --participant"),
+        at(&calls, " start sequencer-main"),
+        at(&calls, "hw reassignments"),
+        at(&calls, " down -v"),
+    ];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    assert!(stdout(&o).contains("recovery: target-down: assigned once, active on main only"));
+}
+
+#[test]
+fn fails_when_the_contract_is_active_on_two_domains() {
+    let c = checkout();
+    let o = c.run(&[("FAKE_HW_STILL_ON_COOP", "1")]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    assert!(
+        stderr(&o).contains("listed 1 times on coop"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!stdout(&o).contains("recovery: ok"));
+}
+
+#[test]
+fn fails_when_the_assign_is_accepted_twice() {
+    let c = checkout();
+    let o = c.run(&[("FAKE_HW_DECIDED_TWICE", "1")]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    assert!(stderr(&o).contains("2 times, not once"), "{}", stderr(&o));
+}
+
+#[test]
+fn network_stacks_are_taken_down_on_failure() {
+    for (k, v) in [
+        ("FAKE_HW_DECIDED_TWICE", "1"),
+        ("FAKE_HW_REASSIGN_STATUS", "0"),
+    ] {
+        let c = checkout();
+        let o = c.run(&[(k, v)]);
+        assert_eq!(o.status.code(), Some(1), "{k}: {}", stderr(&o));
+        let last = c.calls().last().unwrap().clone();
+        assert!(
+            last.contains("-recovery-pause ") && last.ends_with(" down -v"),
+            "{k}: {last}"
+        );
+    }
+}

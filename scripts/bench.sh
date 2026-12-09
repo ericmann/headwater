@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the benchmarks (measurements 1 to 9) over the compose topology and write
+# Run the benchmarks (measurements 1 to 9, domain scaling and the reassignment round
+# trips) over compose and write
 # out/bench/results.json and docs/bench/RESULTS.md.
 #   ./scripts/bench.sh            a full run, about ten minutes at the defaults
 #   ./scripts/bench.sh --quick    short runs into out/bench/quick/; docs/bench is untouched
@@ -42,6 +43,7 @@ if [ "$quick" -eq 1 ]; then
   export HW_BENCH_DURATION_SECS="${HW_BENCH_DURATION_SECS:-3}"
   export HW_BENCH_WARMUP_SECS="${HW_BENCH_WARMUP_SECS:-1}"
   export HW_BENCH_LANE_SWEEP="${HW_BENCH_LANE_SWEEP:-1,2}"
+  export HW_BENCH_DOMAIN_SWEEP="${HW_BENCH_DOMAIN_SWEEP:-1,2}"
 fi
 container_out="/work/out/bench"
 
@@ -49,10 +51,23 @@ compose() {
   docker compose -p "$project" -f deploy/compose.yaml -f deploy/compose.bench.yaml "$@"
 }
 
+# The two domains and the participant of the reassignment step are behind one profile,
+# the second and third domain of the scaling step behind another.
+network() {
+  compose --profile network "$@"
+}
+domains() {
+  compose --profile domains "$@"
+}
+
 started=0
+# Once a profile has been used, only a `down` that names it removes all its volumes.
+profiles_used=0
 cleanup() {
   local status=$?
-  if [ "$started" -eq 1 ]; then
+  if [ "$profiles_used" -eq 1 ]; then
+    compose --profile network --profile domains down -v >/dev/null 2>&1 || true
+  elif [ "$started" -eq 1 ]; then
     compose down -v >/dev/null 2>&1 || true
   fi
   exit "$status"
@@ -74,13 +89,75 @@ bench() {
     bench "$@"
 }
 
-for step in static inprocess e2e; do
+for step in static inprocess; do
   echo "bench: $step" >&2
   bench hw-bench "$step" ${step_flags[@]+"${step_flags[@]}"} --out "$container_out"
 done
 
+# Every end-to-end mode, and the lane sweep, starts from an empty ledger: the cost of a
+# batch grows with the contracts already on it, so a shared ledger would compare the
+# order the modes ran in (docs/bench/e2e-parity.md).
+fresh() {
+  compose down -v >&2
+  compose up -d --wait >&2
+}
+
+for mode in headwater-p256 headwater-ed25519 direct-ecdsa direct-mldsa44; do
+  echo "bench: e2e $mode" >&2
+  fresh
+  bench hw-bench e2e ${step_flags[@]+"${step_flags[@]}"} --out "$container_out" --mode "$mode"
+done
+echo "bench: e2e lane sweep" >&2
+fresh
+bench hw-bench e2e ${step_flags[@]+"${step_flags[@]}"} --out "$container_out" --lane-sweep
+
+# Domain scaling: the same driver against one, two and three domains at once, each count
+# on empty ledgers. The counts are `bench.domain_sweep`.
+echo "bench: domain scaling" >&2
+sweep="$(compose run --rm -T --no-deps bench hw-bench domain-scaling --list)"
+[ -n "$sweep" ] || {
+  echo "bench: the domain sweep is empty" >&2
+  exit 1
+}
+for count in $sweep; do
+  case "$count" in
+    1) services=(participant-a participant-b participant-c) ;;
+    2) services=(participant-a participant-b participant-c participant-2-a participant-2-b participant-2-c) ;;
+    3) services=(participant-a participant-b participant-c participant-2-a participant-2-b participant-2-c participant-3-a participant-3-b participant-3-c) ;;
+    *)
+      echo "bench: compose.bench.yaml has no topology of $count domains" >&2
+      exit 1
+      ;;
+  esac
+  echo "bench: domain scaling, $count" >&2
+  profiles_used=1
+  domains down -v >&2
+  domains up -d --wait "${services[@]}" >&2
+  domains run --rm -T --no-deps \
+    --user "$(id -u):$(id -g)" \
+    -v "$root/$out_dir:$container_out" \
+    bench hw-bench domain-scaling ${step_flags[@]+"${step_flags[@]}"} --out "$container_out" --domains "$count"
+done
+domains down -v >&2
+
+# Reassignment needs two domains: the one-domain topology goes, and only the services of
+# the network profile that the measurement uses are started.
+echo "bench: reassign" >&2
+compose down -v >&2
+profiles_used=1
+network up -d --wait participant-net >&2
+network run --rm -T --no-deps \
+  --user "$(id -u):$(id -g)" \
+  -e HW_PARTICIPANT_A_URL=http://participant-net:7100 \
+  -v "$root/$out_dir:$container_out" \
+  bench hw-bench reassign ${step_flags[@]+"${step_flags[@]}"} --out "$container_out"
+network down -v >&2
+
 echo "bench: report" >&2
-bench hw-bench report --in "$container_out/results.json" --out "$container_out/RESULTS.md"
+compose run --rm -T --no-deps \
+  --user "$(id -u):$(id -g)" \
+  -v "$root/$out_dir:$container_out" \
+  bench hw-bench report --in "$container_out/results.json" --out "$container_out/RESULTS.md"
 
 if [ "$quick" -eq 0 ]; then
   mkdir -p docs/bench

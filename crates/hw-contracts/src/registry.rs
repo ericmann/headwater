@@ -30,12 +30,13 @@ impl Registry {
         self.templates.keys().copied().collect()
     }
 
-    /// The built-in templates (`Iou`, `Treasury`, `Proposal`).
+    /// The built-in templates (`Iou`, `Treasury`, `Proposal`, `Swap`).
     pub fn builtin() -> Self {
         let mut r = Registry::new();
         r.register(&crate::iou::IOU);
         r.register(&crate::treasury::TREASURY);
         r.register(&crate::proposal::PROPOSAL);
+        r.register(&crate::swap::SWAP);
         r
     }
 }

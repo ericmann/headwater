@@ -7,9 +7,24 @@
 mod common;
 
 use common::{first_failure, run_seeds};
+use hw_contracts::iou::IouArgs;
+use hw_ledger::build::{
+    approve_domain_link, approve_quantum_day, assign_command, new_domain_link, new_quantum_day,
+    unassign_command,
+};
+use hw_ledger::hashes::{domain_id, reassignment_id};
 use hw_ledger::state::State;
 use hw_ledger::{Applier, Canonical};
-use hw_types::records::{DelegationKind, Envelope};
+use hw_participant::{LaneKind, LaneRequest};
+use hw_sim::invariants::{check_i9, check_i12};
+use hw_sim::{Model, Params, World, run};
+use hw_types::alg::AlgId;
+use hw_types::batch::Evidence;
+use hw_types::canon::to_bytes;
+use hw_types::config::Config;
+use hw_types::contract::Contract;
+use hw_types::ids::{DelegationId, DomainId, PartyId, ReassignmentId};
+use hw_types::records::{Command, DelegationKind, Envelope, Inbound};
 use hw_types::reject::{Outcome, Reject};
 use std::sync::Arc;
 
@@ -116,4 +131,365 @@ fn the_canonical_ledger_passes_the_same_seeds() {
             r.violations
         );
     }
+}
+
+// ---- three domains: the invariants that look across them (SPEC 6.6) ----------------------
+
+/// The reassignment an `Assign` presents to this domain.
+fn presented(state: &State, e: &Envelope) -> Option<ReassignmentId> {
+    let Envelope::Submission(s) = e else {
+        return None;
+    };
+    let Command::Assign { contract, evidence } = &s.command else {
+        return None;
+    };
+    Some(reassignment_id(
+        &evidence.header.domain,
+        &state.domain,
+        &contract.id,
+        evidence.entry.record_time,
+    ))
+}
+
+/// Skips PROTO 15.2 step 3: forgets what it decided before applying an `Assign`.
+struct SkipsAssignStep3;
+
+impl Applier for SkipsAssignStep3 {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        let Some(id) = presented(state, e) else {
+            return Canonical.apply(state, t, e);
+        };
+        let before = state.inbound.remove(&id);
+        let outcome = Canonical.apply(state, t, e);
+        if let Some(decision) = before {
+            state.inbound.entry(id).or_insert(decision);
+        }
+        outcome
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
+/// Skips PROTO 15.2 step 6: applies an `Assign` with the quantum day and the link's
+/// policy put aside.
+struct SkipsAssignStep6;
+
+impl Applier for SkipsAssignStep6 {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        if presented(state, e).is_none() {
+            return Canonical.apply(state, t, e);
+        }
+        let day = state.quantum_day.take();
+        let policies: Vec<(DomainId, Inbound)> =
+            state.links.iter().map(|(d, l)| (*d, l.inbound)).collect();
+        for link in state.links.values_mut() {
+            link.inbound = Inbound::Any;
+        }
+        let outcome = Canonical.apply(state, t, e);
+        state.quantum_day = day;
+        for (domain, inbound) in policies {
+            if let Some(link) = state.links.get_mut(&domain) {
+                link.inbound = inbound;
+            }
+        }
+        outcome
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
+/// Reclaims on any rejection: any proven `Assign` that was not accepted brings the
+/// contract home.
+struct ReclaimsOnAnyRejection;
+
+impl Applier for ReclaimsOnAnyRejection {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        let canonical = Canonical.apply(state, t, e);
+        if canonical != Outcome::Rejected(Reject::BadEvidence) {
+            return canonical;
+        }
+        let Envelope::Submission(s) = e else {
+            return canonical;
+        };
+        let Command::Reclaim { evidence } = &s.command else {
+            return canonical;
+        };
+        let Envelope::Submission(assign) = &evidence.entry.envelope else {
+            return canonical;
+        };
+        let Command::Assign {
+            contract,
+            evidence: unassign,
+        } = &assign.command
+        else {
+            return canonical;
+        };
+        let id = reassignment_id(
+            &unassign.header.domain,
+            &evidence.header.domain,
+            &contract.id,
+            unassign.entry.record_time,
+        );
+        match state.outbound.remove(&id) {
+            Some(c) if evidence.entry.outcome != 0 => {
+                state.contracts.insert(c.id, c);
+                Outcome::Accepted
+            }
+            Some(c) => {
+                state.outbound.insert(id, c);
+                canonical
+            }
+            None => canonical,
+        }
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
+/// A three-domain run of `seed` under `applier`: what the runner itself reports first.
+fn network_run(seed: u64, steps: u64, applier: Arc<dyn Applier>) -> Option<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let params = Params {
+        steps,
+        parties: 3,
+        fault_rate_ppm: 40_000,
+        domains: 3,
+    };
+    let r = run(seed, &params, &Config::default(), applier, dir.path());
+    r.violations.first().map(|v| v.invariant.clone())
+}
+
+/// A targeted workload: one party, registered and given lanes on three linked domains,
+/// holding an `Iou` it issued to itself on the first.
+struct Script {
+    world: World,
+    ids: Vec<DomainId>,
+    party: PartyId,
+    chain: Vec<DelegationId>,
+    pq: Vec<DelegationId>,
+    iou: Contract,
+    _dir: tempfile::TempDir,
+}
+
+impl Script {
+    fn settle(&mut self) {
+        self.world.advance_ms(10);
+        for d in 0..3 {
+            self.world.tick_in(d).unwrap();
+        }
+        self.world.sync_all().unwrap();
+    }
+
+    fn new(applier: Arc<dyn Applier>) -> Script {
+        let dir = tempfile::tempdir().unwrap();
+        let mut world =
+            World::with_domains(9, Config::default(), 1, 3, applier, dir.path()).unwrap();
+        let ids: Vec<DomainId> = (0..3).map(|d| domain_id(world.genesis_of(d))).collect();
+        let party = world.node_in(0, 0).create_party("A").unwrap();
+        let registration = world.node_in(0, 0).registration_bytes(&party).unwrap();
+        for d in 1..3 {
+            world
+                .node_in(0, d)
+                .relay_registration(&registration)
+                .unwrap();
+        }
+        let mut script = Script {
+            world,
+            ids,
+            party,
+            chain: Vec::new(),
+            pq: Vec::new(),
+            iou: Contract {
+                id: Default::default(),
+                template: String::new(),
+                args: Vec::new(),
+                signatories: Default::default(),
+                observers: Default::default(),
+                created_at: 0,
+            },
+            _dir: dir,
+        };
+        script.settle();
+        for d in 0..3 {
+            for kind in [LaneKind::Chain, LaneKind::Static] {
+                let request = LaneRequest {
+                    count: 1,
+                    kind: Some(kind),
+                    ..LaneRequest::default()
+                };
+                let lane = script
+                    .world
+                    .node_in(0, d)
+                    .create_lanes(party, request)
+                    .unwrap()[0];
+                match kind {
+                    LaneKind::Chain => script.chain.push(lane),
+                    LaneKind::Static => script.pq.push(lane),
+                }
+            }
+            for peer in (0..3).filter(|p| *p != d) {
+                let mut link = new_domain_link(
+                    script.ids[d],
+                    script.world.genesis_of(peer).clone(),
+                    Inbound::Any,
+                    true,
+                    [(d * 3 + peer) as u8; 16],
+                );
+                for (i, keys) in (0..2).zip(script.world.governance_of(d)) {
+                    approve_domain_link(&mut link, i, keys);
+                }
+                script.send(d, Envelope::DomainLink(link));
+            }
+        }
+        script.settle();
+        let create = Command::Create {
+            template: "Iou".into(),
+            args: IouArgs {
+                issuer: party,
+                owner: party,
+                amount: 5,
+            }
+            .to_bytes(),
+        };
+        let lane = script.chain[0];
+        script.command(0, lane, create);
+        script.iou = script
+            .world
+            .node_in(0, 0)
+            .contracts(None, None)
+            .first()
+            .unwrap()
+            .clone();
+        script
+    }
+
+    fn send(&mut self, d: usize, envelope: Envelope) {
+        self.world
+            .sequencer_of(d)
+            .lock()
+            .unwrap()
+            .submit_bytes(&to_bytes(&envelope), false)
+            .unwrap();
+    }
+
+    /// Submit on `lane` of domain `d`, order it and return its evidence.
+    fn command(&mut self, d: usize, lane: DelegationId, command: Command) -> Evidence {
+        let party = self.party;
+        let id = self
+            .world
+            .node_in(0, d)
+            .submit_command(party, command, Vec::new(), None, Some(lane))
+            .unwrap();
+        self.settle();
+        self.world.node_in(0, d).evidence(&id).unwrap()
+    }
+
+    fn unassign(&mut self, from: usize, to: usize) -> Evidence {
+        let lane = self.chain[from];
+        let command = unassign_command(&self.iou, self.ids[to]);
+        self.command(from, lane, command)
+    }
+
+    fn states(&mut self) -> Vec<State> {
+        (0..3)
+            .map(|d| self.world.node_in(0, d).state().clone())
+            .collect()
+    }
+}
+
+#[test]
+fn a_ledger_that_skips_assign_step_3_trips_i9() {
+    // The contract goes from the first domain to the second and on to the third; then
+    // the first assign is presented to the second again.
+    for (applier, caught) in [
+        (Arc::new(Canonical) as Arc<dyn Applier>, false),
+        (Arc::new(SkipsAssignStep3), true),
+    ] {
+        let mut s = Script::new(applier);
+        let first = s.unassign(0, 1);
+        let assign = assign_command(s.iou.clone(), first);
+        let lane = s.chain[1];
+        s.command(1, lane, assign.clone());
+        let second = s.unassign(1, 2);
+        let onward = assign_command(s.iou.clone(), second);
+        let lane = s.chain[2];
+        s.command(2, lane, onward);
+        let lane = s.chain[1];
+        s.command(1, lane, assign);
+        let states = s.states();
+        let found = check_i9(&states.iter().collect::<Vec<_>>());
+        assert_eq!(found.map(|v| v.invariant), caught.then(|| "I9".to_string()));
+    }
+    // And the runner itself sees the broken ledger (as a doubled amount first).
+    let seen = network_run(1, 150, Arc::new(SkipsAssignStep3));
+    assert!(
+        matches!(seen.as_deref(), Some("I9" | "I11")),
+        "the runner reported {seen:?}"
+    );
+}
+
+#[test]
+fn a_ledger_that_skips_assign_step_6_trips_i12() {
+    for (applier, caught) in [
+        (Arc::new(Canonical) as Arc<dyn Applier>, false),
+        (Arc::new(SkipsAssignStep6), true),
+    ] {
+        let mut s = Script::new(applier);
+        let unassign = s.unassign(0, 1);
+        // The target's quantum day takes effect between the unassign and the assign.
+        let now = s.world.node_in(0, 1).now_micros();
+        let effective = now + Config::default().quantum_day.min_notice_ms * 1000 + 100_000;
+        let affected = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
+        let approvals = (0..2)
+            .zip(s.world.governance_of(1))
+            .map(|(i, keys)| {
+                approve_quantum_day(i, keys, s.ids[1], effective, affected.clone(), [9; 16])
+            })
+            .collect();
+        let day = new_quantum_day(s.ids[1], effective, affected, [9; 16], approvals);
+        s.send(1, Envelope::QuantumDay(day));
+        s.settle();
+        s.world
+            .advance_ms(Config::default().quantum_day.min_notice_ms + 200);
+        // A post-quantum assign of the classically authorized unassign.
+        let assign = assign_command(s.iou.clone(), unassign);
+        let lane = s.pq[1];
+        let party = s.party;
+        s.world
+            .node_in(0, 1)
+            .submit_command(party, assign, Vec::new(), None, Some(lane))
+            .unwrap();
+        s.settle();
+        let mut model = Model::new();
+        let state = s.world.node_in(0, 1).state().clone();
+        let mut found = None;
+        for batch in s.world.batches_of(1) {
+            for e in &batch.entries {
+                model.observe(e.record_time, &e.envelope, e.outcome().unwrap());
+            }
+            found = found.or(check_i12(
+                &model,
+                &state,
+                batch.header.height,
+                &batch.entries,
+            ));
+        }
+        assert_eq!(
+            found.map(|v| v.invariant),
+            caught.then(|| "I12".to_string())
+        );
+    }
+}
+
+#[test]
+fn a_ledger_that_reclaims_on_any_rejection_trips_i10() {
+    let seen = network_run(34, 150, Arc::new(ReclaimsOnAnyRejection));
+    assert_eq!(seen.as_deref(), Some("I10"));
+    assert_eq!(network_run(34, 150, Arc::new(Canonical)), None);
 }

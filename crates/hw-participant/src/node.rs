@@ -22,13 +22,36 @@ use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::Genesis;
-use hw_types::ids::{DelegationId, PartyId, SubmissionId};
-use hw_types::records::Envelope;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
+use hw_types::records::{Command, Envelope};
 use hw_types::reject::Outcome;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// Where one node keeps what it holds. A process following several domains gives each
+/// node the same keystore and data directory and a domain directory of its own.
+pub struct NodeParts {
+    pub keystore: Keystore,
+    /// Holds this domain's `batches.log`; `None` keeps no log.
+    pub domain_dir: Option<PathBuf>,
+    /// The process's data directory, where the escrow sink writes.
+    pub data_dir: Option<PathBuf>,
+}
+
+impl NodeParts {
+    /// The single-domain layout: `<data>/keystore` and `<data>/batches.log`.
+    fn single(data_dir: Option<PathBuf>) -> Result<NodeParts, NodeError> {
+        let keystore = Keystore::open(data_dir.as_ref().map(|d| d.join("keystore")))
+            .map_err(NodeError::Local)?;
+        Ok(NodeParts {
+            keystore,
+            domain_dir: data_dir.clone(),
+            data_dir,
+        })
+    }
+}
 
 /// A source of random bytes, supplied by the caller.
 pub type Entropy = Box<dyn FnMut(&mut [u8]) + Send>;
@@ -98,7 +121,6 @@ pub struct Participant {
     pub(crate) submissions: BTreeMap<SubmissionId, Located>,
     delegations: BTreeMap<DelegationId, Outcome>,
     registrations: BTreeMap<PartyId, Outcome>,
-    pub(crate) root_signatures: BTreeMap<PartyId, u64>,
     halted: Option<String>,
     pub(crate) lane_book: BTreeMap<DelegationId, LaneLocal>,
     pub(crate) escrow: Escrow,
@@ -130,19 +152,46 @@ impl Participant {
     /// `new` with the ledger supplied by the caller (the simulation's sabotaged one);
     /// it is used for every batch, including those replayed from `batches.log` here.
     pub fn with_applier(
-        mut link: Box<dyn SequencerLink>,
+        link: Box<dyn SequencerLink>,
         config: Config,
         data_dir: Option<PathBuf>,
         clock: Arc<dyn Clock>,
         entropy: Entropy,
         applier: Arc<dyn Applier>,
     ) -> Result<Participant, NodeError> {
+        let parts = NodeParts::single(data_dir)?;
+        Participant::open_with_applier(link, config, parts, clock, entropy, applier)
+    }
+
+    /// A node over a keystore and directories supplied by the caller.
+    pub fn open(
+        link: Box<dyn SequencerLink>,
+        config: Config,
+        parts: NodeParts,
+        clock: Arc<dyn Clock>,
+        entropy: Entropy,
+    ) -> Result<Participant, NodeError> {
+        Participant::open_with_applier(link, config, parts, clock, entropy, Arc::new(Canonical))
+    }
+
+    /// `open` with the ledger supplied by the caller.
+    pub fn open_with_applier(
+        mut link: Box<dyn SequencerLink>,
+        config: Config,
+        parts: NodeParts,
+        clock: Arc<dyn Clock>,
+        entropy: Entropy,
+        applier: Arc<dyn Applier>,
+    ) -> Result<Participant, NodeError> {
+        let NodeParts {
+            keystore,
+            domain_dir,
+            data_dir,
+        } = parts;
         let bytes = link.genesis().map_err(NodeError::Link)?;
         let genesis: Genesis = from_bytes(&bytes, u32::MAX)
             .map_err(|e| NodeError::Local(format!("undecodable genesis: {e:?}")))?;
         let state = genesis_state(&genesis, &config);
-        let keystore = Keystore::open(data_dir.as_ref().map(|d| d.join("keystore")))
-            .map_err(NodeError::Local)?;
         let mut node = Participant {
             link,
             config,
@@ -156,7 +205,6 @@ impl Participant {
             submissions: BTreeMap::new(),
             delegations: BTreeMap::new(),
             registrations: BTreeMap::new(),
-            root_signatures: BTreeMap::new(),
             halted: None,
             lane_book: BTreeMap::new(),
             escrow: Escrow::new(EscrowSink::Off),
@@ -175,7 +223,7 @@ impl Participant {
             node.config.adversary.escrow,
             data_dir.as_deref(),
         ));
-        if let Some(dir) = data_dir {
+        if let Some(dir) = domain_dir {
             std::fs::create_dir_all(&dir)
                 .map_err(|e| NodeError::Local(format!("create {}: {e}", dir.display())))?;
             let path = dir.join("batches.log");
@@ -242,7 +290,7 @@ impl Participant {
                         .entry(party_id(r.root_alg, &r.root_pk))
                         .or_insert(outcome);
                 }
-                Envelope::Revocation(_) | Envelope::QuantumDay(_) => {}
+                Envelope::Revocation(_) | Envelope::QuantumDay(_) | Envelope::DomainLink(_) => {}
             }
         }
     }
@@ -279,10 +327,14 @@ impl Participant {
     /// Submit an already built envelope: sealed to the ordering service when
     /// `submit.sealed`, plain otherwise.
     pub fn submit_envelope(&mut self, envelope: &Envelope) -> Result<[u8; 16], NodeError> {
+        self.submit_plain(&to_bytes(envelope))
+    }
+
+    /// `submit_envelope` for canonical bytes already in hand.
+    fn submit_plain(&mut self, plain: &[u8]) -> Result<[u8; 16], NodeError> {
         self.check_running()?;
-        let plain = to_bytes(envelope);
         if !self.config.submit.sealed {
-            return self.link.submit(&plain, false).map_err(NodeError::Link);
+            return self.link.submit(plain, false).map_err(NodeError::Link);
         }
         let mut eph_sk = [0u8; 32];
         let mut kem_rnd = [0u8; 32];
@@ -294,7 +346,7 @@ impl Participant {
             .seal(
                 &self.genesis.seal_x25519_pk,
                 &self.genesis.seal_mlkem_pk,
-                &plain,
+                plain,
                 &eph_sk,
                 &kem_rnd,
                 &nonce,
@@ -326,16 +378,47 @@ impl Participant {
             .map_err(NodeError::Local)?;
         let registration = new_registration(scheme, &keys, label);
         self.count_root_signature(&id);
-        self.submit_envelope(&Envelope::PartyRegistration(registration))?;
+        let envelope = to_bytes(&Envelope::PartyRegistration(registration));
+        self.keystore
+            .put_registration(id, envelope.clone())
+            .map_err(NodeError::Local)?;
+        self.submit_plain(&envelope)?;
         Ok(id)
     }
 
+    /// The registration envelope of a party whose root this process holds, exactly as
+    /// it was first submitted.
+    pub fn registration_bytes(&self, party: &PartyId) -> Option<Vec<u8>> {
+        self.keystore.registration(party)
+    }
+
+    /// Submit another process's registration envelope, byte for byte: a party is its
+    /// root key on every domain, and anyone may relay its registration (PROTO 14.1).
+    pub fn relay_registration(&mut self, bytes: &[u8]) -> Result<PartyId, NodeError> {
+        self.relay_registration_receipt(bytes)
+            .map(|(party, _)| party)
+    }
+
+    /// `relay_registration` with the sequencer's receipt for the submission.
+    pub fn relay_registration_receipt(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<(PartyId, [u8; 16]), NodeError> {
+        let party = match from_bytes::<Envelope>(bytes, self.config.limits.max_record_bytes) {
+            Ok(Envelope::PartyRegistration(r)) => party_id(r.root_alg, &r.root_pk),
+            Ok(_) => return Err(NodeError::Local("not a party registration".into())),
+            Err(e) => return Err(NodeError::Local(format!("undecodable registration: {e}"))),
+        };
+        let receipt = self.submit_plain(bytes)?;
+        Ok((party, receipt))
+    }
+
     pub(crate) fn count_root_signature(&mut self, party: &PartyId) {
-        *self.root_signatures.entry(*party).or_insert(0) += 1;
+        self.keystore.count_root_signature(party);
     }
 
     pub fn root_signature_count(&self, party: &PartyId) -> u64 {
-        self.root_signatures.get(party).copied().unwrap_or(0)
+        self.keystore.root_signature_count(party)
     }
 
     pub fn party_status(&self, id: &PartyId) -> PartyStatus {
@@ -392,6 +475,35 @@ impl Participant {
             .batches
             .get(usize::try_from(l.height).ok()?.checked_sub(1)?)?;
         try_evidence(batch, l.entry)
+    }
+
+    /// The latest accepted `Unassign` of `contract` towards `target` above `height`, in
+    /// the verified batch copy.
+    pub(crate) fn accepted_unassign(
+        &self,
+        contract: &ContractId,
+        target: &DomainId,
+        height: u64,
+    ) -> Option<SubmissionId> {
+        let above = usize::try_from(height).ok()?;
+        self.batches
+            .iter()
+            .skip(above)
+            .rev()
+            .flat_map(|b| b.entries.iter().rev())
+            .find_map(|e| match &e.envelope {
+                Envelope::Submission(s) if e.outcome() == Some(Outcome::Accepted) => {
+                    match &s.command {
+                        Command::Unassign {
+                            contract_id,
+                            target: to,
+                            ..
+                        } if contract_id == contract && to == target => Some(s.submission_id),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
     }
 
     pub fn genesis(&self) -> &Genesis {

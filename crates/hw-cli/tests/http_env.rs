@@ -15,8 +15,8 @@ use hw_sequencer::http::{AppState, router as sequencer_router};
 use hw_sequencer::log::BatchLog;
 use hw_sequencer::{Sequencer, SystemClock, make_genesis};
 use hw_types::config::Config;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 struct Stack {
@@ -87,29 +87,25 @@ async fn start_stack() -> Stack {
         })
         .await
         .unwrap();
-        let node = Arc::new(Mutex::new(node));
-        // The poller long-polls on its own link, outside the node lock.
-        let poller = node.clone();
+        let state = ApiState::single(node, false);
+        // The poller long-polls on its own link, outside the lock.
+        let poller = state.domains.clone();
         let poll_url = sequencer_url.clone();
         let poll_stop = stop.clone();
         std::thread::spawn(move || {
             let mut link = HttpLink::new(&poll_url, Duration::from_secs(10));
+            let id = poller.lock().unwrap().resolve(None).unwrap();
             while !poll_stop.load(Ordering::SeqCst) {
-                let from = poller.lock().unwrap().height() + 1;
+                let from = poller.lock().unwrap().node(&id).unwrap().height() + 1;
                 if let Ok(batches) = link.batches(from, 100) {
-                    let mut n = poller.lock().unwrap();
+                    let mut domains = poller.lock().unwrap();
+                    let n = domains.node_mut(&id).unwrap();
                     let _ = n.apply_batches(batches);
                     n.pump_resubmissions();
                 }
             }
         });
-        urls.push(
-            serve(hw_participant::router(ApiState {
-                node,
-                debug_held: false,
-            }))
-            .await,
-        );
+        urls.push(serve(hw_participant::router(state)).await);
     }
     let participant_urls = <[String; 3]>::try_from(urls).unwrap();
     Stack {

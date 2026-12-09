@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test of the compose stack: bring it up, issue an Iou and transfer it with the
-# host's `hw`, and check that all three participants end on the same state digest.
+# host's `hw`, and check that all three participants end on the same state digest. Then
+# bring up the network topology and check that each participant follows its domains.
 #   ./scripts/smoke.sh
 #   HW_BIN=<path to hw>   use this binary instead of building one
 #   SMOKE_POLLS, SMOKE_PAUSE   bound of every wait: tries, and seconds between them
@@ -29,12 +30,22 @@ compose() {
   docker compose -p "$project" -f "$compose_file" --env-file "$env_file" "$@"
 }
 
+# The network topology, under a project of its own.
+network() {
+  docker compose -p "${base}-smoke-net" -f deploy/compose.network.yaml --env-file "$env_file" "$@"
+}
+
 started=0
+network_started=0
 cleanup() {
   local status=$?
   if [ "$started" -eq 1 ]; then
     compose down -v >&2 || true
     started=0
+  fi
+  if [ "$network_started" -eq 1 ]; then
+    network down -v >&2 || true
+    network_started=0
   fi
   exit "$status"
 }
@@ -185,4 +196,37 @@ c_iou="$("$hw" contracts --participant "$c_url" --template Iou --party "$id_c")"
 [ -n "$c_iou" ] || fail "C's Iou is not listed"
 
 echo "smoke: height $seq_h, three equal digests $digest_a"
+
+compose down -v >&2 || fail "the stack did not come down"
+started=0
+network_started=1
+network up -d --wait >&2 || fail "the network did not become healthy"
+
+# follows <participant letter> <labels>: it lists exactly these domains.
+follows() {
+  local line url labels="" i out
+  line="$(network port "participant-$1" 7100)" || fail "no published port for participant-$1"
+  [ -n "$line" ] || fail "no published port for participant-$1"
+  url="http://127.0.0.1:${line##*:}"
+  for ((i = 0; i < polls; i++)); do
+    if out="$("$hw" domains --participant "$url" 2>/dev/null)"; then
+      labels=""
+      while IFS= read -r line; do
+        case "$line" in
+          label=*)
+            line="${line#label=}"
+            labels="${labels:+$labels,}${line%% *}"
+            ;;
+        esac
+      done <<<"$out"
+      [ "$labels" = "$2" ] && return 0
+    fi
+    sleep "$pause"
+  done
+  fail "participant-$1 follows '$labels', not '$2'"
+}
+follows a coop,main
+follows b bank,main
+follows c main
+echo "smoke: the network participants follow coop,main, bank,main and main"
 echo "smoke: ok"

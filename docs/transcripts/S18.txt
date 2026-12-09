@@ -1,0 +1,39 @@
+[S18] t=<t0> Iou.Create by CU for M on coop
+[S18] t=<t0> outcome=Accepted batch=<batch>
+[S18] t=<t1> Iou.Create by BK for K on bank
+[S18] t=<t1> outcome=Accepted batch=<batch>
+[S18] t=<t2> Unassign by M on coop, toward bank
+[S18] t=<t2> outcome=E_UNKNOWN_DOMAIN batch=<batch>
+[S18] assert S18-E1 held: there is no link between the tributary domains (expected E_UNKNOWN_DOMAIN, got E_UNKNOWN_DOMAIN)
+[S18] t=<t3> M moves its Iou from coop to main
+[S18] t=<t3> outcome=Accepted batch=<batch>
+[S18] t=<t4> K moves its Iou from bank to main
+[S18] t=<t4> outcome=Accepted batch=<batch>
+[S18] assert S18-E2 held: both reassignments to main are accepted
+[S18] t=<t5> Swap.Create on main, authorized by M and K
+[S18] t=<t5> outcome=Accepted batch=<batch>
+[S18] t=<t6> Swap.Settle by K on main
+[S18] t=<t6> outcome=Accepted batch=<batch>
+[S18] assert S18-E3 held: one transaction archives both legs: K holds CU's paper and M holds BK's
+[S18] t=<t7> M moves the Iou BK issued from main to coop
+[S18] t=<t7> outcome=Accepted batch=<batch>
+[S18] assert S18-E4 held: the bank's paper is active on the credit union's domain
+[S18] measured on_coop=Iou issuer=BK owner=M amount=100
+[S18] measured on_bank=none
+[S18] measured on_main=Iou issuer=CU owner=K amount=100
+[S18] assert S18-E5 held: per issuer, the three domains hold what was issued at setup
+[S18] t=<t8> Iou.Create by CU for M on main
+[S18] t=<t8> outcome=Accepted batch=<batch>
+[S18] t=<t9> Iou.Create by BK for K on main
+[S18] t=<t9> outcome=Accepted batch=<batch>
+[S18] t=<t10> Swap.Create on main, authorized by M and K
+[S18] t=<t10> outcome=Accepted batch=<batch>
+[S18] t=<t11> Iou.Transfer by M of its leg back to CU
+[S18] t=<t11> outcome=Accepted batch=<batch>
+[S18] expect held: one leg is transferred away (expected Accepted, got Accepted)
+[S18] t=<t12> Swap.Settle by K on main
+[S18] t=<t12> outcome=E_CHOICE_FAILED batch=<batch>
+[S18] assert S18-E6 held: the settle fails and neither leg moves
+[S18] measured elapsed_secs=<dur>
+[S18] expect held: the scenario finished within its time budget
+[S18] PASS a credit-union member settles with a bank customer

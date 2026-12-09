@@ -11,11 +11,15 @@ use crate::commands::CliError;
 use crate::demo::env::{DemoEnv, find_last_entry};
 use hw_crypto::registry::root_scheme;
 use hw_crypto::traits::KeyPair;
-use hw_ledger::build::{approve_quantum_day, new_quantum_day};
+use hw_ledger::build::{
+    approve_domain_link, approve_quantum_day, new_domain_link, new_quantum_day,
+};
 use hw_ledger::hashes::domain_id;
 use hw_types::alg::AlgId;
 use hw_types::config::Config;
-use hw_types::records::Envelope;
+use hw_types::genesis::Genesis;
+use hw_types::ids::DomainId;
+use hw_types::records::{Envelope, Inbound};
 use hw_types::reject::{Outcome, Reject};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -150,26 +154,29 @@ pub fn parse_at(at: &str, now_micros: u64) -> Result<u64, CliError> {
     }
 }
 
-/// The envelope for a quantum day approved by `signers` (member indexes into `keys`),
-/// and its nonce.
-pub fn quantum_day_envelope(
-    env: &mut dyn DemoEnv,
+/// Member `m`'s key pair.
+fn member(keys: &[KeyPair], m: u32) -> Result<&KeyPair, CliError> {
+    usize::try_from(m)
+        .ok()
+        .and_then(|i| keys.get(i))
+        .ok_or_else(|| CliError::Usage(format!("no governance member {m}")))
+}
+
+/// A `QuantumDay` for `domain`, approved by `signers` (member indexes into `keys`,
+/// which are that domain's members').
+pub fn quantum_day_record(
+    domain: DomainId,
     keys: &[KeyPair],
     effective: u64,
     signers: &[u32],
     nonce: [u8; 16],
 ) -> Result<Envelope, CliError> {
-    let domain = domain_id(&env.genesis());
     let affected = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
     let mut approvals = Vec::new();
     for m in signers {
-        let key = usize::try_from(*m)
-            .ok()
-            .and_then(|i| keys.get(i))
-            .ok_or_else(|| CliError::Usage(format!("no governance member {m}")))?;
         approvals.push(approve_quantum_day(
             *m,
-            key,
+            member(keys, *m)?,
             domain,
             effective,
             affected.clone(),
@@ -179,6 +186,35 @@ pub fn quantum_day_envelope(
     Ok(Envelope::QuantumDay(new_quantum_day(
         domain, effective, affected, nonce, approvals,
     )))
+}
+
+/// A `DomainLink` by which `domain` records `peer`, approved by `signers` of `domain`'s
+/// members.
+pub fn domain_link_record(
+    domain: DomainId,
+    peer: Genesis,
+    inbound: Inbound,
+    active: bool,
+    nonce: [u8; 16],
+    keys: &[KeyPair],
+    signers: &[u32],
+) -> Result<Envelope, CliError> {
+    let mut link = new_domain_link(domain, peer, inbound, active, nonce);
+    for m in signers {
+        approve_domain_link(&mut link, *m, member(keys, *m)?);
+    }
+    Ok(Envelope::DomainLink(link))
+}
+
+/// The envelope for a quantum day of the demo environment's domain.
+pub fn quantum_day_envelope(
+    env: &mut dyn DemoEnv,
+    keys: &[KeyPair],
+    effective: u64,
+    signers: &[u32],
+    nonce: [u8; 16],
+) -> Result<Envelope, CliError> {
+    quantum_day_record(domain_id(&env.genesis()), keys, effective, signers, nonce)
 }
 
 /// The sequenced outcome of the quantum day with this nonce, with its height and

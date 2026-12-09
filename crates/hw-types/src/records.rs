@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! One type per record of PROTO sections 4, 5 and 9, with canonical encoding and the
+//! One type per record of PROTO sections 4, 5, 9 and 14, with canonical encoding and the
 //! signing preimages (the bytes that go into `H`; `hw-types` cannot hash).
 //!
 //! A preimage is the listed fields in order, encoded as `canon` encodes a struct:
 //! fixed arrays raw, byte strings, strings and lists length-prefixed.
 
+use crate::batch::Evidence;
 use crate::canon::{CanonError, Decode, Encode, ListItem, Reader, Writer, to_bytes};
+use crate::contract::Contract;
+use crate::genesis::Genesis;
 use crate::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 
 /// Implement `Encode`, `Decode` and `ListItem` for a struct from its field list.
@@ -198,7 +201,7 @@ record! {
     }
 }
 
-/// PROTO 5. Variant indexes 0 (`Create`) and 1 (`Exercise`).
+/// PROTO 5. Variant indexes 0 (`Create`) to 4 (`Reclaim`), in the order listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Create {
@@ -209,6 +212,21 @@ pub enum Command {
         contract_id: ContractId,
         choice: String,
         args: Vec<u8>,
+    },
+    /// PROTO 15.1.
+    Unassign {
+        contract_id: ContractId,
+        target: DomainId,
+        contract_digest: [u8; 32],
+    },
+    /// PROTO 15.2.
+    Assign {
+        contract: Contract,
+        evidence: Box<Evidence>,
+    },
+    /// PROTO 15.3.
+    Reclaim {
+        evidence: Box<Evidence>,
     },
 }
 
@@ -225,23 +243,52 @@ impl Encode for Command {
             } => {
                 w.variant(1).array(&contract_id.0).str(choice).bytes(args);
             }
+            Command::Unassign {
+                contract_id,
+                target,
+                contract_digest,
+            } => {
+                w.variant(2)
+                    .array(&contract_id.0)
+                    .array(&target.0)
+                    .array(contract_digest);
+            }
+            Command::Assign { contract, evidence } => {
+                w.variant(3).put(contract).put(evidence.as_ref());
+            }
+            Command::Reclaim { evidence } => {
+                w.variant(4).put(evidence.as_ref());
+            }
         }
     }
 }
 
 impl Decode for Command {
     fn decode(r: &mut Reader) -> Result<Self, CanonError> {
-        match r.variant(2)? {
-            0 => Ok(Command::Create {
+        Ok(match r.u8()? {
+            0 => Command::Create {
                 template: r.get()?,
                 args: r.get()?,
-            }),
-            _ => Ok(Command::Exercise {
+            },
+            1 => Command::Exercise {
                 contract_id: r.get()?,
                 choice: r.get()?,
                 args: r.get()?,
-            }),
-        }
+            },
+            2 => Command::Unassign {
+                contract_id: r.get()?,
+                target: r.get()?,
+                contract_digest: r.array()?,
+            },
+            3 => Command::Assign {
+                contract: r.get()?,
+                evidence: Box::new(r.nested()?),
+            },
+            4 => Command::Reclaim {
+                evidence: Box::new(r.nested()?),
+            },
+            _ => return Err(CanonError::UnknownVariant),
+        })
     }
 }
 
@@ -332,7 +379,67 @@ impl QuantumDay {
     }
 }
 
-/// What the ordering service orders. Variant indexes 0 to 4.
+/// PROTO 14.2: what a domain accepts from a linked peer. Variant indexes 0 and 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inbound {
+    Any,
+    PqOnly,
+}
+
+impl Inbound {
+    /// The byte of the encoding and of the signing preimage.
+    pub fn to_u8(self) -> u8 {
+        match self {
+            Inbound::Any => 0,
+            Inbound::PqOnly => 1,
+        }
+    }
+}
+
+impl Encode for Inbound {
+    fn encode(&self, w: &mut Writer) {
+        w.variant(self.to_u8());
+    }
+}
+
+impl Decode for Inbound {
+    fn decode(r: &mut Reader) -> Result<Self, CanonError> {
+        match r.u8()? {
+            0 => Ok(Inbound::Any),
+            1 => Ok(Inbound::PqOnly),
+            _ => Err(CanonError::UnknownVariant),
+        }
+    }
+}
+
+record! {
+    /// PROTO 14.2.
+    pub struct DomainLink {
+        pub domain: DomainId,
+        pub peer_genesis: Genesis,
+        pub inbound: Inbound,
+        pub active: bool,
+        pub nonce: [u8; 16],
+        pub approvals: Vec<Approval>,
+    }
+}
+
+impl DomainLink {
+    /// `domain || peer_id || u8(inbound) || u8(active) || nonce`, the input each
+    /// approval signs. `peer_id` is the hash of `peer_genesis`, which this crate
+    /// cannot compute.
+    pub fn signing_preimage(&self, peer_id: &DomainId) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.array(&self.domain.0)
+            .array(&peer_id.0)
+            .u8(self.inbound.to_u8())
+            .u8(u8::from(self.active))
+            .array(&self.nonce);
+        w.finish()
+    }
+}
+
+/// What the ordering service orders. Variant indexes 0 to 5.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Envelope {
     PartyRegistration(PartyRegistration),
@@ -340,6 +447,7 @@ pub enum Envelope {
     Revocation(Revocation),
     Submission(Submission),
     QuantumDay(QuantumDay),
+    DomainLink(DomainLink),
 }
 
 impl Encode for Envelope {
@@ -360,18 +468,23 @@ impl Encode for Envelope {
             Envelope::QuantumDay(x) => {
                 w.variant(4).put(x);
             }
+            Envelope::DomainLink(x) => {
+                w.variant(5).put(x);
+            }
         }
     }
 }
 
 impl Decode for Envelope {
     fn decode(r: &mut Reader) -> Result<Self, CanonError> {
-        Ok(match r.variant(5)? {
+        Ok(match r.u8()? {
             0 => Envelope::PartyRegistration(r.get()?),
             1 => Envelope::Delegation(r.get()?),
             2 => Envelope::Revocation(r.get()?),
             3 => Envelope::Submission(r.get()?),
-            _ => Envelope::QuantumDay(r.get()?),
+            4 => Envelope::QuantumDay(r.get()?),
+            5 => Envelope::DomainLink(r.get()?),
+            _ => return Err(CanonError::UnknownVariant),
         })
     }
 }

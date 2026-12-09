@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use hw_adversary::forge::{self, Victim, authorization_digest};
+use hw_adversary::forge::{self, Victim, authorization_digest, cross_domain_reuse};
 use hw_adversary::{EscrowReader, Observed, Recovered, Source, resolve_tau};
 use hw_contracts::iou::IouArgs;
 use hw_crypto::lane_key::derive_lane_key;
@@ -21,7 +21,7 @@ use hw_types::canon::to_bytes;
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
 use hw_types::hexfmt;
-use hw_types::ids::{DelegationId, PartyId, SubmissionId};
+use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{Command, DelegationKind, Envelope, Scope};
 use hw_types::reject::{Outcome, Reject};
 use std::sync::{Arc, Mutex};
@@ -307,4 +307,76 @@ fn forgeries_are_validly_signed_by_the_recovered_key() {
     };
     assert!(scheme.verify(&w.recovered.pk, &delegation_hash(&d), &d.root_sig));
     assert_eq!(d.party, w.party);
+}
+
+#[test]
+fn cross_domain_reuse_signs_with_the_recovered_key() {
+    let scheme = lane_scheme(AlgId::P256).unwrap();
+    let keys = scheme.keypair_from_bytes(&[7; 32]).unwrap();
+    let recovered = Recovered {
+        pk: keys.pk.clone(),
+        sk: keys.sk.clone(),
+        lane: DelegationId([1; 32]),
+        index: 1,
+    };
+    // The lane attacked is another one, on another domain.
+    let victim = Victim {
+        domain: DomainId([2; 32]),
+        party: PartyId([3; 32]),
+        lane: DelegationId([4; 32]),
+        alg: AlgId::P256,
+    };
+    let command = Command::Create {
+        template: "Iou".into(),
+        args: Vec::new(),
+    };
+    let sid = SubmissionId([5; 16]);
+    let Envelope::Submission(s) = cross_domain_reuse(&recovered, &victim, sid, 99, command.clone())
+    else {
+        panic!("not a submission");
+    };
+    assert_eq!(s.domain, victim.domain);
+    let auth = &s.authorizations[0];
+    assert_eq!((auth.delegation_id, auth.index), (victim.lane, 1));
+    assert_eq!(auth.pk, keys.pk);
+    // A valid signature: only the lane's commitment refuses it.
+    let digest = authorization_digest(auth, &victim, &sid, 99, &command);
+    assert!(scheme.verify(&keys.pk, &digest, &auth.sig));
+}
+
+#[test]
+fn reattested_evidence_fails_under_the_genuine_key() {
+    let genuine_key = MlDsa65Attestor::from_seed(&[1; 32]);
+    let genesis = Genesis {
+        domain_label: "e".into(),
+        ordering_alg: AlgId::OrderingMlDsa65.to_u8(),
+        ordering_pk: genuine_key.public_key(),
+        seal_x25519_pk: [2; 32],
+        seal_mlkem_pk: vec![3],
+        governance: vec![vec![4]],
+        threshold: 1,
+        created_at: 1,
+    };
+    let mut state = genesis_state(&genesis, &Config::default());
+    let envelope = Envelope::Submission(new_submission(
+        state.domain,
+        SubmissionId([5; 16]),
+        u64::MAX,
+        Command::Create {
+            template: "Iou".into(),
+            args: Vec::new(),
+        },
+        Vec::new(),
+    ));
+    let batch = build_batch(&mut state, None, vec![(10, envelope)], &genuine_key);
+    let bundle = evidence(&batch, 0);
+    assert_eq!(verify_evidence(&bundle, &genesis.ordering_pk), Ok(()));
+
+    let forged = forge::reattest_with_fresh_key(&bundle, &[9; 32]);
+    assert_eq!(forged.header, bundle.header, "it still names the domain");
+    assert_ne!(forged.attestation, bundle.attestation);
+    assert!(verify_evidence(&forged, &genesis.ordering_pk).is_err());
+    // Under the adversary's own key it would verify: only the link's key matters.
+    let theirs = MlDsa65Attestor::from_seed(&[9; 32]).public_key();
+    assert_eq!(verify_evidence(&forged, &theirs), Ok(()));
 }

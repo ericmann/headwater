@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod common;
+
 use hw_contracts::iou::IouArgs;
 use hw_contracts::proposal::Action;
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_crypto::registry::root_scheme;
 use hw_crypto::traits::KeyPair;
+use hw_ledger::Canonical;
 use hw_ledger::build::{
     DelegationParams, first_commitment, id_of, new_delegation, new_registration, party_of,
 };
 use hw_sim::{
-    Directory, Expect, Generator, LaneKind, Model, SimRng, Step, StepKind, contract_id, expect,
+    Directory, Expect, Generator, LaneKind, Model, Params, RunResult, SimRng, Step, StepKind,
+    contract_id, expect, run,
 };
 use hw_types::alg::AlgId;
 use hw_types::config::Config;
@@ -19,6 +23,7 @@ use hw_types::records::{
 };
 use hw_types::reject::Reject;
 use std::collections::BTreeSet;
+use std::sync::{Arc, OnceLock};
 
 const DOMAIN: DomainId = DomainId([7; 32]);
 /// The simulated time the scenarios are built at, in microseconds.
@@ -358,7 +363,7 @@ fn every_step_kind_appears_across_the_test_seeds() {
             }
         }
     }
-    let missing: Vec<StepKind> = StepKind::ALL
+    let missing: Vec<StepKind> = StepKind::LOCAL
         .into_iter()
         .filter(|k| !seen.contains(k))
         .collect();
@@ -642,4 +647,181 @@ fn invalid_kinds_are_never_expected_to_be_accepted() {
         }
     }
     assert_eq!(invalid_seen.len(), 6, "{invalid_seen:?}");
+}
+
+// ---- the network kinds, over whole runs of three domains --------------------------------
+
+/// Steps per seed for the multi-domain runs: about a hundred per domain.
+const NETWORK_STEPS: u64 = 300;
+
+/// Fault-free three-domain runs of the first fixed seeds, made once for the tests below.
+fn network_runs() -> &'static [RunResult] {
+    static RUNS: OnceLock<Vec<RunResult>> = OnceLock::new();
+    RUNS.get_or_init(|| {
+        let params = Params {
+            steps: NETWORK_STEPS,
+            parties: 3,
+            fault_rate_ppm: 0,
+            domains: 3,
+        };
+        let threads: Vec<_> = common::SEEDS
+            .iter()
+            .take(NETWORK_SEEDS)
+            .map(|seed| {
+                let params = params.clone();
+                std::thread::spawn(move || {
+                    let dir = tempfile::tempdir().unwrap();
+                    run(
+                        *seed,
+                        &params,
+                        &Config::default(),
+                        Arc::new(Canonical),
+                        dir.path(),
+                    )
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    })
+}
+
+const NETWORK_SEEDS: usize = 8;
+
+#[test]
+fn multi_domain_workload_emits_every_new_kind_over_the_fixed_seeds() {
+    let mut seen = BTreeSet::new();
+    for r in network_runs() {
+        assert!(
+            r.violations.is_empty(),
+            "seed {}: {:?}",
+            r.seed,
+            r.violations
+        );
+        seen.extend(r.intents.iter().map(|i| i.kind));
+    }
+    let missing: Vec<StepKind> = StepKind::NETWORK
+        .into_iter()
+        .filter(|k| !seen.contains(k))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[test]
+fn one_domain_workload_emits_no_domain_kind() {
+    for seed in [1, 2, 3] {
+        let dir = tempfile::tempdir().unwrap();
+        let params = Params {
+            steps: 120,
+            parties: 3,
+            fault_rate_ppm: 0,
+            domains: 1,
+        };
+        let r = run(
+            seed,
+            &params,
+            &Config::default(),
+            Arc::new(Canonical),
+            dir.path(),
+        );
+        assert!(r.violations.is_empty(), "{:?}", r.violations);
+        assert!(
+            r.intents
+                .iter()
+                .all(|i| !StepKind::NETWORK.contains(&i.kind))
+        );
+    }
+}
+
+#[test]
+fn relay_registers_the_same_party_id_on_another_domain() {
+    let mut relayed = 0;
+    for r in network_runs() {
+        for intent in &r.intents {
+            let Step::Relay { party, from } = &intent.step else {
+                continue;
+            };
+            assert_ne!(*from, intent.domain);
+            let registered = |d: usize| {
+                r.logs[d]
+                    .batches
+                    .iter()
+                    .flat_map(|b| &b.entries)
+                    .any(|e| match &e.envelope {
+                        Envelope::PartyRegistration(reg) => {
+                            e.outcome == 0
+                                && hw_ledger::hashes::party_id(reg.root_alg, &reg.root_pk) == *party
+                        }
+                        _ => false,
+                    })
+            };
+            assert!(registered(*from) && registered(intent.domain));
+            relayed += 1;
+        }
+    }
+    assert!(relayed > 0);
+}
+
+#[test]
+fn every_assign_step_code_is_reached_over_the_fixed_seeds() {
+    let mut seen = BTreeSet::new();
+    for r in network_runs() {
+        for entry in r.batches.iter().flat_map(|b| &b.entries) {
+            if let Envelope::Submission(s) = &entry.envelope
+                && matches!(s.command, Command::Assign { .. })
+            {
+                seen.insert(entry.outcome().unwrap().to_string());
+            }
+        }
+    }
+    for code in [
+        "Accepted",
+        "E_UNKNOWN_DOMAIN",
+        "E_BAD_EVIDENCE",
+        "E_REPLAY",
+        "E_UNKNOWN_PARTY",
+        "E_AUTHORIZATION",
+        "E_QUANTUM_DAY",
+        "E_DUPLICATE",
+    ] {
+        assert!(seen.contains(code), "{code} never reached: {seen:?}");
+    }
+}
+
+#[test]
+fn swap_settle_and_renew_are_emitted_and_predicted() {
+    // Predicted: I7 holds each submission to the oracle's answer, so a run with no
+    // violation is a run whose predictions all came true.
+    let mut accepted = BTreeSet::new();
+    for r in network_runs() {
+        assert!(
+            r.violations.is_empty(),
+            "seed {}: {:?}",
+            r.seed,
+            r.violations
+        );
+        let outcomes: std::collections::BTreeMap<_, _> = r
+            .batches
+            .iter()
+            .flat_map(|b| &b.entries)
+            .filter_map(|e| match &e.envelope {
+                Envelope::Submission(s) => Some((s.submission_id, e.outcome == 0)),
+                _ => None,
+            })
+            .collect();
+        for intent in &r.intents {
+            if intent
+                .submissions
+                .iter()
+                .any(|id| outcomes.get(id) == Some(&true))
+            {
+                accepted.insert(intent.kind);
+            }
+        }
+    }
+    for kind in [StepKind::SwapCreate, StepKind::Settle, StepKind::Renew] {
+        assert!(
+            accepted.contains(&kind),
+            "{kind:?} never accepted: {accepted:?}"
+        );
+    }
 }

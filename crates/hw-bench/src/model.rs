@@ -61,6 +61,72 @@ pub struct SizeRow {
     pub not_wired_into_ledger: bool,
 }
 
+/// The sizes of the records 0.3 adds, on one kind of lane (SPEC 6.7). Bytes of the
+/// canonical encoding.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReassignSizeRow {
+    pub lane: String,
+    /// The `DomainLink` envelope with the threshold of approvals; the same for every lane.
+    pub domain_link_bytes: u64,
+    pub unassign_bytes: u64,
+    /// The evidence bundle of an unassign in a batch of 1, 16 and 256 entries.
+    pub evidence_1_bytes: u64,
+    pub evidence_16_bytes: u64,
+    pub evidence_256_bytes: u64,
+    /// The `Assign` and `Reclaim` envelopes, carrying bundles from one-entry batches.
+    pub assign_bytes: u64,
+    pub reclaim_bytes: u64,
+    /// The share of the `Assign` envelope that is the source's ML-DSA-65 attestation,
+    /// in parts per million.
+    pub assign_attestation_share_ppm: u64,
+}
+
+/// Reassignment round trips over one route (SPEC 6.7). Times are wall-clock.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReassignRow {
+    pub route: String,
+    /// Contracts moved.
+    pub count: u64,
+    /// How many moves the driver kept under way at once.
+    pub in_flight: u64,
+    pub batch_interval_ms: u64,
+    pub round_trips_per_second: f64,
+    /// From the request that submits the unassign to the assign seen accepted.
+    pub p50_ms: f64,
+    pub p99_ms: f64,
+}
+
+/// Domain scaling (SPEC 6.7): `domains` independent domains on one host under the
+/// end-to-end workload at once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DomainRow {
+    pub domains: u64,
+    pub mode: String,
+    /// The parameters of each domain's driver.
+    pub driver: Driver,
+    pub duration_secs: u64,
+    /// Accepted in the measured window, over all domains.
+    pub accepted: u64,
+    /// The domains' accepted transactions per second added up.
+    pub tps: f64,
+    pub per_domain_tps: Vec<f64>,
+}
+
+/// One complete k-of-n round of accumulating authorization (SPEC 6.4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccumulatingRow {
+    /// `<k>-of-<n>`.
+    pub round: String,
+    /// `Propose`, k `Approve`s and `Execute`.
+    pub submissions: u64,
+    /// The `Treasury` create, authorized by every signatory; not part of a round.
+    pub create_bytes: u64,
+    /// The canonical envelopes of one round, added up.
+    pub envelope_bytes: u64,
+    /// Signing and applying one round, the median of the rounds run.
+    pub wall_ms: f64,
+}
+
 /// Key and signature sizes of one scheme, measured from a real key and signature.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchemeRow {
@@ -93,6 +159,9 @@ pub struct ThroughputRow {
 /// Measurement 4: end-to-end through compose, per mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct E2eRow {
+    /// What drove the load. Files written before this field existed have none.
+    #[serde(default)]
+    pub driver: Option<Driver>,
     pub mode: String,
     pub parties: u64,
     pub duration_secs: u64,
@@ -100,6 +169,34 @@ pub struct E2eRow {
     pub tps: f64,
     pub p50_ms: f64,
     pub p99_ms: f64,
+}
+
+/// The concurrency of one end-to-end run (SPEC 6.8): the same for every mode, so that
+/// the rows can be compared.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Driver {
+    /// Worker threads submitting commands, one per participant that hosts a party.
+    pub client_tasks: u64,
+    /// The most submissions a party can have unpublished.
+    pub in_flight_per_party: u64,
+    pub lanes_per_party: u64,
+    pub parties: u64,
+    /// How the next submission is scheduled.
+    pub schedule: String,
+}
+
+impl Driver {
+    /// The parameters on one line, as the report prints them.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} client tasks, {} parties, {} lanes and {} in flight per party, {}",
+            self.client_tasks,
+            self.parties,
+            self.lanes_per_party,
+            self.in_flight_per_party,
+            self.schedule
+        )
+    }
 }
 
 /// Measurement 5: throughput per party against the lane count, with the re-anchors
@@ -182,6 +279,15 @@ pub struct Results {
     pub storage: Option<Vec<StorageRow>>,
     #[serde(default)]
     pub merkle: Option<Vec<MerkleRow>>,
+    #[serde(default)]
+    pub reassign_sizes: Option<Vec<ReassignSizeRow>>,
+    #[serde(default)]
+    pub reassign: Option<Vec<ReassignRow>>,
+    /// One row per domain count.
+    #[serde(default)]
+    pub domains: Option<Vec<DomainRow>>,
+    #[serde(default)]
+    pub accumulating: Option<Vec<AccumulatingRow>>,
 }
 
 impl Results {

@@ -5,7 +5,9 @@
 
 use hw_cli::demo::env::DemoEnv;
 use hw_cli::demo::inproc::InProcEnv;
-use hw_cli::demo::transcript::{known_gap_title, known_gap_verdict};
+use hw_cli::demo::transcript::{
+    known_gap_title, known_gap_verdict, known_limitation_title, known_limitation_verdict,
+};
 use hw_cli::demo::{Mode, run_selected};
 use hw_types::ids::{ContractId, PartyId};
 
@@ -137,4 +139,62 @@ fn in_process_queue_access_is_refused_without_the_debug_setting() {
         .front_run(ContractId([1; 32]), PartyId([2; 32]), Some(0))
         .unwrap_err();
     assert!(!nothing.contains("not enabled"), "{nothing}");
+}
+
+#[test]
+fn scenario_s20_in_process() {
+    assert_passes(
+        "S20",
+        "accumulating authorization, and a proposal that lapses",
+    );
+}
+
+#[test]
+fn scenario_s13_in_process() {
+    assert_passes("S13", hw_cli::demo::s13::TITLE);
+}
+
+#[test]
+fn scenario_s14_in_process() {
+    assert_passes("S14", hw_cli::demo::s14::TITLE);
+}
+
+#[test]
+fn scenario_s15_in_process() {
+    assert_passes("S15", hw_cli::demo::s15::TITLE);
+}
+
+#[test]
+fn scenario_s16_in_process() {
+    assert_passes("S16", hw_cli::demo::s16::TITLE);
+}
+
+#[test]
+fn scenario_s18_in_process() {
+    assert_passes("S18", hw_cli::demo::s18::TITLE);
+}
+
+#[test]
+fn scenario_s19_in_process() {
+    assert_passes("S19", hw_cli::demo::s19::TITLE);
+}
+
+#[test]
+fn scenario_s21_in_process() {
+    assert_passes("S21", known_limitation_title());
+}
+
+#[test]
+fn s21_verdict_line_is_the_known_limitation_sentence() {
+    assert_eq!(
+        known_limitation_verdict(),
+        "PASS known limitation demonstrated: a contract waits in transit while its target \
+         refuses the link"
+    );
+    let (passed, lines) = run_one("S21");
+    assert!(passed, "{lines:#?}");
+    assert_eq!(
+        lines.last().unwrap(),
+        &format!("[S21] {}", known_limitation_verdict())
+    );
 }

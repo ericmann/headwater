@@ -1,0 +1,477 @@
+main package: ledger-templates 0.1.0 (2aff1c855558fa55811d02843566b32596c420e2fc6641ab71a9cdda5b1092a9)
+Daml-LF version: 2.2
+packages in the DAR: 30
+  Daml-LF 2.1: 27
+  Daml-LF 2.2: 3
+
+template Swap:Swap
+  fields:
+    partyA : PARTY
+    partyB : PARTY
+    iouA : CONTRACT_ID Iou:Iou
+    iouB : CONTRACT_ID Iou:Iou
+    expiresAt : TIMESTAMP
+  parameter bound as: this
+  signatories: (Swap:$$csignatory this)
+    expression kinds: abs, app, cons, let, nil, rec_proj, ty_app, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: DA.Internal.Prelude (1), DA.Internal.Template.Functions (1)
+    where Swap:$$csignatory = (\this -> let {ds = this.partyA; ds1 = this.partyB} in (daml-stdlib/DA.Internal.Prelude:concat ([(daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds1), (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds)] ++ [])))
+  observers: (Swap:$$cobserver this)
+    expression kinds: abs, app, nil, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: none
+    where Swap:$$cobserver = (\this -> [])
+  precondition: case (Swap:$$censure this) of {True -> True; False -> <throw>}
+    expression kinds: abs, app, builtin, builtin_con, builtin_lit, case, let, rec_con, rec_proj, struct_con, struct_proj, throw, ty_app, val, var_interned_str
+    update kinds: none
+    builtins: APPEND_TEXT, GREATER_EQ
+    library values referenced: DA.Internal.LF (3), GHC.Base (1), GHC.Show (5)
+    where Swap:$$$$sc_Swap_1 = (Swap:$$fShowSwap.m_show ())
+    where Swap:$$$$sc_Swap_2 = (APPEND_TEXT "Template precondition violated: ")
+    where Swap:$$censure = (\this -> True)
+    where Swap:$$fShowSwap = <m_showsPrec = (\_ -> Swap:$$cshowsPrec2), m_show = (\_ -> Swap:$$cshow2), m_showList = (\_ -> Swap:$$cshowList2)>
+    where Swap:$$cshow2 = (daml-prim/GHC.Show:$$dmshow Swap:$$fShowSwap)
+    where Swap:$$cshowList2 = (daml-prim/GHC.Show:$$dmshowList Swap:$$fShowSwap)
+    where Swap:$$cshowsPrec2 = (\a -> (\ds -> let {b1 = ds.partyA; b2 = ds.partyB; b3 = ds.iouA; b4 = ds.iouB; b5 = ds.expiresAt} in ((daml-prim/GHC.Show:showParen ((GREATER_EQ a) 11)) (Swap:$$$$sc_$$cshowsPrec2_11 (Swap:$$$$sc_$$cshowsPrec2_10 ((daml-prim/GHC.Base:$u002e (Swap:$$$$sc_$$cshowsPrec2_1 b1)) (Swap:$$$$sc_$$cshowsPrec2_6 (Swap:$$$$sc_$$cshowsPrec2_9 ((daml-prim/GHC.Base:$u002e (Swap:$$$$sc_$$cshowsPrec2_1 b2)) (Swap:$$$$sc_$$cshowsPrec2_6 (Swap:$$$$sc_$$cshowsPrec2_8 ((daml-prim/GHC.Base:$u002e (Swap:$$$$sc_$$cshowsPrec2_2 b3)) (Swap:$$$$sc_$$cshowsPrec2_6 (Swap:$$$$sc_$$cshowsPrec2_7 ((daml-prim/GHC.Base:$u002e (Swap:$$$$sc_$$cshowsPrec2_2 b4)) (Swap:$$$$sc_$$cshowsPrec2_6 (Swap:$$$$sc_$$cshowsPrec2_5 ((daml-prim/GHC.Base:$u002e (Swap:$$$$sc_$$cshowsPrec2_3 b5)) Swap:$$$$sc_$$cshowsPrec2_4))))))))))))))))))
+    where Swap:$$$$sc_$$cshowsPrec2_1 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec3 0)
+    where Swap:$$$$sc_$$cshowsPrec2_10 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "partyA = "))
+    where Swap:$$$$sc_$$cshowsPrec2_11 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "Swap {"))
+    where Swap:$$$$sc_$$cshowsPrec2_2 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec2 0)
+    where Swap:$$$$sc_$$cshowsPrec2_3 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec1 0)
+    where Swap:$$$$sc_$$cshowsPrec2_4 = (daml-prim/GHC.Show:showString "}")
+    where Swap:$$$$sc_$$cshowsPrec2_5 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "expiresAt = "))
+    where Swap:$$$$sc_$$cshowsPrec2_6 = (daml-prim/GHC.Base:$u002e daml-prim/GHC.Show:showCommaSpace)
+    where Swap:$$$$sc_$$cshowsPrec2_7 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "iouB = "))
+    where Swap:$$$$sc_$$cshowsPrec2_8 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "iouA = "))
+    where Swap:$$$$sc_$$cshowsPrec2_9 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "partyB = "))
+  contract key: none
+  interface instances: 0
+  choice Settle
+    consuming: true
+    argument: arg : Swap:Settle
+      by : PARTY
+    returns: UNIT
+    controllers: ((Swap:$$$$sc_Swap_3 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Swap:$$$$sc_Swap_3 = (\this -> (\arg -> let {ds5 = arg.by} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds5)))
+    choice observers: []
+    body: (((Swap:$$$$sc_Swap_10 self) this) arg)
+      expression kinds: abs, app, builtin, builtin_con, builtin_lit, case, let, rec_con, rec_proj, struct_con, ty_app, update, val, var_interned_str
+      update kinds: block, exercise, fetch, pure
+      builtins: EQUAL
+      library values referenced: DA.Internal.Assert (2), DA.Internal.LF (2), GHC.Stack.Types (2)
+      where Swap:$$$$sc_Swap_10 = (\self -> (\this -> let {ds = this.partyA; ds1 = this.partyB; ds2 = this.iouA; ds3 = this.iouB; ds4 = this.expiresAt} in (\arg -> let {ds5 = arg.by} in do {_ <- (Swap:$$$$sc_Swap_4 case ((EQUAL ds5) ds) of {True -> True; False -> ((EQUAL ds5) ds1)}); now <- Swap:$$$$sc_Swap_9; _ <- (Swap:$$$$sc_Swap_5 ((daml-stdlib/DA.Internal.LF:$$c$u003c1 now) ds4)); a <- (Swap:$$$$sc_Swap_6 ds2); b <- (Swap:$$$$sc_Swap_6 ds3); _ <- (Swap:$$$$sc_Swap_7 case ((EQUAL a.owner) ds) of {True -> ((EQUAL b.owner) ds1); False -> False}); ds9 <- ((Swap:$$$$sc_Swap_8 ds2) Iou:Transfer{newOwner = ds1}); ds11 <- ((Swap:$$$$sc_Swap_8 ds3) Iou:Transfer{newOwner = ds})} in pure ())))
+      where Swap:$$$$sc_Swap_4 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "not a party to the swap")
+      where Swap:$$$$sc_Swap_5 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "lapsed")
+      where Swap:$$$$sc_Swap_6 = (\this -> fetch Iou:Iou this)
+      where Swap:$$$$sc_Swap_7 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "ownership changed")
+      where Swap:$$$$sc_Swap_8 = (\this -> (\arg -> exercise Iou:Iou.Transfer this arg))
+      where Swap:$$$$sc_Swap_9 = (daml-stdlib/DA.Internal.LF:$$cgetTime Swap:$$dIP)
+      where Swap:$$dIP = <m_ip = (\_ -> Swap:$$$$sc_$$dIP_1)>
+      where Swap:$$$$sc_$$dIP_1 = ((daml-prim/GHC.Stack.Types:pushCallStack DA.Types:Tuple2{_1 = "getTime", _2 = GHC.Stack.Types:SrcLoc{srcLocPackage = "ledger-templates-0.1.0", srcLocModule = "Swap", srcLocFile = "./Swap.daml", srcLocStartLine = 25, srcLocStartCol = 16, srcLocEndLine = 25, srcLocEndCol = 23}}) let {_ = ()} in daml-prim/GHC.Stack.Types:emptyCallStack)
+  choice Archive
+    consuming: true
+    argument: arg : DA.Internal.Template:Archive
+    returns: UNIT
+    controllers: ((Swap:$$$$sc_Swap_11 this) arg)
+      expression kinds: abs, app, cons, let, nil, rec_proj, ty_app, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Prelude (1), DA.Internal.Template.Functions (1)
+      where Swap:$$$$sc_Swap_11 = (\this -> (\ds -> (Swap:$$csignatory this)))
+    choice observers: []
+    body: (((Swap:$$$$sc_Swap_12 self) this) arg)
+      expression kinds: abs, app, builtin_con, update, val, var_interned_str
+      update kinds: pure
+      builtins: none
+      library values referenced: none
+      where Swap:$$$$sc_Swap_12 = (\ds -> (\ds1 -> (\ds2 -> pure ())))
+  choice Cancel
+    consuming: true
+    argument: arg : Swap:Cancel
+      by : PARTY
+    returns: UNIT
+    controllers: ((Swap:$$$$sc_Swap_13 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Swap:$$$$sc_Swap_13 = (\this -> (\arg -> let {ds5 = arg.by} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds5)))
+    choice observers: []
+    body: (((Swap:$$$$sc_Swap_14 self) this) arg)
+      expression kinds: abs, app, builtin, builtin_con, builtin_lit, case, let, rec_proj, ty_app, val, var_interned_str
+      update kinds: none
+      builtins: EQUAL
+      library values referenced: DA.Internal.Assert (2)
+      where Swap:$$$$sc_Swap_14 = (\self -> (\this -> let {ds = this.partyA; ds1 = this.partyB} in (\arg -> let {ds5 = arg.by} in (Swap:$$$$sc_Swap_4 case ((EQUAL ds5) ds) of {True -> True; False -> ((EQUAL ds5) ds1)}))))
+
+template Iou:Iou
+  fields:
+    issuer : PARTY
+    owner : PARTY
+    amount : INT64
+  parameter bound as: this
+  signatories: (Iou:$$csignatory this)
+    expression kinds: abs, app, let, rec_proj, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: DA.Internal.Template.Functions (1)
+    where Iou:$$csignatory = (\this -> let {ds = this.issuer} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds))
+  observers: (Iou:$$cobserver this)
+    expression kinds: abs, app, let, rec_proj, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: DA.Internal.Template.Functions (1)
+    where Iou:$$cobserver = (\this -> let {ds1 = this.owner} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds1))
+  precondition: case (Iou:$$censure this) of {True -> True; False -> <throw>}
+    expression kinds: abs, app, builtin, builtin_con, builtin_lit, case, let, rec_con, rec_proj, struct_con, struct_proj, throw, ty_app, val, var_interned_str
+    update kinds: none
+    builtins: APPEND_TEXT, GREATER_EQ
+    library values referenced: DA.Internal.LF (1), GHC.Base (1), GHC.Show (6)
+    where Iou:$$$$sc_Iou_1 = (Iou:$$fShowIou.m_show ())
+    where Iou:$$$$sc_Iou_2 = (APPEND_TEXT "Template precondition violated: ")
+    where Iou:$$censure = (\this -> True)
+    where Iou:$$fShowIou = <m_showsPrec = (\_ -> Iou:$$cshowsPrec2), m_show = (\_ -> Iou:$$cshow2), m_showList = (\_ -> Iou:$$cshowList2)>
+    where Iou:$$cshow2 = (daml-prim/GHC.Show:$$dmshow Iou:$$fShowIou)
+    where Iou:$$cshowList2 = (daml-prim/GHC.Show:$$dmshowList Iou:$$fShowIou)
+    where Iou:$$cshowsPrec2 = (\a -> (\ds -> let {b1 = ds.issuer; b2 = ds.owner; b3 = ds.amount} in ((daml-prim/GHC.Show:showParen ((GREATER_EQ a) 11)) (Iou:$$$$sc_$$cshowsPrec2_8 (Iou:$$$$sc_$$cshowsPrec2_7 ((daml-prim/GHC.Base:$u002e (Iou:$$$$sc_$$cshowsPrec2_1 b1)) (Iou:$$$$sc_$$cshowsPrec2_5 (Iou:$$$$sc_$$cshowsPrec2_6 ((daml-prim/GHC.Base:$u002e (Iou:$$$$sc_$$cshowsPrec2_1 b2)) (Iou:$$$$sc_$$cshowsPrec2_5 (Iou:$$$$sc_$$cshowsPrec2_4 ((daml-prim/GHC.Base:$u002e (Iou:$$$$sc_$$cshowsPrec2_2 b3)) Iou:$$$$sc_$$cshowsPrec2_3))))))))))))
+    where Iou:$$$$sc_$$cshowsPrec2_1 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec3 0)
+    where Iou:$$$$sc_$$cshowsPrec2_2 = (daml-prim/GHC.Show:$$cshowsPrec2 0)
+    where Iou:$$$$sc_$$cshowsPrec2_3 = (daml-prim/GHC.Show:showString "}")
+    where Iou:$$$$sc_$$cshowsPrec2_4 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "amount = "))
+    where Iou:$$$$sc_$$cshowsPrec2_5 = (daml-prim/GHC.Base:$u002e daml-prim/GHC.Show:showCommaSpace)
+    where Iou:$$$$sc_$$cshowsPrec2_6 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "owner = "))
+    where Iou:$$$$sc_$$cshowsPrec2_7 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "issuer = "))
+    where Iou:$$$$sc_$$cshowsPrec2_8 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "Iou {"))
+  contract key: none
+  interface instances: 0
+  choice Transfer
+    consuming: true
+    argument: arg : Iou:Transfer
+      newOwner : PARTY
+    returns: CONTRACT_ID Iou:Iou
+    controllers: ((Iou:$$$$sc_Iou_3 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Iou:$$$$sc_Iou_3 = (\this -> let {ds1 = this.owner} in (\arg -> (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds1)))
+    choice observers: []
+    body: (((Iou:$$$$sc_Iou_5 self) this) arg)
+      expression kinds: abs, app, let, rec_proj, rec_upd, update, val, var_interned_str
+      update kinds: create
+      builtins: none
+      library values referenced: none
+      where Iou:$$$$sc_Iou_5 = (\self -> (\this -> (\arg -> let {ds3 = arg.newOwner} in (Iou:$$$$sc_Iou_4 this{owner := ds3}))))
+      where Iou:$$$$sc_Iou_4 = (\this -> create Iou:Iou this)
+  choice Archive
+    consuming: true
+    argument: arg : DA.Internal.Template:Archive
+    returns: UNIT
+    controllers: ((Iou:$$$$sc_Iou_6 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Iou:$$$$sc_Iou_6 = (\this -> (\ds -> (Iou:$$csignatory this)))
+    choice observers: []
+    body: (((Iou:$$$$sc_Iou_7 self) this) arg)
+      expression kinds: abs, app, builtin_con, update, val, var_interned_str
+      update kinds: pure
+      builtins: none
+      library values referenced: none
+      where Iou:$$$$sc_Iou_7 = (\ds -> (\ds1 -> (\ds2 -> pure ())))
+  choice Redeem
+    consuming: true
+    argument: arg : Iou:Redeem
+    returns: UNIT
+    controllers: ((Iou:$$$$sc_Iou_8 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Iou:$$$$sc_Iou_8 = (\this -> (\arg -> let {ds1 = this.owner} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds1)))
+    choice observers: []
+    body: (((Iou:$$$$sc_Iou_9 self) this) arg)
+      expression kinds: abs, app, builtin_con, update, val, var_interned_str
+      update kinds: pure
+      builtins: none
+      library values referenced: none
+      where Iou:$$$$sc_Iou_9 = (\self -> (\this -> (\arg -> pure ())))
+
+template Treasury:Proposal
+  fields:
+    treasury : CONTRACT_ID Treasury:Treasury
+    treasuryParty : PARTY
+    members : LIST PARTY
+    threshold : INT64
+    proposer : PARTY
+    action : Treasury:ProposedAction
+    expiresAt : TIMESTAMP
+    approvals : LIST PARTY
+  parameter bound as: this
+  signatories: (Treasury:$$csignatory this)
+    expression kinds: abs, app, cons, let, nil, rec_proj, ty_app, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: DA.Internal.Prelude (1), DA.Internal.Template.Functions (2)
+    where Treasury:$$csignatory = (\this -> let {ds1 = this.treasuryParty; ds2 = this.members} in (daml-stdlib/DA.Internal.Prelude:concat ([(daml-stdlib/DA.Internal.Template.Functions:$$ctoParties1 ds2), (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds1)] ++ [])))
+  observers: (Treasury:$$cobserver1 this)
+    expression kinds: abs, app, nil, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: none
+    where Treasury:$$cobserver1 = (\this -> [])
+  precondition: case (Treasury:$$censure this) of {True -> True; False -> <throw>}
+    expression kinds: abs, app, builtin, builtin_con, builtin_lit, case, let, rec_con, rec_proj, struct_con, struct_proj, throw, ty_app, val, var_interned_str
+    update kinds: none
+    builtins: APPEND_TEXT, GREATER_EQ
+    library values referenced: DA.Internal.LF (4), GHC.Base (1), GHC.Show (7)
+    where Treasury:$$$$sc_Proposal_1 = (Treasury:$$fShowProposal.m_show ())
+    where Treasury:$$$$sc_Proposal_2 = (APPEND_TEXT "Template precondition violated: ")
+    where Treasury:$$censure = (\this -> True)
+    where Treasury:$$fShowProposal = <m_showsPrec = (\_ -> Treasury:$$cshowsPrec4), m_show = (\_ -> Treasury:$$cshow4), m_showList = (\_ -> Treasury:$$cshowList4)>
+    where Treasury:$$cshow4 = (daml-prim/GHC.Show:$$dmshow Treasury:$$fShowProposal)
+    where Treasury:$$cshowList4 = (daml-prim/GHC.Show:$$dmshowList Treasury:$$fShowProposal)
+    where Treasury:$$cshowsPrec4 = let {$$dShow = (daml-prim/GHC.Show:$$fShow$u005b$u005d daml-stdlib/DA.Internal.LF:$$fShowParty)} in (\a -> (\ds -> let {b1 = ds.treasury; b2 = ds.treasuryParty; b3 = ds.members; b4 = ds.threshold; b5 = ds.proposer; b6 = ds.action; b7 = ds.expiresAt; b8 = ds.approvals} in ((daml-prim/GHC.Show:showParen ((GREATER_EQ a) 11)) (Treasury:$$$$sc_$$cshowsPrec4_5 (Treasury:$$$$sc_$$cshowsPrec4_4 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec4_1 b1)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec2_6 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec8_1 b2)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec2_5 ((daml-prim/GHC.Base:$u002e ((($$dShow.m_showsPrec ()) 0) b3)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec2_4 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec2_1 b4)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec4_3 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec8_1 b5)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec3_3 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec3_1 b6)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec3_2 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec8_2 b7)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec4_2 ((daml-prim/GHC.Base:$u002e ((($$dShow.m_showsPrec ()) 0) b8)) Treasury:$$$$sc_$$cshowsPrec8_3)))))))))))))))))))))))))))
+    where Treasury:$$$$sc_$$cshowsPrec2_1 = (daml-prim/GHC.Show:$$cshowsPrec2 0)
+    where Treasury:$$$$sc_$$cshowsPrec2_4 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "threshold = "))
+    where Treasury:$$$$sc_$$cshowsPrec2_5 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "members = "))
+    where Treasury:$$$$sc_$$cshowsPrec2_6 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "treasuryParty = "))
+    where Treasury:$$$$sc_$$cshowsPrec3_1 = (Treasury:$$cshowsPrec1 0)
+    where Treasury:$$$$sc_$$cshowsPrec3_2 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "expiresAt = "))
+    where Treasury:$$$$sc_$$cshowsPrec3_3 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "action = "))
+    where Treasury:$$$$sc_$$cshowsPrec4_1 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec2 0)
+    where Treasury:$$$$sc_$$cshowsPrec4_2 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "approvals = "))
+    where Treasury:$$$$sc_$$cshowsPrec4_3 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "proposer = "))
+    where Treasury:$$$$sc_$$cshowsPrec4_4 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "treasury = "))
+    where Treasury:$$$$sc_$$cshowsPrec4_5 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "Proposal {"))
+    where Treasury:$$$$sc_$$cshowsPrec8_1 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec3 0)
+    where Treasury:$$$$sc_$$cshowsPrec8_2 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec1 0)
+    where Treasury:$$$$sc_$$cshowsPrec8_3 = (daml-prim/GHC.Show:showString "}")
+    where Treasury:$$$$sc_$$cshowsPrec8_5 = (daml-prim/GHC.Base:$u002e daml-prim/GHC.Show:showCommaSpace)
+    where Treasury:$$cshowsPrec1 = (\a -> (\ds -> case ds of {Treasury:ProposedAction.IssueIou b1 -> ((daml-prim/GHC.Show:showParen ((GREATER_EQ a) 11)) (Treasury:$$$$sc_$$cshowsPrec1_2 (Treasury:$$$$sc_$$cshowsPrec1_1 b1)))}))
+    where Treasury:$$$$sc_$$cshowsPrec1_1 = (Treasury:$$cshowsPrec 11)
+    where Treasury:$$$$sc_$$cshowsPrec1_2 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "IssueIou "))
+    where Treasury:$$cshowsPrec = (\a -> (\ds -> let {b1 = ds.owner; b2 = ds.amount} in ((daml-prim/GHC.Show:showParen ((GREATER_EQ a) 11)) (Treasury:$$$$sc_$$cshowsPrec_3 (Treasury:$$$$sc_$$cshowsPrec_2 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec8_1 b1)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec_1 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec2_1 b2)) Treasury:$$$$sc_$$cshowsPrec8_3)))))))))
+    where Treasury:$$$$sc_$$cshowsPrec_1 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "amount = "))
+    where Treasury:$$$$sc_$$cshowsPrec_2 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "owner = "))
+    where Treasury:$$$$sc_$$cshowsPrec_3 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "IouTerms {"))
+  contract key: none
+  interface instances: 0
+  choice Approve
+    consuming: true
+    argument: arg : Treasury:Approve
+      member : PARTY
+    returns: CONTRACT_ID Treasury:Proposal
+    controllers: ((Treasury:$$$$sc_Proposal_3 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Treasury:$$$$sc_Proposal_3 = (\this -> (\arg -> let {ds8 = arg.member} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds8)))
+    choice observers: []
+    body: (((Treasury:$$$$sc_Proposal_9 self) this) arg)
+      expression kinds: abs, app, builtin_lit, cons, let, nil, rec_proj, rec_upd, ty_app, update, val, var_interned_str
+      update kinds: block, create
+      builtins: none
+      library values referenced: DA.Internal.Assert (2), DA.Internal.LF (1), DA.Internal.Prelude (3)
+      where Treasury:$$$$sc_Proposal_9 = (\self -> (\this -> let {ds2 = this.members; ds7 = this.approvals} in (\arg -> let {ds8 = arg.member} in do {_ <- (Treasury:$$$$sc_Proposal_5 ((Treasury:$$$$sc_Proposal_4 ds8) ds2)); _ <- (Treasury:$$$$sc_Proposal_7 ((Treasury:$$$$sc_Proposal_6 ds8) ds7))} in (Treasury:$$$$sc_Proposal_8 this{approvals := ((daml-stdlib/DA.Internal.Prelude:$u002b$u002b ds7) ([ds8] ++ []))}))))
+      where Treasury:$$$$sc_Proposal_4 = (daml-stdlib/DA.Internal.Prelude:elem daml-stdlib/DA.Internal.LF:$$fEqParty)
+      where Treasury:$$$$sc_Proposal_5 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "not a member")
+      where Treasury:$$$$sc_Proposal_6 = (daml-stdlib/DA.Internal.Prelude:notElem daml-stdlib/DA.Internal.LF:$$fEqParty)
+      where Treasury:$$$$sc_Proposal_7 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "already approved")
+      where Treasury:$$$$sc_Proposal_8 = (\this -> create Treasury:Proposal this)
+  choice Execute
+    consuming: true
+    argument: arg : Treasury:Execute
+      member : PARTY
+    returns: CONTRACT_ID Iou:Iou
+    controllers: ((Treasury:$$$$sc_Proposal_10 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Treasury:$$$$sc_Proposal_10 = (\this -> (\arg -> let {ds8 = arg.member} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds8)))
+    choice observers: []
+    body: (((Treasury:$$$$sc_Proposal_15 self) this) arg)
+      expression kinds: abs, app, builtin, builtin_con, builtin_lit, case, let, rec_con, rec_proj, struct_con, ty_app, update, val, var_interned_str
+      update kinds: block, create
+      builtins: GREATER_EQ
+      library values referenced: DA.Internal.Assert (2), DA.Internal.LF (3), DA.Internal.Prelude (2), GHC.Stack.Types (2)
+      where Treasury:$$$$sc_Proposal_15 = (\self -> (\this -> let {ds1 = this.treasuryParty; ds2 = this.members; ds3 = this.threshold; ds5 = this.action; ds6 = this.expiresAt; ds7 = this.approvals} in (\arg -> let {ds8 = arg.member} in do {_ <- (Treasury:$$$$sc_Proposal_5 ((Treasury:$$$$sc_Proposal_4 ds8) ds2)); now <- Treasury:$$$$sc_Proposal_14; _ <- (Treasury:$$$$sc_Proposal_11 ((GREATER_EQ (daml-stdlib/DA.Internal.Prelude:length ds7)) ds3)); _ <- (Treasury:$$$$sc_Proposal_12 ((daml-stdlib/DA.Internal.LF:$$c$u003c1 now) ds6))} in let {wild2 = ds5} in case wild2 of {Treasury:ProposedAction.IssueIou terms -> (Treasury:$$$$sc_Proposal_13 Iou:Iou{issuer = ds1, owner = terms.owner, amount = terms.amount})})))
+      where Treasury:$$$$sc_Proposal_11 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "below threshold")
+      where Treasury:$$$$sc_Proposal_12 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "lapsed")
+      where Treasury:$$$$sc_Proposal_13 = (\this -> create Iou:Iou this)
+      where Treasury:$$$$sc_Proposal_14 = (daml-stdlib/DA.Internal.LF:$$cgetTime Treasury:$$dIP)
+      where Treasury:$$dIP = <m_ip = (\_ -> Treasury:$$$$sc_$$dIP_1)>
+      where Treasury:$$$$sc_$$dIP_1 = ((daml-prim/GHC.Stack.Types:pushCallStack DA.Types:Tuple2{_1 = "getTime", _2 = GHC.Stack.Types:SrcLoc{srcLocPackage = "ledger-templates-0.1.0", srcLocModule = "Treasury", srcLocFile = "./Treasury.daml", srcLocStartLine = 77, srcLocStartCol = 16, srcLocEndLine = 77, srcLocEndCol = 23}}) let {_ = ()} in daml-prim/GHC.Stack.Types:emptyCallStack)
+  choice Expire
+    consuming: true
+    argument: arg : Treasury:Expire
+      member : PARTY
+    returns: UNIT
+    controllers: ((Treasury:$$$$sc_Proposal_16 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Treasury:$$$$sc_Proposal_16 = (\this -> (\arg -> let {ds8 = arg.member} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds8)))
+    choice observers: []
+    body: (((Treasury:$$$$sc_Proposal_19 self) this) arg)
+      expression kinds: abs, app, builtin_con, builtin_lit, let, rec_con, rec_proj, struct_con, ty_app, update, val, var_interned_str
+      update kinds: block
+      builtins: none
+      library values referenced: DA.Internal.Assert (2), DA.Internal.LF (3), DA.Internal.Prelude (1), GHC.Stack.Types (2)
+      where Treasury:$$$$sc_Proposal_19 = (\self -> (\this -> let {ds2 = this.members; ds6 = this.expiresAt} in (\arg -> let {ds8 = arg.member} in do {_ <- (Treasury:$$$$sc_Proposal_5 ((Treasury:$$$$sc_Proposal_4 ds8) ds2)); now <- Treasury:$$$$sc_Proposal_18} in (Treasury:$$$$sc_Proposal_17 ((daml-stdlib/DA.Internal.LF:$$c$u003e$u003d1 now) ds6)))))
+      where Treasury:$$$$sc_Proposal_17 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "not lapsed")
+      where Treasury:$$$$sc_Proposal_18 = (daml-stdlib/DA.Internal.LF:$$cgetTime Treasury:$$dIP1)
+      where Treasury:$$dIP1 = <m_ip = (\_ -> Treasury:$$$$sc_$$dIP1_1)>
+      where Treasury:$$$$sc_$$dIP1_1 = ((daml-prim/GHC.Stack.Types:pushCallStack DA.Types:Tuple2{_1 = "getTime", _2 = GHC.Stack.Types:SrcLoc{srcLocPackage = "ledger-templates-0.1.0", srcLocModule = "Treasury", srcLocFile = "./Treasury.daml", srcLocStartLine = 93, srcLocStartCol = 16, srcLocEndLine = 93, srcLocEndCol = 23}}) let {_ = ()} in daml-prim/GHC.Stack.Types:emptyCallStack)
+  choice Archive
+    consuming: true
+    argument: arg : DA.Internal.Template:Archive
+    returns: UNIT
+    controllers: ((Treasury:$$$$sc_Proposal_20 this) arg)
+      expression kinds: abs, app, cons, let, nil, rec_proj, ty_app, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Prelude (1), DA.Internal.Template.Functions (2)
+      where Treasury:$$$$sc_Proposal_20 = (\this -> (\ds -> (Treasury:$$csignatory this)))
+    choice observers: []
+    body: (((Treasury:$$$$sc_Proposal_21 self) this) arg)
+      expression kinds: abs, app, builtin_con, update, val, var_interned_str
+      update kinds: pure
+      builtins: none
+      library values referenced: none
+      where Treasury:$$$$sc_Proposal_21 = (\ds -> (\ds1 -> (\ds2 -> pure ())))
+  choice Renew
+    consuming: true
+    argument: arg : Treasury:Renew
+      member : PARTY
+      newExpiresAt : TIMESTAMP
+    returns: CONTRACT_ID Treasury:Proposal
+    controllers: ((Treasury:$$$$sc_Proposal_22 this) arg)
+      expression kinds: abs, app, let, rec_proj, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Template.Functions (1)
+      where Treasury:$$$$sc_Proposal_22 = (\this -> (\arg -> let {ds8 = arg.member} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds8)))
+    choice observers: []
+    body: (((Treasury:$$$$sc_Proposal_25 self) this) arg)
+      expression kinds: abs, app, builtin_con, builtin_lit, let, nil, rec_con, rec_proj, rec_upd, struct_con, ty_app, update, val, var_interned_str
+      update kinds: block, create
+      builtins: none
+      library values referenced: DA.Internal.Assert (2), DA.Internal.LF (4), DA.Internal.Prelude (1), GHC.Stack.Types (2)
+      where Treasury:$$$$sc_Proposal_25 = (\self -> (\this -> let {ds2 = this.members; ds6 = this.expiresAt} in (\arg -> let {ds8 = arg.member; ds9 = arg.newExpiresAt} in do {_ <- (Treasury:$$$$sc_Proposal_5 ((Treasury:$$$$sc_Proposal_4 ds8) ds2)); now <- Treasury:$$$$sc_Proposal_24; _ <- (Treasury:$$$$sc_Proposal_17 ((daml-stdlib/DA.Internal.LF:$$c$u003e$u003d1 now) ds6)); _ <- (Treasury:$$$$sc_Proposal_23 ((daml-stdlib/DA.Internal.LF:$$c$u003e1 ds9) now))} in (Treasury:$$$$sc_Proposal_8 this{approvals := []}{expiresAt := ds9}))))
+      where Treasury:$$$$sc_Proposal_23 = ((daml-stdlib/DA.Internal.Assert:assertMsg daml-stdlib/DA.Internal.Assert:$$fCanAssertUpdate) "new time is not in the future")
+      where Treasury:$$$$sc_Proposal_24 = (daml-stdlib/DA.Internal.LF:$$cgetTime Treasury:$$dIP2)
+      where Treasury:$$dIP2 = <m_ip = (\_ -> Treasury:$$$$sc_$$dIP2_1)>
+      where Treasury:$$$$sc_$$dIP2_1 = ((daml-prim/GHC.Stack.Types:pushCallStack DA.Types:Tuple2{_1 = "getTime", _2 = GHC.Stack.Types:SrcLoc{srcLocPackage = "ledger-templates-0.1.0", srcLocModule = "Treasury", srcLocFile = "./Treasury.daml", srcLocStartLine = 103, srcLocStartCol = 16, srcLocEndLine = 103, srcLocEndCol = 23}}) let {_ = ()} in daml-prim/GHC.Stack.Types:emptyCallStack)
+
+template Treasury:Treasury
+  fields:
+    treasuryParty : PARTY
+    members : LIST PARTY
+    threshold : INT64
+    label : TEXT
+  parameter bound as: this
+  signatories: (Treasury:$$csignatory1 this)
+    expression kinds: abs, app, cons, let, nil, rec_proj, ty_app, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: DA.Internal.Prelude (1), DA.Internal.Template.Functions (2)
+    where Treasury:$$csignatory1 = (\this -> let {ds = this.treasuryParty; ds1 = this.members} in (daml-stdlib/DA.Internal.Prelude:concat ([(daml-stdlib/DA.Internal.Template.Functions:$$ctoParties1 ds1), (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties ds)] ++ [])))
+  observers: (Treasury:$$cobserver this)
+    expression kinds: abs, app, nil, val, var_interned_str
+    update kinds: none
+    builtins: none
+    library values referenced: none
+    where Treasury:$$cobserver = (\this -> [])
+  precondition: case (Treasury:$$censure1 this) of {True -> True; False -> <throw>}
+    expression kinds: abs, app, builtin, builtin_con, builtin_lit, case, let, rec_con, rec_proj, struct_con, struct_proj, throw, ty_app, val, var_interned_str
+    update kinds: none
+    builtins: APPEND_TEXT, GREATER_EQ, LESS_EQ
+    library values referenced: DA.Internal.LF (3), DA.Internal.Prelude (1), DA.List (1), GHC.Base (1), GHC.Show (7), GHC.Show.Text (1)
+    where Treasury:$$$$sc_Proposal_2 = (APPEND_TEXT "Template precondition violated: ")
+    where Treasury:$$$$sc_Treasury_1 = (Treasury:$$fShowTreasury.m_show ())
+    where Treasury:$$censure1 = (\this -> let {ds1 = this.members; ds2 = this.threshold} in case ((GREATER_EQ ds2) 1) of {True -> case ((LESS_EQ ds2) (daml-stdlib/DA.Internal.Prelude:length ds1)) of {True -> (Treasury:$$$$sc_$$censure1_1 ds1); False -> False}; False -> False})
+    where Treasury:$$fShowTreasury = <m_showsPrec = (\_ -> Treasury:$$cshowsPrec2), m_show = (\_ -> Treasury:$$cshow2), m_showList = (\_ -> Treasury:$$cshowList2)>
+    where Treasury:$$$$sc_$$censure1_1 = (daml-stdlib/DA.List:unique daml-stdlib/DA.Internal.LF:$$fOrdParty)
+    where Treasury:$$cshow2 = (daml-prim/GHC.Show:$$dmshow Treasury:$$fShowTreasury)
+    where Treasury:$$cshowList2 = (daml-prim/GHC.Show:$$dmshowList Treasury:$$fShowTreasury)
+    where Treasury:$$cshowsPrec2 = let {$$dShow = (daml-prim/GHC.Show:$$fShow$u005b$u005d daml-stdlib/DA.Internal.LF:$$fShowParty)} in (\a -> (\ds -> let {b1 = ds.treasuryParty; b2 = ds.members; b3 = ds.threshold; b4 = ds.label} in ((daml-prim/GHC.Show:showParen ((GREATER_EQ a) 11)) (Treasury:$$$$sc_$$cshowsPrec2_7 (Treasury:$$$$sc_$$cshowsPrec2_6 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec8_1 b1)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec2_5 ((daml-prim/GHC.Base:$u002e ((($$dShow.m_showsPrec ()) 0) b2)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec2_4 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec2_1 b3)) (Treasury:$$$$sc_$$cshowsPrec8_5 (Treasury:$$$$sc_$$cshowsPrec2_3 ((daml-prim/GHC.Base:$u002e (Treasury:$$$$sc_$$cshowsPrec2_2 b4)) Treasury:$$$$sc_$$cshowsPrec8_3)))))))))))))))
+    where Treasury:$$$$sc_$$cshowsPrec2_1 = (daml-prim/GHC.Show:$$cshowsPrec2 0)
+    where Treasury:$$$$sc_$$cshowsPrec2_2 = (daml-prim/GHC.Show.Text:showsPrecText 0)
+    where Treasury:$$$$sc_$$cshowsPrec2_3 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "label = "))
+    where Treasury:$$$$sc_$$cshowsPrec2_4 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "threshold = "))
+    where Treasury:$$$$sc_$$cshowsPrec2_5 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "members = "))
+    where Treasury:$$$$sc_$$cshowsPrec2_6 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "treasuryParty = "))
+    where Treasury:$$$$sc_$$cshowsPrec2_7 = (daml-prim/GHC.Base:$u002e (daml-prim/GHC.Show:showString "Treasury {"))
+    where Treasury:$$$$sc_$$cshowsPrec8_1 = (daml-stdlib/DA.Internal.LF:$$cshowsPrec3 0)
+    where Treasury:$$$$sc_$$cshowsPrec8_3 = (daml-prim/GHC.Show:showString "}")
+    where Treasury:$$$$sc_$$cshowsPrec8_5 = (daml-prim/GHC.Base:$u002e daml-prim/GHC.Show:showCommaSpace)
+  contract key: none
+  interface instances: 0
+  choice Archive
+    consuming: true
+    argument: arg : DA.Internal.Template:Archive
+    returns: UNIT
+    controllers: ((Treasury:$$$$sc_Treasury_2 this) arg)
+      expression kinds: abs, app, cons, let, nil, rec_proj, ty_app, val, var_interned_str
+      update kinds: none
+      builtins: none
+      library values referenced: DA.Internal.Prelude (1), DA.Internal.Template.Functions (2)
+      where Treasury:$$$$sc_Treasury_2 = (\this -> (\ds -> (Treasury:$$csignatory1 this)))
+    choice observers: []
+    body: (((Treasury:$$$$sc_Treasury_3 self) this) arg)
+      expression kinds: abs, app, builtin_con, update, val, var_interned_str
+      update kinds: pure
+      builtins: none
+      library values referenced: none
+      where Treasury:$$$$sc_Treasury_3 = (\ds -> (\ds1 -> (\ds2 -> pure ())))
+  choice Propose
+    consuming: false
+    argument: arg : Treasury:Propose
+      member : PARTY
+      action : Treasury:ProposedAction
+      expiresAt : TIMESTAMP
+    returns: CONTRACT_ID Treasury:Proposal
+    controllers: ((Treasury:$$$$sc_Treasury_4 this) arg)
+      expression kinds: abs, app, builtin, let, rec_proj, ty_app, val, var_interned_str
+      update kinds: none
+      builtins: EQUAL
+      library values referenced: DA.Internal.Prelude (1), DA.Internal.Template.Functions (1)
+      where Treasury:$$$$sc_Treasury_4 = (\this -> let {ds1 = this.members} in (\arg -> let {ds4 = arg.member} in (daml-stdlib/DA.Internal.Template.Functions:$$ctoParties1 ((daml-stdlib/DA.Internal.Prelude:filter (\ds9 -> ((EQUAL ds9) ds4))) ds1))))
+    choice observers: []
+    body: (((Treasury:$$$$sc_Treasury_5 self) this) arg)
+      expression kinds: abs, app, let, nil, rec_con, rec_proj, update, val, var_interned_str
+      update kinds: create
+      builtins: none
+      library values referenced: none
+      where Treasury:$$$$sc_Treasury_5 = (\self -> (\this -> let {ds = this.treasuryParty; ds1 = this.members; ds2 = this.threshold} in (\arg -> let {ds4 = arg.member; ds5 = arg.action; ds6 = arg.expiresAt} in (Treasury:$$$$sc_Proposal_8 Treasury:Proposal{treasury = self, treasuryParty = ds, members = ds1, threshold = ds2, proposer = ds4, action = ds5, expiresAt = ds6, approvals = []}))))
+      where Treasury:$$$$sc_Proposal_8 = (\this -> create Treasury:Proposal this)
+
+templates: 4
+
+reached from the four templates through every value reference:
+  value definitions: 309, from 4 packages
+  expression forms: 24 of 41: abs, app, builtin, builtin_con, builtin_lit, case, cons, enum_con, from_any_exception, let, nil, rec_con, rec_proj, rec_upd, struct_con, struct_proj, throw, to_any_exception, ty_abs, ty_app, update, val, var_interned_str, variant_con
+  update forms: 6 of 15: block, create, exercise, fetch, get_time, pure
+  case patterns: 8 of 8: builtin_con, cons, default, enum, nil, optional_none, optional_some, variant
+  builtin functions: 16 of 66: ADD_INT64, APPEND_TEXT, CONTRACT_ID_TO_TEXT, EQUAL, EXPLODE_TEXT, FOLDL, FOLDR, GREATER, GREATER_EQ, IMPLODE_TEXT, INT64_TO_TEXT, LESS, LESS_EQ, PARTY_TO_TEXT, TEXT_TO_CODE_POINTS, TIMESTAMP_TO_TEXT
+  literal kinds: 2 of 6: int64, text_interned_str
+
+every value definition of the standard packages in the DAR:
+  value definitions: 2877 in 29 packages; exceptions: 4; interfaces: 0
+  expression forms: 26 of 41: abs, app, builtin, builtin_con, builtin_lit, case, cons, enum_con, from_any_exception, let, nil, optional_none, optional_some, rec_con, rec_proj, rec_upd, struct_con, struct_proj, throw, to_any_exception, ty_abs, ty_app, update, val, var_interned_str, variant_con
+  update forms: 5 of 15: block, get_time, ledger_time_lt, pure, try_catch
+  case patterns: 8 of 8: builtin_con, cons, default, enum, nil, optional_none, optional_some, variant
+  builtin functions: 66 of 66: ADD_INT64, ADD_NUMERIC, ANY_EXCEPTION_MESSAGE, APPEND_TEXT, CAST_NUMERIC, CODE_POINTS_TO_TEXT, COERCE_CONTRACT_ID, CONTRACT_ID_TO_TEXT, DATE_TO_TEXT, DATE_TO_UNIX_DAYS, DIV_INT64, DIV_NUMERIC, EQUAL, EQUAL_LIST, ERROR, EXPLODE_TEXT, EXP_INT64, FAIL_WITH_STATUS, FOLDL, FOLDR, GENMAP_DELETE, GENMAP_EMPTY, GENMAP_INSERT, GENMAP_KEYS, GENMAP_LOOKUP, GENMAP_SIZE, GENMAP_VALUES, GREATER, GREATER_EQ, HEX_TO_TEXT, IMPLODE_TEXT, INT64_TO_NUMERIC, INT64_TO_TEXT, KECCAK256_TEXT, LESS, LESS_EQ, MOD_INT64, MUL_INT64, MUL_NUMERIC, NUMERIC_TO_INT64, NUMERIC_TO_TEXT, PARTY_TO_TEXT, ROUND_NUMERIC, SECP256K1_BOOL, SECP256K1_WITH_ECDSA_BOOL, SHA256_HEX, SHA256_TEXT, SHIFT_NUMERIC, SUB_INT64, SUB_NUMERIC, TEXTMAP_DELETE, TEXTMAP_EMPTY, TEXTMAP_INSERT, TEXTMAP_LOOKUP, TEXTMAP_SIZE, TEXTMAP_TO_LIST, TEXT_TO_CODE_POINTS, TEXT_TO_HEX, TEXT_TO_INT64, TEXT_TO_NUMERIC, TEXT_TO_PARTY, TIMESTAMP_TO_TEXT, TIMESTAMP_TO_UNIX_MICROSECONDS, TRACE, UNIX_DAYS_TO_DATE, UNIX_MICROSECONDS_TO_TIMESTAMP
+  literal kinds: 4 of 6: failure_category, int64, numeric_interned_str, text_interned_str

@@ -1,18 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use hw_bench::e2e::{BatchFeed, E2E_MODES, Participant, Rig, Timing, run_e2e, run_lane_sweep};
-use hw_cli::client::LocalParticipant;
+use hw_bench::e2e::{
+    BatchFeed, E2E_MODES, Participant, Rig, Timing, driver, mode_lane, run_e2e, run_lane_sweep,
+};
+use hw_cli::client::{
+    ApiError, CommandRequest, ContractView, Health, LaneListing, LocalParticipant, ParticipantApi,
+    SubmissionView,
+};
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::random::os_random;
 use hw_crypto::registry::seal;
 use hw_crypto::traits::Attestor;
-use hw_participant::{InMemoryLink, Participant as Node};
+use hw_participant::{InMemoryLink, LaneRequest, Participant as Node};
 use hw_sequencer::{Clock, Sequencer, SystemClock, make_genesis};
-use hw_types::batch::Batch;
+use hw_types::batch::{Batch, Evidence};
 use hw_types::config::Config;
+use hw_types::ids::{DelegationId, PartyId, SubmissionId};
+use hw_types::records::{Authorization, Command};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
+use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
 /// How often the in-process ticker orders a batch, in milliseconds.
@@ -185,4 +193,150 @@ fn latency_is_measured_from_submit_to_batch_publication() {
         delay.as_millis()
     );
     assert!(row.p99_ms >= row.p50_ms);
+}
+
+/// What the generator asked of the participants during one mode.
+#[derive(Default)]
+struct Seen {
+    parties: u64,
+    /// `(lanes, algorithm, kind)` of every lane request.
+    lane_requests: Vec<(u32, String, String)>,
+    submitting_threads: BTreeSet<String>,
+}
+
+struct Counting {
+    inner: Participant,
+    seen: Arc<Mutex<Seen>>,
+}
+
+fn name_of(id: ThreadId) -> String {
+    format!("{id:?}")
+}
+
+impl ParticipantApi for Counting {
+    fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
+        self.seen.lock().unwrap().parties += 1;
+        self.inner.create_party(label)
+    }
+
+    fn create_lanes(
+        &mut self,
+        party: PartyId,
+        req: &LaneRequest,
+    ) -> Result<Vec<DelegationId>, ApiError> {
+        self.seen.lock().unwrap().lane_requests.push((
+            req.count,
+            format!("{:?}", req.alg.unwrap()),
+            format!("{:?}", req.kind.unwrap()),
+        ));
+        self.inner.create_lanes(party, req)
+    }
+
+    fn lanes(&mut self, party: PartyId) -> Result<LaneListing, ApiError> {
+        self.inner.lanes(party)
+    }
+
+    fn submit_command(&mut self, req: &CommandRequest) -> Result<SubmissionId, ApiError> {
+        self.seen
+            .lock()
+            .unwrap()
+            .submitting_threads
+            .insert(name_of(std::thread::current().id()));
+        self.inner.submit_command(req)
+    }
+
+    fn authorize(
+        &mut self,
+        party: PartyId,
+        submission_id: SubmissionId,
+        max_sequencing_time: u64,
+        command: &Command,
+    ) -> Result<Authorization, ApiError> {
+        self.inner
+            .authorize(party, submission_id, max_sequencing_time, command)
+    }
+
+    fn submission(&mut self, id: SubmissionId) -> Result<SubmissionView, ApiError> {
+        self.inner.submission(id)
+    }
+
+    fn contracts(
+        &mut self,
+        template: Option<&str>,
+        party: Option<PartyId>,
+    ) -> Result<Vec<ContractView>, ApiError> {
+        self.inner.contracts(template, party)
+    }
+
+    fn evidence(&mut self, id: SubmissionId) -> Result<Option<Evidence>, ApiError> {
+        self.inner.evidence(id)
+    }
+
+    fn revoke(&mut self, party: PartyId, delegation: DelegationId) -> Result<(), ApiError> {
+        self.inner.revoke(party, delegation)
+    }
+
+    fn health(&mut self) -> Result<Health, ApiError> {
+        self.inner.health()
+    }
+
+    fn held(&mut self) -> Result<Vec<Vec<u8>>, ApiError> {
+        self.inner.held()
+    }
+}
+
+#[test]
+fn every_e2e_mode_records_equal_driver_parameters() {
+    let config = test_config();
+    let mut w = world(&config, Duration::ZERO);
+    let rows = run_e2e(&mut w.rig, &config, Timing::from_config(&config)).unwrap();
+    assert_eq!(rows.len(), E2E_MODES.len());
+    let first = rows[0].driver.clone().expect("a driver record");
+    assert_eq!(first, driver(&config, 3, config.lane.lanes_per_party));
+    assert_eq!(first.client_tasks, 3);
+    assert_eq!(first.lanes_per_party, 2);
+    assert_eq!(
+        first.in_flight_per_party,
+        2 * u64::from(config.lane.pipeline_depth)
+    );
+    for r in &rows {
+        assert_eq!(r.driver.as_ref(), Some(&first), "{}", r.mode);
+    }
+}
+
+#[test]
+fn every_e2e_mode_runs_through_the_one_driver() {
+    let config = test_config();
+    for mode in E2E_MODES {
+        let mut w = world(&config, Duration::ZERO);
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let participants = std::mem::take(&mut w.rig.participants);
+        w.rig.participants = participants
+            .into_iter()
+            .map(|inner| {
+                Box::new(Counting {
+                    inner,
+                    seen: seen.clone(),
+                }) as Participant
+            })
+            .collect();
+        let row = hw_bench::e2e::run_mode(&mut w.rig, &config, mode, Timing::from_config(&config))
+            .unwrap();
+        // What the participants saw is what the row says drove them.
+        let recorded = row.driver.expect("a driver record");
+        let seen = seen.lock().unwrap();
+        let lane = mode_lane(mode).unwrap();
+        assert_eq!(seen.parties, recorded.parties, "{mode}");
+        assert_eq!(
+            seen.submitting_threads.len() as u64,
+            recorded.client_tasks,
+            "{mode}"
+        );
+        for (count, alg, kind) in &seen.lane_requests {
+            assert_eq!(u64::from(*count), recorded.lanes_per_party, "{mode}");
+            assert_eq!(alg, &format!("{:?}", lane.alg), "{mode}");
+            assert_eq!(kind, &format!("{:?}", lane.kind), "{mode}");
+        }
+        assert_eq!(seen.lane_requests.len() as u64, recorded.parties, "{mode}");
+    }
 }

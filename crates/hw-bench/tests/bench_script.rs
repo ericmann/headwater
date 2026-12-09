@@ -154,11 +154,14 @@ fn quick_mode_does_not_write_docs_bench_results() {
     assert!(!root.join("docs/bench/RESULTS.md").exists());
     assert!(root.join("out/bench/quick/RESULTS.md").exists());
     // Every step got --quick and the short settings were exported.
-    for step in ["static", "inprocess", "e2e"] {
+    // The end-to-end step is one call per mode and one for the lane sweep.
+    for (step, count) in [("static", 1), ("inprocess", 1), ("e2e", 5)] {
         let calls = c.step_calls(step);
-        assert_eq!(calls.len(), 1, "{step}");
-        assert!(calls[0].contains("--quick"), "{}", calls[0]);
-        assert!(calls[0].contains("out/bench/quick:"), "{}", calls[0]);
+        assert_eq!(calls.len(), count, "{step}");
+        for call in calls {
+            assert!(call.contains("--quick"), "{call}");
+            assert!(call.contains("out/bench/quick:"), "{call}");
+        }
     }
     // A full run publishes the report.
     let full = checkout();
@@ -209,4 +212,108 @@ fn project_name_has_bench_suffix() {
         .filter(|l| !l.starts_with("docker version"))
         .collect();
     assert_ne!(log[0], other[0]);
+}
+
+#[test]
+fn every_end_to_end_mode_gets_its_own_ledger() {
+    let c = checkout();
+    assert!(c.run(&["--quick"], &[]).status.success());
+    let log = c.log();
+    let runs: Vec<usize> = (0..log.len())
+        .filter(|i| log[*i].contains("hw-bench e2e"))
+        .collect();
+    let mut wanted: Vec<String> = hw_bench::e2e::E2E_MODES
+        .iter()
+        .map(|m| format!("--mode {m}"))
+        .collect();
+    wanted.push("--lane-sweep".to_string());
+    assert_eq!(runs.len(), wanted.len(), "{log:?}");
+    for (i, want) in runs.iter().zip(wanted) {
+        assert!(log[*i].ends_with(&want), "{}", log[*i]);
+        // Torn down with its volumes and started again just before.
+        assert!(log[i - 2].contains(" down -v"), "{log:?}");
+        assert!(log[i - 1].contains(" up -d --wait"), "{log:?}");
+    }
+}
+
+#[test]
+fn network_profile_is_started_only_for_the_reassign_step() {
+    let c = checkout();
+    let out = c.run(&["--quick"], &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = c.log();
+    let profiled: Vec<usize> = (0..log.len())
+        .filter(|i| log[*i].contains("--profile network"))
+        .collect();
+    // Up, the measurement and down, one after the other, and a last `down` on the way
+    // out, which removes the volumes the report's container mounted again.
+    assert_eq!(profiled.len(), 4, "{log:?}");
+    assert_eq!(
+        profiled[..3],
+        (profiled[0]..profiled[0] + 3).collect::<Vec<_>>()
+    );
+    assert_eq!(profiled[3], log.len() - 1);
+    assert!(log[profiled[3]].ends_with("down -v"));
+    assert!(log[profiled[0]].ends_with("up -d --wait participant-net"));
+    assert!(log[profiled[1]].contains("hw-bench reassign --quick"));
+    assert!(log[profiled[1]].contains("--no-deps"));
+    assert!(log[profiled[2]].ends_with("down -v"));
+    // The one-domain topology is gone first, and every other measurement ran before.
+    assert!(log[profiled[0] - 1].ends_with("down -v"), "{log:?}");
+    let last_e2e = log
+        .iter()
+        .rposition(|l| l.contains("hw-bench e2e"))
+        .unwrap();
+    assert!(last_e2e < profiled[0]);
+
+    // A failed measurement still takes the network down, with its profile.
+    let c = checkout();
+    let out = c.run(&["--quick"], &[("FAKE_FAIL_STEP", "reassign")]);
+    assert!(!out.status.success());
+    let last = c.log().pop().unwrap();
+    assert!(
+        last.contains("--profile network") && last.ends_with("down -v"),
+        "{last}"
+    );
+}
+
+#[test]
+fn domain_scaling_runs_each_count_of_the_sweep_on_its_own_topology() {
+    let c = checkout();
+    let out = c.run(&["--quick"], &[("FAKE_DOMAIN_SWEEP", "1 3")]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = c.log();
+    let runs: Vec<usize> = (0..log.len())
+        .filter(|i| log[*i].contains("--domains "))
+        .collect();
+    assert_eq!(runs.len(), 2, "{log:?}");
+    for (i, (count, last)) in runs
+        .iter()
+        .zip([("1", "participant-c"), ("3", "participant-3-c")])
+    {
+        assert!(
+            log[*i].ends_with(&format!("--domains {count}")),
+            "{}",
+            log[*i]
+        );
+        assert!(log[i - 2].ends_with("--profile domains down -v"), "{log:?}");
+        assert!(log[i - 1].contains("--profile domains up -d --wait participant-a"));
+        assert!(log[i - 1].ends_with(last), "{}", log[i - 1]);
+    }
+    // A count with no topology, or no count at all, fails the run.
+    for sweep in ["4", ""] {
+        let c = checkout();
+        let out = c.run(&["--quick"], &[("FAKE_DOMAIN_SWEEP", sweep)]);
+        assert!(!out.status.success(), "{sweep:?}");
+        assert!(c.step_calls("report").is_empty());
+        assert!(c.log().last().unwrap().ends_with("down -v"));
+    }
 }

@@ -60,6 +60,15 @@ fn checkout() -> Checkout {
          mkdir -p out/bench\n\
          echo \"{\\\"run\\\": $n}\" > out/bench/results.json\n",
     );
+    executable(
+        &root.join("scripts/figures.sh"),
+        "#!/usr/bin/env bash\n\
+         echo \"figures $*\" >> \"$FAKE_STEP_LOG\"\n\
+         [ \"${FAKE_FAIL:-}\" = figures ] && exit 1\n\
+         mkdir -p out/figures\n\
+         echo pdf > out/figures/one.pdf\n\
+         echo png > out/figures/one.png\n",
+    );
     let bin = tempfile::tempdir().unwrap();
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-cargo.sh"),
@@ -276,6 +285,27 @@ fn starts_from_an_empty_output_directory() {
     assert!(!c.exists("out/evidence/stale.txt"));
     assert!(!c.exists("out/evidence/bench/run-9.json"));
     assert!(c.exists("out/evidence/bench/run-1.json"));
+}
+
+#[test]
+fn evidence_copies_the_figures() {
+    let c = checkout();
+    let o = c.run(&["--runs", "1"], &[]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(
+        c.calls()
+            .iter()
+            .filter(|l| l.trim_end() == "figures")
+            .count(),
+        1
+    );
+    assert_eq!(c.read("out/evidence/figures/one.pdf").trim(), "pdf");
+    assert_eq!(c.read("out/evidence/figures/one.png").trim(), "png");
+    // A figure that does not render stops the run before any benchmark.
+    let c = checkout();
+    assert!(!c.run(&[], &[("FAKE_FAIL", "figures")]).status.success());
+    assert!(!c.calls().iter().any(|l| l.starts_with("bench")));
+    assert!(!c.exists("out/evidence/slots.json"));
 }
 
 #[test]

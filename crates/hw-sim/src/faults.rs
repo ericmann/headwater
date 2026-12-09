@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 pub const HOLD_MAX_STEPS: u64 = 20;
 /// The first of the streams the plan draws from, one per fault kind.
 const FAULT_STREAM_BASE: u64 = 1_000_010;
+/// The same for the assign faults.
+const ASSIGN_FAULT_STREAM_BASE: u64 = 1_000_030;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -55,6 +57,46 @@ impl Fault {
     }
 }
 
+/// A fault aimed at the presentation of an `Assign` (SPEC 6.6). Drawn only where an
+/// `Assign` is about to be sent, so only in a world of several domains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignFault {
+    /// The submission never reaches the sequencer.
+    Dropped,
+    /// It arrives twice.
+    Duplicated,
+    /// It is held, and the target unlinks the source before it arrives.
+    DelayedPastUnlink,
+    /// It is presented to a domain other than its target.
+    WrongDomain,
+    /// The participant is restarted from disk between its unassign and its assign.
+    CrashBefore,
+    /// The target's quantum day takes effect between the two.
+    QuantumDayBetween,
+}
+
+impl AssignFault {
+    pub const ALL: [AssignFault; 6] = [
+        AssignFault::Dropped,
+        AssignFault::Duplicated,
+        AssignFault::DelayedPastUnlink,
+        AssignFault::WrongDomain,
+        AssignFault::CrashBefore,
+        AssignFault::QuantumDayBetween,
+    ];
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            AssignFault::Dropped => "assign-dropped",
+            AssignFault::Duplicated => "assign-duplicated",
+            AssignFault::DelayedPastUnlink => "assign-delayed-past-unlink",
+            AssignFault::WrongDomain => "assign-wrong-domain",
+            AssignFault::CrashBefore => "assign-crash-between",
+            AssignFault::QuantumDayBetween => "assign-quantum-day-between",
+        }
+    }
+}
+
 /// One rolled fault and the participant it hits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Planned {
@@ -69,6 +111,7 @@ pub struct FaultPlan {
     parties: usize,
     pipeline_depth: u64,
     streams: Vec<SimRng>,
+    assign_streams: Vec<SimRng>,
 }
 
 impl FaultPlan {
@@ -80,7 +123,22 @@ impl FaultPlan {
             streams: (0..Fault::KINDS as u64)
                 .map(|k| SimRng::new(seed, FAULT_STREAM_BASE + k))
                 .collect(),
+            assign_streams: (0..AssignFault::ALL.len() as u64)
+                .map(|k| SimRng::new(seed, ASSIGN_FAULT_STREAM_BASE + k))
+                .collect(),
         }
+    }
+
+    /// The faults rolled for the next `Assign`, each kind on its own stream. The runner
+    /// applies one of them.
+    pub fn roll_assign(&mut self) -> Vec<AssignFault> {
+        let mut fired = Vec::new();
+        for (fault, rng) in AssignFault::ALL.into_iter().zip(&mut self.assign_streams) {
+            if rng.chance_ppm(self.rate_ppm) {
+                fired.push(fault);
+            }
+        }
+        fired
     }
 
     /// The faults rolled for the next step, in kind order. A rate of zero rolls none.

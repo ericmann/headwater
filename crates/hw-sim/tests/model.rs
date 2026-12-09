@@ -6,14 +6,20 @@ use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_crypto::registry::root_scheme;
 use hw_crypto::traits::KeyPair;
 use hw_ledger::build::{
-    DelegationParams, first_commitment, id_of, new_delegation, new_registration, new_revocation,
-    party_of,
+    DelegationParams, first_commitment, id_of, new_delegation, new_domain_link, new_registration,
+    new_revocation, party_of,
 };
-use hw_sim::{LaneKind, Model, ModelContract, contract_id};
+use hw_sim::{
+    AssignClaim, Decision, Expect, LaneKind, LinkClaim, Model, ModelContract, ReclaimClaim,
+    UnassignClaim, contract_id, expect_assign, expect_link, expect_reclaim, expect_unassign,
+};
 use hw_types::alg::AlgId;
-use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
+use hw_types::batch::{BatchHeader, Entry, Evidence};
+use hw_types::genesis::Genesis;
+use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{
-    Authorization, Command, DelegationKind, Envelope, LaneStatus, QuantumDay, Scope, Submission,
+    Authorization, Command, DelegationKind, Envelope, Inbound, LaneStatus, QuantumDay, Scope,
+    Submission,
 };
 use hw_types::reject::{Outcome, Reject};
 
@@ -533,4 +539,395 @@ fn a_rejected_submission_changes_no_contract() {
     assert_eq!(m.issued(&a.id), issued);
     // The links were still spent.
     assert!(m.lane(&la).unwrap().uses > 1);
+}
+
+// ---- links and reassignment (PROTO 14 and 15) -----------------------------------------
+
+const AMOUNT: u64 = 40;
+
+fn peer_genesis(label: &str) -> Genesis {
+    Genesis {
+        domain_label: label.into(),
+        ordering_alg: 5,
+        ordering_pk: label.as_bytes().to_vec(),
+        seal_x25519_pk: [4; 32],
+        seal_mlkem_pk: vec![5],
+        governance: vec![vec![6]],
+        threshold: 1,
+        created_at: 7,
+    }
+}
+
+fn peer() -> DomainId {
+    hw_ledger::hashes::domain_id(&peer_genesis("there"))
+}
+
+fn link_record(nonce: u8, inbound: Inbound, active: bool) -> Envelope {
+    Envelope::DomainLink(new_domain_link(
+        DOMAIN,
+        peer_genesis("there"),
+        inbound,
+        active,
+        [nonce; 16],
+    ))
+}
+
+/// A model of `DOMAIN` with two registered parties, a lane of each, a link to the peer
+/// and one `Iou` from the first to the second.
+struct Net {
+    m: Model,
+    issuer: Party,
+    owner: Party,
+    owner_lane: DelegationId,
+    iou: ContractId,
+}
+
+fn net() -> Net {
+    let mut m = Model::new();
+    let (issuer, owner) = (party(1), party(2));
+    register(&mut m, &issuer, 1);
+    register(&mut m, &owner, 2);
+    let issuer_lane = lane(&mut m, &issuer, 1, 3);
+    let owner_lane = lane(&mut m, &owner, 2, 4);
+    m.observe(5, &link_record(1, Inbound::Any, true), accepted());
+    let create = submission(
+        1,
+        iou_create(issuer.id, owner.id, AMOUNT),
+        vec![auth(&issuer, issuer_lane, 9)],
+    );
+    m.observe(6, &create, accepted());
+    Net {
+        m,
+        issuer,
+        owner,
+        owner_lane,
+        iou: contract_id(&SubmissionId([1; 16]), 0),
+    }
+}
+
+/// Evidence as far as the model reads it: the entry and the header's domain.
+fn evidence(domain: DomainId, record_time: u64, envelope: Envelope, outcome: Outcome) -> Evidence {
+    Evidence {
+        entry: Entry {
+            record_time,
+            envelope,
+            outcome: outcome.to_u8(),
+        },
+        index: 0,
+        path: Vec::new(),
+        header: BatchHeader {
+            domain,
+            height: 1,
+            prev_hash: [0; 32],
+            first_time: record_time,
+            last_time: record_time,
+            entry_root: [0; 32],
+            state_digest: [0; 32],
+            count: 1,
+        },
+        attestation: Vec::new(),
+    }
+}
+
+impl Net {
+    fn unassign(&mut self, sid: u8, at: u64) -> Command {
+        let record = self.m.contract_record(&self.iou).unwrap();
+        let command = hw_ledger::build::unassign_command(&record, peer());
+        let envelope = submission(
+            sid,
+            command.clone(),
+            vec![auth(&self.owner, self.owner_lane, sid)],
+        );
+        self.m.observe(at, &envelope, accepted());
+        command
+    }
+}
+
+#[test]
+fn model_moves_a_contract_on_unassign_and_assign() {
+    let mut n = net();
+    let record = n.m.contract_record(&n.iou).unwrap();
+    // The model's own digest is the ledger's.
+    assert_eq!(
+        hw_sim::model::contract_digest(&record),
+        hw_ledger::hashes::contract_digest(&record)
+    );
+    assert_eq!(record.created_at, 6);
+    n.unassign(2, 10);
+    let rid = hw_ledger::hashes::reassignment_id(&DOMAIN, &peer(), &n.iou, 10);
+    assert_eq!(
+        hw_sim::model::reassignment_id(&DOMAIN, &peer(), &n.iou, 10),
+        rid
+    );
+    assert!(n.m.contract(&n.iou).is_none());
+    assert_eq!(n.m.outbound()[&rid].id, n.iou);
+    assert_eq!(n.m.supply(&n.issuer.id), 0);
+    // The other side: an Assign from the peer activates it with its created_at.
+    let source = evidence(
+        peer(),
+        77,
+        submission(
+            3,
+            Command::Create {
+                template: "Iou".into(),
+                args: vec![],
+            },
+            vec![],
+        ),
+        accepted(),
+    );
+    let assign = Command::Assign {
+        contract: record.clone(),
+        evidence: Box::new(source),
+    };
+    let envelope = submission(4, assign, vec![auth(&n.owner, n.owner_lane, 4)]);
+    n.m.observe(20, &envelope, accepted());
+    let back = hw_sim::model::reassignment_id(&peer(), &DOMAIN, &n.iou, 77);
+    assert_eq!(n.m.inbound()[&back], Decision::Assigned);
+    assert_eq!(n.m.contract_record(&n.iou), Some(record));
+    assert_eq!(n.m.supply(&n.issuer.id), AMOUNT);
+}
+
+#[test]
+fn model_records_refused_and_reactivates_on_reclaim() {
+    let mut n = net();
+    let record = n.m.contract_record(&n.iou).unwrap();
+    let command = n.unassign(2, 10);
+    // The peer refuses it: the model of the peer records Refused.
+    let unassign = evidence(
+        DOMAIN,
+        10,
+        submission(2, command, vec![auth(&n.owner, n.owner_lane, 2)]),
+        accepted(),
+    );
+    let assign = Command::Assign {
+        contract: record.clone(),
+        evidence: Box::new(unassign),
+    };
+    let on_peer = Envelope::Submission(Submission {
+        domain: peer(),
+        submission_id: SubmissionId([5; 16]),
+        max_sequencing_time: u64::MAX,
+        command: assign,
+        authorizations: vec![auth(&n.owner, n.owner_lane, 5)],
+    });
+    let mut there = Model::new();
+    there.observe(900, &on_peer, rejected(Reject::QuantumDay));
+    let rid = hw_sim::model::reassignment_id(&DOMAIN, &peer(), &n.iou, 10);
+    assert_eq!(there.inbound()[&rid], Decision::Refused);
+    // Any other rejection decides nothing.
+    let mut undecided = Model::new();
+    undecided.observe(900, &on_peer, rejected(Reject::UnknownParty));
+    assert!(undecided.inbound().is_empty());
+
+    let refusal = evidence(peer(), 900, on_peer, rejected(Reject::QuantumDay));
+    let reclaim = Command::Reclaim {
+        evidence: Box::new(refusal),
+    };
+    let envelope = submission(6, reclaim, vec![auth(&n.owner, n.owner_lane, 6)]);
+    n.m.observe(30, &envelope, accepted());
+    assert!(n.m.outbound().is_empty());
+    assert_eq!(n.m.contract_record(&n.iou), Some(record));
+    assert_eq!(n.m.supply(&n.issuer.id), AMOUNT);
+}
+
+#[test]
+fn model_keeps_unlinked_ordering_keys() {
+    let mut n = net();
+    n.m.observe(10, &link_record(2, Inbound::PqOnly, false), accepted());
+    let link = n.m.link(&peer()).unwrap();
+    assert!(!link.active);
+    assert_eq!(link.inbound, Inbound::PqOnly);
+    assert_eq!(link.ordering_pk, b"there".to_vec());
+    assert_eq!(link.nonces.len(), 2);
+    // A rejected record changes nothing.
+    n.m.observe(
+        11,
+        &link_record(3, Inbound::Any, true),
+        rejected(Reject::Governance),
+    );
+    assert!(!n.m.link(&peer()).unwrap().active);
+}
+
+#[test]
+fn oracle_predicts_each_link_rule() {
+    let n = net();
+    let good = LinkClaim {
+        peer: peer(),
+        nonce: [2; 16],
+        wrong_domain: false,
+        self_peer: false,
+        bad_ordering_alg: false,
+        below_threshold: false,
+    };
+    assert_eq!(expect_link(&n.m, &good), Expect::Accepted);
+    type Change = fn(&mut LinkClaim);
+    let cases: [(Change, Reject); 5] = [
+        (|c| c.wrong_domain = true, Reject::WrongDomain),
+        (|c| c.self_peer = true, Reject::BadArgs),
+        (|c| c.bad_ordering_alg = true, Reject::BadArgs),
+        (|c| c.below_threshold = true, Reject::Governance),
+        (|c| c.nonce = [1; 16], Reject::Duplicate),
+    ];
+    for (change, code) in cases {
+        let mut claim = good.clone();
+        change(&mut claim);
+        assert_eq!(expect_link(&n.m, &claim), Expect::Rejected(code));
+    }
+}
+
+fn assign_claim(n: &Net) -> AssignClaim {
+    AssignClaim {
+        source: peer(),
+        reassignment: ReassignmentId([3; 32]),
+        contract: ContractId([8; 32]),
+        stakeholders: vec![n.issuer.id, n.owner.id],
+        actor: n.owner.id,
+        bad_evidence: false,
+        post_quantum: false,
+    }
+}
+
+#[test]
+fn oracle_predicts_each_assign_step() {
+    let n = net();
+    assert_eq!(expect_assign(&n.m, &assign_claim(&n), 50), Expect::Accepted);
+    let stranger = party(9).id;
+    type Change = Box<dyn Fn(&mut Net, &mut AssignClaim)>;
+    let cases: Vec<(Change, Reject)> = vec![
+        // Step 1.
+        (
+            Box::new(|_, c| c.source = DomainId([1; 32])),
+            Reject::UnknownDomain,
+        ),
+        // Step 2.
+        (Box::new(|_, c| c.bad_evidence = true), Reject::BadEvidence),
+        // Step 4.
+        (
+            Box::new(move |_, c| c.stakeholders.push(stranger)),
+            Reject::UnknownParty,
+        ),
+        // Step 5.
+        (
+            Box::new(move |_, c| c.actor = stranger),
+            Reject::Authorization,
+        ),
+        // Step 6.
+        (
+            Box::new(|n, _| {
+                n.m.observe(11, &link_record(2, Inbound::PqOnly, true), accepted())
+            }),
+            Reject::QuantumDay,
+        ),
+        // Step 7.
+        (Box::new(|n, c| c.contract = n.iou), Reject::Duplicate),
+    ];
+    for (change, code) in cases {
+        let mut n = net();
+        let mut claim = assign_claim(&n);
+        change(&mut n, &mut claim);
+        assert_eq!(expect_assign(&n.m, &claim, 50), Expect::Rejected(code));
+    }
+    // Step 3: a decided reassignment is a replay.
+    let mut n = net();
+    let mut claim = assign_claim(&n);
+    let record = n.m.contract_record(&n.iou).unwrap();
+    let source = evidence(
+        peer(),
+        77,
+        submission(
+            3,
+            Command::Create {
+                template: "Iou".into(),
+                args: vec![],
+            },
+            vec![],
+        ),
+        accepted(),
+    );
+    let assign = Command::Assign {
+        contract: record,
+        evidence: Box::new(source),
+    };
+    n.m.observe(
+        20,
+        &submission(4, assign, vec![]),
+        rejected(Reject::QuantumDay),
+    );
+    claim.reassignment = hw_sim::model::reassignment_id(&peer(), &DOMAIN, &n.iou, 77);
+    assert_eq!(
+        expect_assign(&n.m, &claim, 50),
+        Expect::Rejected(Reject::Replay)
+    );
+    // Step 6 also applies once a quantum day is effective, and a post-quantum move
+    // passes it.
+    let mut claim = assign_claim(&n);
+    let day = QuantumDay {
+        domain: DOMAIN,
+        effective_record_time: 40,
+        affected: vec![2, 3],
+        nonce: [1; 16],
+        approvals: vec![],
+    };
+    n.m.observe(21, &Envelope::QuantumDay(day), accepted());
+    assert_eq!(
+        expect_assign(&n.m, &claim, 50),
+        Expect::Rejected(Reject::QuantumDay)
+    );
+    assert_eq!(expect_assign(&n.m, &claim, 39), Expect::Accepted);
+    claim.post_quantum = true;
+    assert_eq!(expect_assign(&n.m, &claim, 50), Expect::Accepted);
+}
+
+#[test]
+fn oracle_predicts_each_reclaim_step() {
+    let mut n = net();
+    n.unassign(2, 10);
+    let good = ReclaimClaim {
+        peer: peer(),
+        reassignment: hw_sim::model::reassignment_id(&DOMAIN, &peer(), &n.iou, 10),
+        actor: n.owner.id,
+        bad_evidence: false,
+        refused: true,
+    };
+    assert_eq!(expect_reclaim(&n.m, &good), Expect::Accepted);
+    type Change = fn(&mut ReclaimClaim);
+    let cases: [(Change, Reject); 5] = [
+        (|c| c.peer = DomainId([1; 32]), Reject::UnknownDomain),
+        (|c| c.bad_evidence = true, Reject::BadEvidence),
+        (|c| c.refused = false, Reject::BadEvidence),
+        (
+            |c| c.reassignment = ReassignmentId([0; 32]),
+            Reject::ContractNotActive,
+        ),
+        (|c| c.actor = PartyId([0; 32]), Reject::Authorization),
+    ];
+    for (change, code) in cases {
+        let mut claim = good.clone();
+        change(&mut claim);
+        assert_eq!(expect_reclaim(&n.m, &claim), Expect::Rejected(code));
+    }
+    // The unassign the oracle predicts: in order, steps 1 to 4.
+    let n = net();
+    let claim = UnassignClaim {
+        contract: n.iou,
+        target: peer(),
+        actor: n.owner.id,
+        target_is_here: false,
+        wrong_digest: false,
+    };
+    assert_eq!(expect_unassign(&n.m, &claim), Expect::Accepted);
+    for (change, code) in [
+        (
+            (|c: &mut UnassignClaim| c.contract = ContractId([0; 32])) as fn(&mut UnassignClaim),
+            Reject::ContractNotActive,
+        ),
+        (|c| c.wrong_digest = true, Reject::BadArgs),
+        (|c| c.target = DomainId([1; 32]), Reject::UnknownDomain),
+        (|c| c.actor = PartyId([0; 32]), Reject::Authorization),
+    ] {
+        let mut changed = claim.clone();
+        change(&mut changed);
+        assert_eq!(expect_unassign(&n.m, &changed), Expect::Rejected(code));
+    }
 }

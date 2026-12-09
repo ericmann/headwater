@@ -29,22 +29,28 @@ const HEADER: &str = "# Benchmark thresholds, written by `hw-bench thresholds` a
 /// transaction, and the bytes of a delegation.
 pub fn is_size_key(key: &str) -> bool {
     key.starts_with("sizes.")
+        || key.starts_with("reassign_sizes.")
+        || (key.starts_with("accumulating.") && key.ends_with("_bytes"))
         || key.starts_with("schemes.")
         || (key.starts_with("delegations.") && key.ends_with(".delegation_bytes"))
 }
 
-/// A rate: transactions, applies or derivations per second.
+/// A rate: transactions, applies, derivations or reassignments per second.
 pub fn is_throughput_key(key: &str) -> bool {
     let tail = |name: &str| key.ends_with(&format!(".{name}"));
     (key.starts_with("inprocess.") && tail("apply_per_second"))
         || (key.starts_with("e2e.") && tail("tps"))
         || (key.starts_with("lane_sweep.") && tail("tps_per_party"))
         || (key.starts_with("derivation.") && tail("keys_per_second"))
+        || (key.starts_with("reassign.") && tail("round_trips_per_second"))
+        || (key.starts_with("domains.") && tail("tps"))
 }
 
-/// A time of one operation, in nanoseconds.
+/// A time of one operation: recorded, never gated.
 pub fn is_timing_key(key: &str) -> bool {
     key.starts_with("primitives.")
+        || (key.starts_with("accumulating.") && key.ends_with(".wall_ms"))
+        || (key.starts_with("reassign.") && key.ends_with("_ms"))
         || (key.starts_with("delegations.")
             && key
                 .rsplit('.')
@@ -221,4 +227,83 @@ impl Thresholds {
         }
         self
     }
+}
+
+/// The quoted key a table line starts with, if it is one.
+fn line_key(line: &str) -> Option<&str> {
+    line.strip_prefix('"')?.split_once("\" = ").map(|(k, _)| k)
+}
+
+/// Rewrite, in the text of a thresholds file, only the keys starting with `prefix` in the
+/// tables `median` supplies (`[sizes]`, its mode's baseline table and, for a full median,
+/// `[timings]`). Every other line stays byte for byte. A key of the prefix the file lacks
+/// is added at the end of its table, and one the median lacks is dropped. A prefix the
+/// median has nothing for is an error.
+pub fn rewrite_only(text: &str, median: &Median, prefix: &str) -> Result<String, String> {
+    Thresholds::parse(text)?;
+    let fresh = Thresholds::default().from_median(median);
+    let (baseline_name, baseline) = fresh.baseline(median.quick);
+    let mut tables: Vec<(&str, &BTreeMap<String, Number>)> =
+        vec![(TABLE_SIZES, &fresh.sizes), (baseline_name, baseline)];
+    if !median.quick {
+        tables.push((TABLE_TIMINGS, &fresh.timings));
+    }
+    let mut wanted: BTreeMap<&str, BTreeMap<&str, &Number>> = BTreeMap::new();
+    for (name, table) in tables {
+        wanted.insert(
+            name,
+            table
+                .iter()
+                .filter(|(k, _)| k.starts_with(prefix))
+                .map(|(k, n)| (k.as_str(), n))
+                .collect(),
+        );
+    }
+    if wanted.values().all(BTreeMap::is_empty) {
+        return Err(format!(
+            "the median has no gated key starting with {prefix}"
+        ));
+    }
+
+    let line_for = |k: &str, n: &Number| format!("\"{k}\" = {}\n", number_to_toml(n));
+    let mut out = String::new();
+    let mut current: Option<&str> = None;
+    // Blank lines are held back so that added keys join their table, above the gap.
+    let mut blank = String::new();
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end();
+        if bare.is_empty() {
+            blank.push_str(line);
+            continue;
+        }
+        if let Some(name) = bare.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            if let Some(left) = current.and_then(|c| wanted.remove(c)) {
+                for (k, n) in left {
+                    out.push_str(&line_for(k, n));
+                }
+            }
+            current = Some(name);
+        }
+        out.push_str(&std::mem::take(&mut blank));
+        let table = current.and_then(|c| wanted.get_mut(c));
+        match (line_key(bare), table) {
+            (Some(key), Some(table)) if key.starts_with(prefix) => {
+                if let Some(n) = table.remove(key) {
+                    out.push_str(&line_for(key, n));
+                }
+            }
+            _ => out.push_str(line),
+        }
+    }
+    if let Some(left) = current.and_then(|c| wanted.remove(c)) {
+        for (k, n) in left {
+            out.push_str(&line_for(k, n));
+        }
+    }
+    out.push_str(&blank);
+    if let Some((name, _)) = wanted.iter().find(|(_, left)| !left.is_empty()) {
+        return Err(format!("the file has no [{name}] table"));
+    }
+    Thresholds::parse(&out)?;
+    Ok(out)
 }

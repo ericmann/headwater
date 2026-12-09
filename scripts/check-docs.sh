@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Parse every Mermaid diagram of the documentation (SPEC 6.11):
 #   ./scripts/check-docs.sh [--runner container|npx] [<file>...]
-# Without files it takes every .md under docs/ (not docs/flights/) and README.md. It
-# extracts each fenced `mermaid` block to a temporary directory and renders it with
-# @mermaid-js/mermaid-cli, which fails on a block that does not parse. The default runner
+# Without files it takes every .md under docs/ (not docs/flights/), README.md and every
+# figure source docs/figures/*.mmd, and fails if there is no figure source. It extracts
+# each fenced `mermaid` block (a .mmd file is one diagram as a whole) to a temporary
+# directory and renders it with @mermaid-js/mermaid-cli, which fails on a block that does not parse. The default runner
 # is a container image pinned by digest, so the host needs no Node or browser; if that
 # image cannot be pulled or run, it falls back to `npx` at the same version and says so.
 # --runner forces one path. Exits non-zero if any block fails and if it finds no block.
@@ -49,9 +50,17 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
+defaults=0
+figures=0
 if [ "${#files[@]}" -eq 0 ]; then
+  defaults=1
   while IFS= read -r f; do files+=("$f"); done < <(find docs -name '*.md' -not -path 'docs/flights/*' | sort)
   [ -f README.md ] && files+=("README.md")
+  for f in docs/figures/*.mmd; do
+    [ -f "$f" ] || continue
+    files+=("$f")
+    figures=$((figures + 1))
+  done
 fi
 
 work="$(mktemp -d)"
@@ -66,6 +75,12 @@ for f in "${files[@]}"; do
   if [ ! -f "$f" ]; then
     echo "check-docs: $f does not exist" >&2
     exit 1
+  fi
+  if [[ "$f" == *.mmd ]]; then
+    count=$((count + 1))
+    cat "$f" >"$work/$count.mmd"
+    labels+=("$f")
+    continue
   fi
   block=0
   inside=0
@@ -89,6 +104,10 @@ done
 
 if [ "$count" -eq 0 ]; then
   echo "check-docs: no mermaid block found in ${files[*]}" >&2
+  exit 1
+fi
+if [ "$defaults" -eq 1 ] && [ "$figures" -eq 0 ]; then
+  echo "check-docs: no figure source found in docs/figures" >&2
   exit 1
 fi
 

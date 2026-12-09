@@ -5,9 +5,15 @@
 //! Integers are big-endian, byte strings and strings are `u32(len) || bytes`,
 //! lists are `u32(count) || items`, enums are `u8(index) || fields`, options are
 //! `u8(0)` or `u8(1) || value`. Decoding rejects trailing bytes, unknown variants,
-//! lengths running past the input and lengths above the caller's `max_len`.
+//! lengths running past the input, lengths above the caller's `max_len` and records
+//! nested deeper than any record of the protocol nests.
 
 use std::collections::BTreeSet;
+
+/// Guard against a decoder that recurses without end on input that nests evidence
+/// bundles inside one another; not a protocol rule. The deepest record the protocol
+/// defines is a `Reclaim`, which nests two (PROTO 15.3).
+const MAX_NESTING: u8 = 4;
 
 /// Why a decode failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +24,8 @@ pub enum CanonError {
     TooLong,
     BadUtf8,
     BadOption,
+    BadBool,
+    TooDeep,
 }
 
 impl std::fmt::Display for CanonError {
@@ -29,6 +37,8 @@ impl std::fmt::Display for CanonError {
             CanonError::TooLong => "length above the limit",
             CanonError::BadUtf8 => "invalid utf-8",
             CanonError::BadOption => "option tag is neither 0 nor 1",
+            CanonError::BadBool => "boolean byte is neither 0 nor 1",
+            CanonError::TooDeep => "records nested too deeply",
         };
         f.write_str(s)
     }
@@ -133,6 +143,7 @@ pub struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
     max_len: u32,
+    depth: u8,
 }
 
 impl<'a> Reader<'a> {
@@ -141,6 +152,7 @@ impl<'a> Reader<'a> {
             data,
             pos: 0,
             max_len,
+            depth: 0,
         }
     }
 
@@ -225,6 +237,17 @@ impl<'a> Reader<'a> {
         T::decode(self)
     }
 
+    /// Decode a value that may contain a value of its own kind, one level deeper.
+    pub fn nested<T: Decode>(&mut self) -> Result<T, CanonError> {
+        if self.depth >= MAX_NESTING {
+            return Err(CanonError::TooDeep);
+        }
+        self.depth += 1;
+        let v = T::decode(self);
+        self.depth -= 1;
+        v
+    }
+
     pub fn finish(&self) -> Result<(), CanonError> {
         if self.remaining() == 0 {
             Ok(())
@@ -268,6 +291,20 @@ impl Encode for u8 {
 impl Decode for u8 {
     fn decode(r: &mut Reader) -> Result<Self, CanonError> {
         r.u8()
+    }
+}
+impl Encode for bool {
+    fn encode(&self, w: &mut Writer) {
+        w.u8(u8::from(*self));
+    }
+}
+impl Decode for bool {
+    fn decode(r: &mut Reader) -> Result<Self, CanonError> {
+        match r.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(CanonError::BadBool),
+        }
     }
 }
 impl Encode for u32 {
