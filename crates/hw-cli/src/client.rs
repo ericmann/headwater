@@ -8,7 +8,7 @@ use hw_participant::{
     Domains, JournalEntry, LaneKind, LaneRequest, Participant, ReassignError, ReassignState,
     SubmissionStatus, SubmitError,
 };
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::batch::Evidence;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
@@ -161,6 +161,20 @@ fn unsupported<T>(method: &str) -> Result<T, ApiError> {
 /// participant that follows several domains.
 pub trait ParticipantApi {
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError>;
+    /// `create_party` with the root algorithm chosen by name (resolved in the root role);
+    /// `None` is the participant's `algs.root`. An API that cannot choose refuses a name.
+    fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<&str>,
+    ) -> Result<PartyId, ApiError> {
+        match root_alg {
+            None => self.create_party(label),
+            Some(_) => Err(ApiError::BadRequest(
+                "this participant cannot choose a root algorithm".into(),
+            )),
+        }
+    }
     fn create_lanes(
         &mut self,
         party: PartyId,
@@ -550,7 +564,19 @@ impl ParticipantApi for HttpParticipant {
     }
 
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
-        let v = self.json("POST", "/v1/parties", Some(json!({ "label": label })))?;
+        self.create_party_with(label, None)
+    }
+
+    fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<&str>,
+    ) -> Result<PartyId, ApiError> {
+        let mut body = json!({ "label": label });
+        if let Some(name) = root_alg {
+            body["root_alg"] = json!(name);
+        }
+        let v = self.json("POST", "/v1/parties", Some(body))?;
         hex32(&v, "party_id")
     }
 
@@ -834,6 +860,23 @@ impl ParticipantApi for NodeApi<'_> {
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
         self.0
             .create_party(label)
+            .map_err(|e| ApiError::Server(e.to_string()))
+    }
+
+    fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<&str>,
+    ) -> Result<PartyId, ApiError> {
+        let alg =
+            match root_alg {
+                None => None,
+                Some(name) => Some(AlgId::by_role(Role::Root, name).ok_or_else(|| {
+                    ApiError::BadRequest(format!("{name} is not a root algorithm"))
+                })?),
+            };
+        self.0
+            .create_party_with(label, alg)
             .map_err(|e| ApiError::Server(e.to_string()))
     }
 

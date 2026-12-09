@@ -130,7 +130,7 @@ The ordering service:
 
 A participant:
 
-- [`POST /v1/parties`](../api.md#post-v1parties)
+- [`POST /v1/parties`](../api.md#post-v1parties) takes the optional `root_alg`; `hw party create --root-alg <name>` sends it
 - [`POST /v1/parties/{id}/lanes`](../api.md#post-v1partiesidlanes)
 - [`GET /v1/parties/{id}/lanes`](../api.md#get-v1partiesidlanes)
 - [`POST /v1/parties/{id}/revoke`](../api.md#post-v1partiesidrevoke)

@@ -13,7 +13,7 @@ use hw_types::batch::{Batch, BatchHeader};
 use hw_types::canon::from_bytes;
 use hw_types::config::Config;
 use hw_types::genesis::{
-    DomainGenesis, DomainParams, Genesis, Genesis2, Sealed, Sealed2, V1_KEM_CT_LEN,
+    DomainGenesis, DomainParams, Genesis, Genesis2, Sealed, Sealed2, SealedForm, V1_KEM_CT_LEN,
 };
 use hw_types::records::Envelope;
 use hw_types::reject::Reject;
@@ -26,17 +26,6 @@ use std::sync::Arc;
 fn seal_overhead() -> u32 {
     let eph = alg::V1_SEAL.classical_ephemeral_len().unwrap_or(0);
     (eph + V1_KEM_CT_LEN + 12 + 4 + 16) as u32
-}
-
-/// How a body submitted to the ordering service is wrapped (PROTO 11).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SealedForm {
-    /// A canonical envelope.
-    Plain,
-    /// A version-1 `Sealed`.
-    Sealed,
-    /// A version-2 `Sealed2`.
-    Sealed2,
 }
 
 /// What a `Sealed2` of `row` adds to the envelope it carries: the algorithm byte, the

@@ -386,6 +386,9 @@ pub enum PartyCmd {
         out: PathBuf,
     },
     Create {
+        /// The root algorithm of the party, by name; the default is `algs.root`.
+        #[arg(long)]
+        root_alg: Option<String>,
         #[arg(long)]
         participant: String,
         /// The domain, by label or hex id, when the participant follows several.
@@ -564,7 +567,17 @@ pub fn party_create(
     label: &str,
     out: &mut dyn Write,
 ) -> Result<PartyId, CliError> {
-    let id = api.create_party(label)?;
+    party_create_with(api, label, None, out)
+}
+
+/// `party_create` with the root algorithm chosen by name.
+pub fn party_create_with(
+    api: &mut dyn ParticipantApi,
+    label: &str,
+    root_alg: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<PartyId, CliError> {
+    let id = api.create_party_with(label, root_alg)?;
     write_line(out, format!("party_id={}", id.to_hex()))?;
     Ok(id)
 }
@@ -1218,8 +1231,15 @@ pub fn run(cli: &Cli, out: &mut dyn Write) -> Result<(), CliError> {
                     participant,
                     domain,
                     label,
+                    root_alg,
                 },
-        } => party_create(&mut http_participant(participant, domain)?, label, out).map(|_| ()),
+        } => party_create_with(
+            &mut http_participant(participant, domain)?,
+            label,
+            root_alg.as_deref(),
+            out,
+        )
+        .map(|_| ()),
         Cmd::Party {
             cmd:
                 PartyCmd::Registration {

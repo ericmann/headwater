@@ -11,7 +11,7 @@ use hw_ledger::build::{
     ChainSigner, DelegationParams, StaticSigner, first_commitment, id_of, new_delegation,
     new_revocation, new_submission,
 };
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::canon::to_bytes;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
 use hw_types::records::{Authorization, Command, DelegationKind, Envelope, LaneStatus, Scope};
@@ -208,8 +208,16 @@ impl Participant {
         };
         let alg = match req.alg {
             Some(a) => a,
-            None => AlgId::from_name(default_alg)
-                .ok_or_else(|| NodeError::Local(format!("unknown lane algorithm {default_alg}")))?,
+            None => {
+                // The configured name is resolved in the lane's role.
+                let role = match kind {
+                    LaneKind::Chain => Role::ChainLane,
+                    LaneKind::Static => Role::StaticLane,
+                };
+                AlgId::by_role(role, default_alg).ok_or_else(|| {
+                    NodeError::Local(format!("unknown lane algorithm {default_alg}"))
+                })?
+            }
         };
         if kind == LaneKind::Chain && !alg.is_chain_lane() {
             return Err(SubmitError::Unsupported(format!(

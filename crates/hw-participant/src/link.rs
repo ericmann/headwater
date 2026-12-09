@@ -5,6 +5,7 @@
 use hw_sequencer::core::Sequencer;
 use hw_types::batch::Batch;
 use hw_types::canon::to_bytes;
+use hw_types::genesis::SealedForm;
 use std::sync::{Arc, Mutex};
 
 pub trait SequencerLink: Send {
@@ -17,6 +18,15 @@ pub trait SequencerLink: Send {
     }
     /// Submit a canonical `Envelope`, or a `Sealed` one when `sealed`.
     fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String>;
+    /// Submit a body in one of the sealed forms. A link that only knows `submit` carries a
+    /// plain envelope or a version-1 `Sealed`, and refuses a `Sealed2`.
+    fn submit_form(&mut self, body: &[u8], form: SealedForm) -> Result<[u8; 16], String> {
+        match form {
+            SealedForm::Plain => self.submit(body, false),
+            SealedForm::Sealed => self.submit(body, true),
+            SealedForm::Sealed2 => Err("this link cannot carry a Sealed2".to_string()),
+        }
+    }
     /// Batches with height at or above `from`; an HTTP link may wait up to `wait_ms`.
     fn batches(&mut self, from: u64, wait_ms: u64) -> Result<Vec<Batch>, String>;
 }
@@ -52,6 +62,12 @@ impl SequencerLink for InMemoryLink {
         let locked = self.locked()?;
         let genesis = locked.domain_genesis();
         Ok((genesis.version(), genesis.canonical_bytes()))
+    }
+
+    fn submit_form(&mut self, body: &[u8], form: SealedForm) -> Result<[u8; 16], String> {
+        self.locked()?
+            .submit_form(body, form)
+            .map_err(|r| r.as_str().to_string())
     }
 
     fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String> {

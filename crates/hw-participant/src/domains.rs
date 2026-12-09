@@ -10,11 +10,9 @@ use crate::keystore::Keystore;
 use crate::link::SequencerLink;
 use crate::node::{Entropy, NodeError, NodeParts, Participant};
 use crate::reassign::journal::Journal;
-use hw_ledger::hashes::domain_id;
+use hw_ledger::hashes::genesis_id;
 use hw_sequencer::clock::Clock;
-use hw_types::canon::from_bytes;
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
 use hw_types::hexfmt;
 use hw_types::ids::DomainId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -122,10 +120,9 @@ impl Domains {
         let one = specs.len() == 1;
         for spec in specs {
             let mut connection = link(spec);
-            let bytes = connection.genesis().map_err(NodeError::Link)?;
-            let genesis: Genesis = from_bytes(&bytes, u32::MAX)
-                .map_err(|e| NodeError::Local(format!("undecodable genesis: {e:?}")))?;
-            let id = domain_id(&genesis);
+            let (version, bytes) = connection.genesis_versioned().map_err(NodeError::Link)?;
+            let genesis = crate::node::decode_genesis(version, &bytes)?;
+            let id = genesis_id(&genesis);
             if domains.nodes.contains_key(&id) {
                 return Err(NodeError::Local(format!(
                     "domain {} is followed twice",
@@ -161,8 +158,8 @@ impl Domains {
 
     /// The one domain of an already built node.
     pub fn single(node: Participant) -> Domains {
-        let id = domain_id(node.genesis());
-        let label = node.genesis().domain_label.clone();
+        let id = genesis_id(node.domain_genesis());
+        let label = node.domain_genesis().label().to_string();
         Domains {
             keystore: node.keystore().clone(),
             nodes: BTreeMap::from([(id, node)]),
@@ -177,7 +174,7 @@ impl Domains {
 
     fn insert(&mut self, label: &str, id: DomainId, node: Participant) -> Result<(), NodeError> {
         let label = if label.is_empty() {
-            node.genesis().domain_label.clone()
+            node.domain_genesis().label().to_string()
         } else {
             label.to_string()
         };

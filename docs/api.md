@@ -116,6 +116,7 @@ Create a party: generate its root key, register it, and return its id.
 | Part | Type | Required | Meaning |
 |---|---|---|---|
 | `label` | string | required | a human label carried in the registration |
+| `root_alg` | string | optional | the root algorithm by its name, resolved in the root role (`slh-dsa-sha2-128s`, `ml-dsa-65`, `ml-dsa-87`); default `algs.root`. An algorithm the domain does not accept is sent as given and the ledger answers `E_ALGORITHM` |
 | response `party_id` | string | | the new party's id |
 
 Status: `200`; `400` for a missing or malformed field; `502` when the sequencer cannot be reached;
@@ -130,7 +131,7 @@ Create lanes for a party: each is a delegation signed by the party's root key an
 | `kind` | string | optional | `chain` (default) or `static` |
 | `count` | integer | optional | how many lanes; default 1 |
 | `scope` | object | optional | what the lane may do: `templates` (list of template names, empty for any) and `max_amount` (integer, optional); default unrestricted |
-| `alg` | string | optional | the lane algorithm by its name (`p256`, `ed25519`, `ml-dsa-44`); default from the configuration |
+| `alg` | string | optional | the lane algorithm by its name, resolved in the lane's role (`p256`, `ed25519`, `p384` for `chain`; `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` for `static`); default from the configuration |
 | `not_before` | integer | optional | first record time the lane is valid at; default now |
 | `not_after` | integer | optional | last record time the lane is valid at; default now plus the lane lifetime |
 | `supersedes` | string | optional | the id of a delegation this one replaces, which it revokes once ordered |

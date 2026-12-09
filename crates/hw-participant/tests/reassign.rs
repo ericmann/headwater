@@ -245,7 +245,7 @@ impl Rig {
 
     fn link(&mut self, from: usize, to: usize, inbound: Inbound) {
         let own = self.id(from);
-        let peer = self.node(to).genesis().clone();
+        let peer = self.node(to).domain_genesis().v1().cloned().unwrap();
         let nonce = [self.opens + from as u8 * 3 + to as u8 + inbound as u8 * 9; 16];
         let mut link = new_domain_link(own, peer, inbound, true, nonce);
         for (i, keys) in (0..2).zip(governance(from)) {

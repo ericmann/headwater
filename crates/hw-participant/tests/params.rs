@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The participant reads the domain's algorithms from its genesis (SPEC 4, D11, D12, D15):
+//! it opens on either genesis version, seals in the form of that version and registers
+//! with the root algorithm it is asked for, whatever the domain accepts.
+
+use hw_crypto::registry::{attestor, seal, seal2};
+use hw_participant::{Entropy, InMemoryLink, LaneKind, LaneRequest, Participant, SequencerLink};
+use hw_sequencer::{SealKeys, Sequencer, TestClock, make_domain_genesis};
+use hw_types::alg::{AlgId, Profile};
+use hw_types::batch::Batch;
+use hw_types::config::Config;
+use hw_types::records::{DelegationKind, Envelope};
+use hw_types::reject::{Outcome, Reject};
+use std::sync::{Arc, Mutex};
+
+const START: u64 = 2_000_000;
+
+fn entropy(start: u8) -> Entropy {
+    let mut n = start;
+    Box::new(move |buf: &mut [u8]| {
+        for b in buf.iter_mut() {
+            n = n.wrapping_mul(31).wrapping_add(7);
+            *b = n;
+        }
+    })
+}
+
+/// A sequencer for a domain whose genesis `config` describes.
+fn sequencer(config: &Config) -> Arc<Mutex<Sequencer>> {
+    let (ordering, seal_row) = hw_sequencer::key_rows(config).unwrap();
+    let att = attestor(ordering, &[5; 32]).unwrap();
+    let keys: SealKeys = if hw_sequencer::genesis_version(config).unwrap() == 1 {
+        SealKeys::V1(seal().keygen(&[7; 96]))
+    } else {
+        let s = seal2(seal_row).unwrap();
+        SealKeys::V2(s.keygen(&vec![7; s.seed_len()]).unwrap())
+    };
+    let genesis = make_domain_genesis(config, &att.public_key(), &keys, vec![], START).unwrap();
+    Arc::new(Mutex::new(
+        Sequencer::with_domain(
+            genesis,
+            config.clone(),
+            att,
+            keys,
+            Arc::new(TestClock::new(START)),
+            Arc::new(hw_ledger::Canonical),
+        )
+        .unwrap(),
+    ))
+}
+
+fn node(seq: &Arc<Mutex<Sequencer>>, config: &Config) -> Participant {
+    Participant::new(
+        Box::new(InMemoryLink::new(seq.clone())),
+        config.clone(),
+        None,
+        Arc::new(TestClock::new(START)),
+        entropy(3),
+    )
+    .unwrap()
+}
+
+fn settle(seq: &Arc<Mutex<Sequencer>>, node: &mut Participant) {
+    seq.lock().unwrap().tick();
+    node.sync(0).unwrap();
+}
+
+fn cnsa() -> Config {
+    Config::with_profile(Profile::Cnsa)
+}
+
+/// The outcome of every `PartyRegistration` the sequencer ordered.
+fn registration_outcomes(seq: &Arc<Mutex<Sequencer>>) -> Vec<Outcome> {
+    seq.lock()
+        .unwrap()
+        .batches_from(1)
+        .iter()
+        .flat_map(|b: &Batch| b.entries.iter())
+        .filter(|e| matches!(e.envelope, Envelope::PartyRegistration(_)))
+        .map(|e| e.outcome().unwrap())
+        .collect()
+}
+
+#[test]
+fn participant_opens_a_v2_domain_and_reads_its_params() {
+    let config = cnsa();
+    let seq = sequencer(&config);
+    let n = node(&seq, &config);
+    assert_eq!(n.domain_genesis().version(), 2);
+    let p = &n.state().params;
+    assert_eq!(p.version, 2);
+    assert_eq!(p.ordering_alg, AlgId::OrderingMlDsa87);
+    assert_eq!(p.chain_algs, vec![AlgId::P384]);
+    assert_eq!(p.root_algs, vec![AlgId::MlDsa87]);
+    assert_eq!(n.state().domain, seq.lock().unwrap().state().domain);
+}
+
+/// A link that knows only the 0.3 call: the participant falls back to a version-1 genesis.
+struct OldLink(InMemoryLink);
+
+impl SequencerLink for OldLink {
+    fn genesis(&mut self) -> Result<Vec<u8>, String> {
+        self.0.genesis()
+    }
+    fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String> {
+        self.0.submit(body, sealed)
+    }
+    fn batches(&mut self, from: u64, wait_ms: u64) -> Result<Vec<Batch>, String> {
+        self.0.batches(from, wait_ms)
+    }
+}
+
+#[test]
+fn participant_falls_back_to_genesis_v1() {
+    let config = Config::default();
+    let seq = sequencer(&config);
+    let mut link = OldLink(InMemoryLink::new(seq.clone()));
+    assert_eq!(link.genesis_versioned().unwrap().0, 1);
+    let n = Participant::new(
+        Box::new(link),
+        config,
+        None,
+        Arc::new(TestClock::new(START)),
+        entropy(3),
+    )
+    .unwrap();
+    assert_eq!(n.domain_genesis().version(), 1);
+    assert_eq!(n.state().params.version, 1);
+}
+
+#[test]
+fn sealed_submissions_use_the_domain_seal_alg() {
+    // Sealing is on by default: the registration travels sealed, in the form of the
+    // genesis version, and the sequencer opens it.
+    for (config, form_alg) in [
+        (cnsa(), AlgId::HybridSealP384),
+        (
+            {
+                let mut c = Config::default();
+                c.genesis.version = 2;
+                c.algs.root = "ml-dsa-65".into();
+                c
+            },
+            AlgId::HybridSeal,
+        ),
+        (
+            {
+                let mut c = Config::default();
+                c.algs.root = "ml-dsa-65".into();
+                c
+            },
+            AlgId::HybridSeal,
+        ),
+    ] {
+        assert!(config.submit.sealed);
+        let seq = sequencer(&config);
+        assert_eq!(seq.lock().unwrap().state().params.seal_alg, form_alg);
+        let mut n = node(&seq, &config);
+        let party = n.create_party("p").unwrap();
+        settle(&seq, &mut n);
+        assert!(n.state().parties.contains_key(&party));
+        assert_eq!(registration_outcomes(&seq), vec![Outcome::Accepted]);
+    }
+}
+
+#[test]
+fn a_root_algorithm_the_domain_does_not_accept_is_sent_and_rejected() {
+    // D15: nothing is changed silently. The cnsa domain accepts `ml-dsa-87` roots only.
+    let mut config = cnsa();
+    config.algs.root = "ml-dsa-65".into();
+    let seq = sequencer(&config);
+    let mut n = node(&seq, &config);
+    let party = n.create_party("p").unwrap();
+    settle(&seq, &mut n);
+    assert!(!n.state().parties.contains_key(&party));
+    assert_eq!(
+        registration_outcomes(&seq),
+        vec![Outcome::Rejected(Reject::Algorithm)]
+    );
+}
+
+#[test]
+fn a_party_registers_with_the_requested_root_algorithm() {
+    // `algs.root` says `ml-dsa-65`; the request says `ml-dsa-87`, which the domain accepts.
+    let mut config = cnsa();
+    config.algs.root = "ml-dsa-65".into();
+    let seq = sequencer(&config);
+    let mut n = node(&seq, &config);
+    let party = n.create_party_with("p", Some(AlgId::MlDsa87)).unwrap();
+    settle(&seq, &mut n);
+    assert_eq!(n.state().parties[&party].root_alg, AlgId::MlDsa87.to_u8());
+    assert!(n.create_party_with("q", Some(AlgId::P256)).is_err());
+}
+
+#[test]
+fn static_lane_named_ml_dsa_65_is_row_11() {
+    let mut config = cnsa();
+    config.genesis.static_algs = "ml-dsa-65".into();
+    config.algs.static_lane = "ml-dsa-65".into();
+    let seq = sequencer(&config);
+    assert_eq!(
+        seq.lock().unwrap().state().params.static_algs,
+        vec![AlgId::StaticMlDsa65]
+    );
+    let mut n = node(&seq, &config);
+    let party = n.create_party("p").unwrap();
+    settle(&seq, &mut n);
+    let ids = n
+        .create_lanes(
+            party,
+            LaneRequest {
+                count: 1,
+                kind: Some(LaneKind::Static),
+                ..LaneRequest::default()
+            },
+        )
+        .unwrap();
+    settle(&seq, &mut n);
+    let lane = &n.state().lanes[&ids[0]];
+    let DelegationKind::Static { alg, .. } = &lane.delegation.kind else {
+        panic!("a static lane");
+    };
+    assert_eq!(*alg, AlgId::StaticMlDsa65.to_u8());
+    assert_eq!(n.delegation_outcome(&ids[0]), Some(Outcome::Accepted));
+}

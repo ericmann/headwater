@@ -70,7 +70,13 @@ impl Stack {
         let mut domains = self.domains.lock().unwrap();
         let own = domains.resolve(Some(from)).unwrap();
         let peer = domains.resolve(Some(to)).unwrap();
-        let genesis = domains.node(&peer).unwrap().genesis().clone();
+        let genesis = domains
+            .node(&peer)
+            .unwrap()
+            .domain_genesis()
+            .v1()
+            .cloned()
+            .unwrap();
         let mut record = new_domain_link(own, genesis, inbound, true, [own.0[0]; 16]);
         let scheme = root_scheme(AlgId::MlDsa65).unwrap();
         for i in 0..2u8 {

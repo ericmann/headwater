@@ -608,7 +608,16 @@ async fn links_route_reports_the_link_state() {
         let domains = r.domains.lock().unwrap();
         let east = domains.resolve(Some("east")).unwrap();
         let west_id = domains.resolve(Some("west")).unwrap();
-        (east, domains.node(&west_id).unwrap().genesis().clone())
+        (
+            east,
+            domains
+                .node(&west_id)
+                .unwrap()
+                .domain_genesis()
+                .v1()
+                .cloned()
+                .unwrap(),
+        )
     };
     let mut link = new_domain_link(east_id, peer.clone(), Inbound::PqOnly, true, [3; 16]);
     for i in 0..2u8 {
@@ -756,7 +765,13 @@ fn link(r: &Rig, from: &str, to: &str, inbound: Inbound, nonce: u8) {
     let mut domains = r.domains.lock().unwrap();
     let own = domains.resolve(Some(from)).unwrap();
     let peer = domains.resolve(Some(to)).unwrap();
-    let genesis = domains.node(&peer).unwrap().genesis().clone();
+    let genesis = domains
+        .node(&peer)
+        .unwrap()
+        .domain_genesis()
+        .v1()
+        .cloned()
+        .unwrap();
     let mut record = new_domain_link(own, genesis, inbound, true, [nonce; 16]);
     for i in 0..2u8 {
         let keys = common_root()
@@ -876,4 +891,37 @@ async fn reassignments_route_lists_outbound_inbound_and_journal() {
         east["journal"][0]["states"],
         json!(["Started", "Unassigned", "Assigned"])
     );
+}
+
+#[tokio::test]
+async fn create_party_takes_an_optional_root_alg() {
+    // The default is `algs.root` (ml-dsa-65 in this rig); `root_alg` is a name resolved in
+    // the root role, and a name that is no root algorithm is a 400.
+    let r = rig();
+    let (s, v) = r
+        .json(
+            "POST",
+            "/v1/parties",
+            Some(json!({"label": "A", "root_alg": "ml-dsa-65"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    r.settle();
+    let party = hw_types::ids::PartyId::from_hex(v["party_id"].as_str().unwrap()).unwrap();
+    let alg = r.on_node(|n| n.state().parties[&party].root_alg);
+    assert_eq!(alg, hw_types::alg::AlgId::MlDsa65.to_u8());
+    for bad in ["p256", "ml-dsa-44", "nope"] {
+        let (s, _) = r
+            .json(
+                "POST",
+                "/v1/parties",
+                Some(json!({"label": "B", "root_alg": bad})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (s, _) = r
+        .json("POST", "/v1/parties", Some(json!({"label": "C"})))
+        .await;
+    assert_eq!(s, StatusCode::OK);
 }

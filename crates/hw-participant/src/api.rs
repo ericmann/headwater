@@ -15,7 +15,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use hw_ledger::InboundDecision;
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, DelegationId, PartyId, ReassignmentId, SubmissionId};
@@ -200,8 +200,18 @@ async fn create_party(State(app): State<ApiState>, Query(q): Params, body: Bytes
         Ok(l) => l.to_string(),
         Err(r) => return *r,
     };
-    let result =
-        tokio::task::spawn_blocking(move || on_node(&app, &q, |n| n.create_party(&label))).await;
+    // The root algorithm is optional and resolved in the root role; the default is `algs.root`.
+    let root_alg = match m.get("root_alg").and_then(Value::as_str) {
+        None => None,
+        Some(name) => match AlgId::by_role(Role::Root, name) {
+            Some(a) => Some(a),
+            None => return *bad(format!("{name} is not a root algorithm")),
+        },
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        on_node(&app, &q, |n| n.create_party_with(&label, root_alg))
+    })
+    .await;
     match result {
         Ok(Ok(Ok(id))) => json_response(StatusCode::OK, json!({ "party_id": id.to_hex() })),
         Ok(Ok(Err(e))) => node_error(&e),
@@ -240,7 +250,15 @@ fn lane_request(m: &Map<String, Value>) -> Result<LaneRequest, Fail> {
     let alg = match m.get("alg").and_then(Value::as_str) {
         None => None,
         Some(name) => {
-            Some(AlgId::from_name(name).ok_or_else(|| bad(format!("unknown algorithm {name}")))?)
+            // A name is resolved in the lane's role: `ml-dsa-65` is row 11 for a `Static` lane.
+            let role = match kind {
+                LaneKind::Chain => Role::ChainLane,
+                LaneKind::Static => Role::StaticLane,
+            };
+            Some(
+                AlgId::by_role(role, name)
+                    .ok_or_else(|| bad(format!("{name} is not a lane algorithm of that kind")))?,
+            )
         }
     };
     let supersedes = match m.get("supersedes").and_then(Value::as_str) {

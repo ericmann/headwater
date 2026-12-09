@@ -8,12 +8,13 @@ use crate::hashes::{
     domain_link2_hash, party_reg_hash, quantum_day_hash, revocation_hash, tx_hash,
 };
 use hw_crypto::lane_key::{commit, derive_lane_key};
-use hw_crypto::registry::{governance_scheme, lane_scheme};
+use hw_crypto::registry::{governance_scheme, lane_scheme, seal, seal2};
 use hw_crypto::traits::{KeyPair, RootScheme};
 use hw_types::alg::{AlgId, Role};
 use hw_types::batch::Evidence;
+use hw_types::canon::to_bytes;
 use hw_types::contract::Contract;
-use hw_types::genesis::{Genesis, Genesis2};
+use hw_types::genesis::{DomainParams, Genesis, Genesis2, SealedForm};
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
     Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, DomainLink2, Inbound,
@@ -281,6 +282,50 @@ pub fn approve_quantum_day(
         .and_then(|s| s.sign(&keys.sk, &quantum_day_hash(&q)))
         .unwrap_or_default();
     Approval { member, sig }
+}
+
+/// Seal canonical envelope bytes for a domain (PROTO 11): a `Sealed` through the version-1
+/// seal for a version-1 domain, a `Sealed2` through the seal row of `params` for a
+/// version-2 domain. The randomness is the caller's `entropy`. `None` when the domain's
+/// sealing keys cannot seal (a malformed key in its genesis).
+pub fn seal_for(
+    params: &DomainParams,
+    envelope_bytes: &[u8],
+    entropy: &mut dyn FnMut(&mut [u8]),
+) -> Option<(SealedForm, Vec<u8>)> {
+    let mut kem_rnd = [0u8; 32];
+    let mut nonce = [0u8; 12];
+    if params.version == 1 {
+        let mut eph_sk = [0u8; 32];
+        entropy(&mut eph_sk);
+        entropy(&mut kem_rnd);
+        entropy(&mut nonce);
+        let classical: [u8; 32] = params.seal_classical_pk.as_slice().try_into().ok()?;
+        let sealed = seal().seal(
+            &classical,
+            &params.seal_kem_pk,
+            envelope_bytes,
+            &eph_sk,
+            &kem_rnd,
+            &nonce,
+        )?;
+        return Some((SealedForm::Sealed, to_bytes(&sealed)));
+    }
+    let scheme = seal2(params.seal_alg)?;
+    // The ephemeral seed is the scheme's seed without the 64 bytes of ML-KEM randomness.
+    let mut eph = vec![0u8; scheme.seed_len().saturating_sub(64)];
+    entropy(&mut eph);
+    entropy(&mut kem_rnd);
+    entropy(&mut nonce);
+    let sealed = scheme.seal(
+        &params.seal_classical_pk,
+        &params.seal_kem_pk,
+        envelope_bytes,
+        &eph,
+        &kem_rnd,
+        &nonce,
+    )?;
+    Some((SealedForm::Sealed2, to_bytes(&sealed)))
 }
 
 /// A link record with no approvals yet (PROTO 14.2).

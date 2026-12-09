@@ -55,6 +55,17 @@ codec!(Sealed {
     ciphertext: Vec<u8>,
 });
 
+/// How a body submitted to an ordering service is wrapped (PROTO 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SealedForm {
+    /// A canonical envelope.
+    Plain,
+    /// A version-1 `Sealed`.
+    Sealed,
+    /// A version-2 `Sealed2`.
+    Sealed2,
+}
+
 /// PROTO 11, version 2: the form for a domain whose genesis names a `seal_alg`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sealed2 {

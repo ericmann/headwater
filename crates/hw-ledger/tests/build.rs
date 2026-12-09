@@ -164,3 +164,59 @@ fn static_authorization_has_empty_pk_and_zero_c_next() {
     let sub = new_submission(DOMAIN, SID, 50, c, vec![a]);
     assert_eq!(sub.authorizations.len(), 1);
 }
+
+#[test]
+fn seal_for_picks_the_form_of_the_genesis_version() {
+    use hw_crypto::registry::{seal, seal2};
+    use hw_types::genesis::{DomainParams, SealedForm};
+    let mut counter = 0u8;
+    let mut entropy = move |buf: &mut [u8]| {
+        for b in buf.iter_mut() {
+            counter = counter.wrapping_add(1);
+            *b = counter;
+        }
+    };
+    let params = |version: u8, row: AlgId, classical: Vec<u8>, kem: Vec<u8>| DomainParams {
+        version,
+        domain_label: "d".into(),
+        ordering_alg: AlgId::OrderingMlDsa65,
+        ordering_pk: vec![],
+        governance_alg: AlgId::GovernanceMlDsa65,
+        governance: vec![],
+        threshold: 1,
+        seal_alg: row,
+        seal_classical_pk: classical,
+        seal_kem_pk: kem,
+        root_algs: vec![AlgId::MlDsa65],
+        chain_algs: vec![],
+        static_algs: vec![AlgId::MlDsa44],
+        created_at: 0,
+    };
+    // Version 1: a `Sealed` the version-1 seal opens.
+    let v1 = seal().keygen(&[7; 96]);
+    let p1 = params(
+        1,
+        AlgId::HybridSeal,
+        v1.classical_pk().to_vec(),
+        v1.kem_pk().to_vec(),
+    );
+    let (form, bytes) = seal_for(&p1, b"plain", &mut entropy).unwrap();
+    assert_eq!(form, SealedForm::Sealed);
+    let sealed: hw_types::genesis::Sealed = hw_types::canon::from_bytes(&bytes, u32::MAX).unwrap();
+    assert_eq!(seal().open(&v1, &sealed).unwrap(), b"plain");
+    // Version 2: a `Sealed2` of the genesis row, for either row.
+    for row in [AlgId::HybridSeal, AlgId::HybridSealP384] {
+        let s2 = seal2(row).unwrap();
+        let keys = s2.keygen(&vec![7; s2.seed_len()]).unwrap();
+        let p2 = params(2, row, keys.classical_pk.clone(), keys.kem_pk.clone());
+        let (form, bytes) = seal_for(&p2, b"plain", &mut entropy).unwrap();
+        assert_eq!(form, SealedForm::Sealed2, "{row}");
+        let sealed: hw_types::genesis::Sealed2 =
+            hw_types::canon::from_bytes(&bytes, u32::MAX).unwrap();
+        assert_eq!(sealed.alg, row.to_u8());
+        assert_eq!(s2.open(&keys, &sealed).unwrap(), b"plain");
+    }
+    // A key that is no key refuses to seal rather than panic.
+    let bad = params(2, AlgId::HybridSealP384, vec![1; 3], vec![2; 3]);
+    assert!(seal_for(&bad, b"plain", &mut entropy).is_none());
+}

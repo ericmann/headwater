@@ -95,7 +95,7 @@ impl Rig {
                 ..LaneRequest::default()
             };
             rig.node(d).create_lanes(owner, request).unwrap();
-            let peer = rig.node(1 - d).genesis().clone();
+            let peer = rig.node(1 - d).domain_genesis().v1().cloned().unwrap();
             let own = rig.node(d).state().domain;
             let mut link = new_domain_link(own, peer, Inbound::Any, true, [d as u8; 16]);
             for (i, keys) in (0..2).zip(governance(d)) {

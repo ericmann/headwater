@@ -3,7 +3,7 @@
 //! SPEC 6.3: the sequencer's HTTP interface. Handlers decode and forward; validity
 //! is decided by `hw_ledger::apply` inside batch building.
 
-use crate::core::{SealedForm, Sequencer};
+use crate::core::Sequencer;
 use crate::log::BatchLog;
 use axum::Router;
 use axum::body::Bytes;
@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use hw_types::batch::{Batch, encode_batches};
 use hw_types::canon::{Writer, from_bytes, to_bytes};
+use hw_types::genesis::SealedForm;
 use hw_types::records::Envelope;
 use hw_types::reject::Reject;
 use std::collections::HashMap;
