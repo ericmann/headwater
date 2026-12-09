@@ -39,9 +39,11 @@ Whether a submission is valid is decided by one function, `hw_ledger::apply`, ag
 
 Contracts name parties and never keys, so nothing in a contract changes when keys change (page 7). Multi-party control is a contract that counts k distinct individual authorizations; there is no threshold signature. The one scheduled event that changes how parties sign is the quantum day: governance members sign a record that fixes an effective time, after which classical submissions are rejected and parties authorize on `Static` lanes with a post-quantum key (page 8).
 
-What the design does not give is listed plainly: one ordering operator with no fault tolerance, no root key rotation, no payload confidentiality inside a domain, no way to check a peer domain's history and no formal proof (page 10). The simulated adversary shows the gap that matters most: a dishonest ordering operator can still race an honest submission (page 9).
+All of the above is one **domain**: one genesis, one ordering service and one record time. Domains are federated: each is independently governed, and they synchronize only through the links their operators choose. A party keeps one root key, and so one identity, across all of them, with separate lanes on each. A **domain link** is one domain's governance accepting what a peer's ordering key attests; it points one way (page 17).
 
-Domains can be federated: independently governed, and synchronized only through the links their operators choose. A contract moves between two linked domains by reassignment, proved by the source's post-quantum attestation and by nothing classical (pages 17 to 19).
+A contract is active on at most one domain. It moves between two linked domains by **reassignment**: it is unassigned on the source and assigned on the target, on an evidence bundle that proves the first by the source's post-quantum attestation and by nothing classical. A target past its quantum day refuses a classically authorized move and records the refusal, and only then can the source take the contract back (pages 18 and 19).
+
+What the design does not give is listed plainly: one ordering operator per domain with no fault tolerance, no root or ordering key rotation, no payload confidentiality inside a domain, no way to check a peer domain's history, no recovery for a contract left in transit, no pruning of reassignment bookkeeping and no formal proof (page 10). The simulated adversary shows the gap that matters most: a dishonest ordering operator can still race an honest submission (page 9).
 
 ## Where things live
 

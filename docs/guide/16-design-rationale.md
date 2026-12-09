@@ -1,6 +1,6 @@
 # Design rationale
 
-This page records the decisions a reader would otherwise question, each with the alternative that was rejected and why, the protocol section that fixes the rule and the scenario or test that shows it. It explains choices made in `PROTO §3` (algorithms), `PROTO §4.2` (delegations), `PROTO §6.1` and `PROTO §6.2` (submission rules and pipelining), `PROTO §9` (quantum day) and `PROTO §10` (contracts). It states no rule: where a rule is named, `docs/protocol.md` is the text that fixes it, and where the page gives a reason, the reason is the design's, not the protocol's.
+This page records the decisions a reader would otherwise question, each with the alternative that was rejected and why, the protocol section that fixes the rule and the scenario or test that shows it. It explains choices made in `PROTO §3` (algorithms), `PROTO §4.2` (delegations), `PROTO §6.1` and `PROTO §6.2` (submission rules and pipelining), `PROTO §9` (quantum day), `PROTO §10` (contracts), `PROTO §14.2` (domain links) and `PROTO §15` (reassignment). It states no rule: where a rule is named, `docs/protocol.md` is the text that fixes it, and where the page gives a reason, the reason is the design's, not the protocol's.
 
 ## A link is consumed when it is sequenced, whatever the outcome
 
@@ -42,7 +42,7 @@ This page records the decisions a reader would otherwise question, each with the
 - Decision: a delegation carries the `domain` of the genesis it was signed for, and it is rejected with `E_WRONG_DOMAIN` unless that is this domain; the root signature covers the field. `PROTO §4.2`.
 - Rejected alternative: a delegation without a domain field, valid wherever the party is registered.
 - Why: the root signature is made rarely and is the expensive one. A delegation that did not name its domain could be replayed into a second ledger that holds the same party, so the domain is inside what the root signs and a lane cannot be carried elsewhere.
-- Shown by: `rule_4_2_domain_must_match` in `crates/hw-ledger/tests/delegation.rs`.
+- Shown by: `rule_4_2_domain_must_match` in `crates/hw-ledger/tests/delegation.rs`; scenario S13.
 
 ## Contracts name parties and never keys
 
@@ -72,3 +72,31 @@ This page records the decisions a reader would otherwise question, each with the
 - Rejected alternative: resume each lane from its stored position.
 - Why: a participant that stopped may have had submissions in flight. If an earlier one was never sequenced and a later one was, the later key is in the log and the validator cannot tell (`PROTO §6.2`). After a restart the participant cannot know which case holds, so it applies the holder rule to every open lane: stop using it and replace it.
 - Shown by: `restart_supersedes_every_open_chain_lane` and `restart_keeps_open_static_lanes_usable` in `crates/hw-participant/tests/restart.rs`; `mismatch_stops_lane_and_issues_superseding_delegation` in `crates/hw-participant/tests/holder_rule.rs`.
+
+## A contract in transit has no timeout
+
+- Decision: a contract that has been unassigned stays in transit until the target decides. The source takes it back only on proof that the target refused it. `PROTO §15.3`, `PROTO §15.5`.
+- Rejected alternative: the source reactivates the contract if no assign has been seen after a deadline.
+- Why: a deadline would have to be compared with the target's record time, and no rule compares the clocks of two domains (`PROTO §7`). The source cannot tell an assign that never happened from one it has not heard of, so a timeout could leave the contract active on both. The price is that a contract can be stuck for as long as the target refuses the link or is unavailable.
+- Shown by: scenario S21; `outcomes_are_unchanged_with_the_source_clock_shifted_by_a_year` in `crates/hw-ledger/tests/reassign_assign.rs`.
+
+## A link points one way
+
+- Decision: a link record says what one domain accepts from a peer, signed by that domain's governance alone. A move needs a link on each side. `PROTO §14.2`.
+- Rejected alternative: one record, signed by both governances, that links two domains at once.
+- Why: trusting a peer's ordering key is a decision each domain makes for itself, with its own members and its own record time. A joint record would need approvals of another domain's members to mean something here, and two domains would have to agree on when it took effect. With one-way links each side can also unlink or tighten its inbound policy without the other's consent.
+- Shown by: scenario S14, where an assign is rejected with `E_UNKNOWN_DOMAIN` until the target links the source; `assign_step_1_unknown_peer` in `crates/hw-ledger/tests/reassign_assign.rs`.
+
+## Evidence is verified inside `apply`
+
+- Decision: `Assign` and `Reclaim` carry their evidence bundles in the command, and the ledger verifies them as part of applying it, with the function `hw evidence verify` calls. `PROTO §15.2`, `PROTO §15.3`.
+- Rejected alternative: the participant or the ordering service checks the bundle first and submits a command that says it was checked.
+- Why: every replica must reach the same outcome from the batch log alone. A check made outside `apply` would be trust in whoever made it. Carrying the bundle makes each envelope larger (`C-63`, `C-65`), and that is the cost of a proof anyone can repeat.
+- Shown by: `assign_step_2_bad_attestation` in `crates/hw-ledger/tests/reassign_assign.rs`; `reclaim_step_2_bad_attestation` in `crates/hw-ledger/tests/reassign_reclaim.rs`; scenario S16.
+
+## The participant journals before it submits
+
+- Decision: the participant that moves a contract appends to a journal, and flushes it to disk, before each submission that its next step depends on. This is a property of this build, not of the protocol.
+- Rejected alternative: keep the progress of a move in memory, or record a step after the ledger has answered.
+- Why: between the unassign and the assign the contract is active nowhere, and a participant that forgot it was moving one would leave it there. Writing first means a restart finds every move that may have been sent. Sending a step twice is harmless, because the target decides a reassignment once (`PROTO §15.4`).
+- Shown by: `journal_is_fsynced_before_each_submission_it_depends_on` in `crates/hw-participant/tests/reassign.rs`; `restart_resumes_and_the_assign_is_accepted_exactly_once` in `crates/hw-participant/tests/reassign_restart.rs`; scenario S17.

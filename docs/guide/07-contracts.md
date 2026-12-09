@@ -1,6 +1,6 @@
 # Contracts
 
-This page covers the contract model: what a template declares, how the interpreter decides whether a command is authorized, the three built-in templates `Iou`, `Treasury` and `Proposal`, and how k of n members control the treasury with no threshold signature. It explains `PROTO §10` (contracts and authorization) and, for the contract-store digest, `PROTO §8`. How a command reaches the interpreter is on `05-submissions.md`; the template code is in `crates/hw-contracts/`.
+This page covers the contract model: what a template declares, how the interpreter decides whether a command is authorized, the four built-in templates `Iou`, `Treasury`, `Proposal` and `Swap`, which templates can move between domains, and how k of n members control the treasury with no threshold signature. It explains `PROTO §10` (contracts and authorization) and, for the contract-store digest, `PROTO §8`. How a command reaches the interpreter is on `05-submissions.md`; the template code is in `crates/hw-contracts/`.
 
 ## Templates
 
@@ -17,6 +17,7 @@ so a contract id is fixed by the submission that creates it and the position of 
 - `signatories(args)`: the parties that must authorize its creation and whose authority its choice bodies carry;
 - `observers(args)`: parties that may see it without authorizing it. In this protocol every participant sees every contract regardless (`PROTO §13`);
 - an optional `amount(args)`, which `scope.max_amount` bounds (rule 12 of `PROTO §6.1`);
+- its **reassigners**, `reassigners(args)`: the parties who may move one of its contracts to another domain, all of whom must authorize the move. An empty set means the template is not reassignable (`PROTO §15.1`, `18-reassignment.md`);
 - a list of **choices**, each with `controllers(args, choice_args)`, a `consuming` flag and a body.
 
 The traits are `Template` and `Choice` in `crates/hw-contracts/src/template.rs`; the registry is `Registry::builtin()`.
@@ -42,19 +43,27 @@ The state of the store is summarized by the **state digest**: `H("hw/state/v1", 
 |---|---|---|---|
 | `Iou { issuer, owner, amount }` | the issuer | the owner | `Transfer { new_owner }`, controller the owner, consuming: creates `Iou { issuer, new_owner, amount }`. `Redeem {}`, controller the owner, consuming |
 | `Treasury { treasury_party, members, threshold, label }` | the treasury party and all members | none | `Propose { action, expires_at }`, controller one member (the choice argument names which), non-consuming: creates a `Proposal` |
-| `Proposal { treasury, treasury_party, members, threshold, proposer, action, expires_at, approvals }` | the treasury party and all members | none | `Approve { member }`, `Execute { member }` and `Expire { member }`, each with that member as controller and consuming |
+| `Proposal { treasury, treasury_party, members, threshold, proposer, action, expires_at, approvals }` | the treasury party and all members | none | `Approve { member }`, `Execute { member }`, `Expire { member }` and `Renew { member, expires_at }`, each with that member as controller and consuming |
+| `Swap { party_a, party_b, iou_a, iou_b, expires_at }` | `party_a` and `party_b` | none | `Settle { by }` and `Cancel { by }`, controller `by`, consuming |
+
+The reassigners of an `Iou` are its owner (`iou_reassigner_is_the_owner`). `Treasury`, `Proposal` and `Swap` have none, so unassigning one is `E_NOT_REASSIGNABLE` (`treasury_proposal_and_swap_are_not_reassignable`).
 
 The choices of `Proposal` in detail:
 
 - `Approve { member }`: `member` must be in `members` and not already in `approvals`. It recreates the proposal with the member added. Approval has no deadline.
 - `Execute { member }`: requires `len(approvals) >= threshold` and record time before `expires_at`. It performs `action`.
 - `Expire { member }`: requires record time at or after `expires_at`.
+- `Renew { member, expires_at }`: requires record time at or after the current `expires_at` and a new `expires_at` later than the record time. It recreates the proposal with `approvals` empty and the new expiry.
 
 A condition that fails is `E_CHOICE_FAILED`. `action` is an enum with one variant in the proof of concept: `IssueIou { owner, amount }`, which creates `Iou { issuer: treasury_party, owner, amount }`.
 
 A `Treasury` create whose `threshold` is outside `1..=len(members)`, or whose `members` list has a duplicate, is rejected with `E_BAD_ARGS`.
 
+A `Swap` exchanges two `Iou`s in one transaction. It is created by a submission carrying both parties' authorizations. `by` must be `party_a` or `party_b`. `Settle` requires record time before `expires_at`, `iou_a` to be an active `Iou` owned by `party_a` and `iou_b` one owned by `party_b`; it then exercises `Transfer` on both, giving `iou_a` to `party_b` and `iou_b` to `party_a`. Because the transaction is atomic, both legs move or neither does. `Cancel` archives the swap and moves nothing. A failed condition is `E_CHOICE_FAILED`. The tests are `swap_create_needs_both_parties`, `rule_10_swap_settle_by_must_be_a_party`, `rule_10_swap_settle_requires_record_time_before_expiry`, `rule_10_swap_settle_requires_both_legs_active_and_owned` and `swap_cancel_archives_and_moves_nothing`; S18 settles one (`21-running-the-network.md`).
+
 ## k of n control with no threshold signature
+
+This pattern is called **accumulating authorization**; `20-accumulating-authorization.md` walks a round, including a lapsed and renewed one.
 
 A **treasury party** is an ordinary registered party that stands for the treasury as an issuer. It signs exactly once, as one of the authorizations on the submission that creates the `Treasury`; that submission also carries an authorization from every **treasury member**. After that the treasury party's keys are never needed again: it is a signatory of every `Proposal`, so the body of `Execute` carries its authority, and that authority is what allows the `Iou` to be created.
 
@@ -118,4 +127,4 @@ sequenceDiagram
 
 ## Contracts hold parties, never keys
 
-The arguments of every built-in template contain party ids, amounts and labels; none contains a public key, a key hash or a delegation id. A contract names who is bound by it, and which key currently speaks for that party is a matter of the lanes, which are replaced all the time. That is why the cutover to `Static` lanes at the quantum day changes no contract: the contract-store digest immediately before and after the effective time is identical when no command lands in between (`PROTO §9`; `08-quantum-day.md`; scenario S8). Scenario S10 shows the same for the `Treasury`, whose contract id does not change when its members move to `Static` lanes.
+The arguments of every built-in template contain party ids, contract ids, amounts, times and labels; none contains a public key, a key hash or a delegation id. A contract names who is bound by it, and which key currently speaks for that party is a matter of the lanes, which are replaced all the time. That is why the cutover to `Static` lanes at the quantum day changes no contract: the contract-store digest immediately before and after the effective time is identical when no command lands in between (`PROTO §9`; `08-quantum-day.md`; scenario S8). Scenario S10 shows the same for the `Treasury`, whose contract id does not change when its members move to `Static` lanes.

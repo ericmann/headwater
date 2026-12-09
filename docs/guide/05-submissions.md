@@ -4,7 +4,17 @@ This page covers what a submission is, what an authorization signs, the twelve r
 
 ## Commands, authorizations and submissions
 
-A **command** is one of two things (`PROTO §5`): `Create { template, args }`, which makes a contract, or `Exercise { contract_id, choice, args }`, which exercises a choice on an active contract. Its hash is `command_hash = H("hw/command/v1", canonical Command)`.
+A **command** is one of five things (`PROTO §5`):
+
+| Command | What it does |
+|---|---|
+| `Create { template, args }` | Makes a contract |
+| `Exercise { contract_id, choice, args }` | Exercises a choice on an active contract |
+| `Unassign { contract_id, target, contract_digest }` | Takes a contract off this domain, toward a linked one |
+| `Assign { contract, evidence }` | Makes a contract that left a peer active here |
+| `Reclaim { evidence }` | Brings back a contract its target refused |
+
+The last three are the reassignment commands of `18-reassignment.md`. Its hash is `command_hash = H("hw/command/v1", canonical Command)`.
 
 An **authorization** is one party's consent to a command on one of its lanes:
 
@@ -44,7 +54,7 @@ The twelve rules fall into three stages.
 
 1. Structural checks (rules 1 to 3). Any failure rejects with no state change.
 2. The **link** step (rules 4 to 7), run for each authorization in list order. A link is one use of a lane. Rule 7 consumes it. After every authorization has been through the step, if any failed, the submission is rejected with the first failure's code; links consumed by the others stay consumed.
-3. The **window check** (rules 8 to 12), run for each authorization with `t` the record time. A failure rejects the submission and links stay consumed. Then interpretation (`PROTO §10`) runs with the authorizing parties as the initial authority set; its failures also leave the links consumed and the contract store unchanged.
+3. The **window check** (rules 8 to 12), run for each authorization with `t` the record time. A failure rejects the submission and links stay consumed. Then interpretation (`PROTO §10`, or `PROTO §15` for the three reassignment commands) runs with the authorizing parties as the initial authority set; its failures also leave the links consumed and the contract store unchanged.
 
 The principle behind stages 2 and 3 is **consume on sequencing**: once a submission that reveals a matching key is sequenced, that key is public, so the link is spent whatever happens to the business transaction. A rejected submission on a `Chain` lane therefore still advances `open_commit` if it passed rule 7.
 
@@ -78,12 +88,13 @@ flowchart TD
     R9 -->|no| X9["E_NOT_YET_VALID, E_EXPIRED"]
     R9 -->|yes| R10{"Rule 10: uses within max_uses"}
     R10 -->|no| X10["E_MAX_USES"]
-    R10 -->|yes| R11{"Rule 11: lane not classical after quantum day"}
+    R10 -->|yes| R11{"Rule 11: lane not classical after quantum day, Assign exempt"}
     R11 -->|no| X11["E_QUANTUM_DAY"]
     R11 -->|yes| R12{"Rule 12: template and amount in scope"}
     R12 -->|no| X12["E_OUT_OF_SCOPE"]
     R12 -->|yes| I["Interpretation"]
     I -->|fails| X13["E_AUTHORIZATION, E_CONTRACT_NOT_ACTIVE, E_UNKNOWN_TEMPLATE, E_UNKNOWN_CHOICE, E_BAD_ARGS, E_CHOICE_FAILED"]
+    I -->|reassignment fails| X14["E_UNKNOWN_DOMAIN, E_NOT_REASSIGNABLE, E_BAD_EVIDENCE and others of PROTO 15"]
     I -->|succeeds| OK["Accepted"]
 ```
 
@@ -155,11 +166,13 @@ Test: `rule_6_1_10_max_uses`
 
 If the lane is classical and a quantum day is effective at `t`, rejects with `E_QUANTUM_DAY`. After the effective time a classical signature is no longer evidence of anything, so no classical lane authorizes (`08-quantum-day.md`). The link stays consumed.
 
+Rule 11 does not apply to the authorizations of an `Assign` submission (test `rule_11_does_not_apply_to_an_assign`). The quantum-day gate for an `Assign` is step 6 of `PROTO §15.2`, which also records the refusal that lets the contract go home (`19-quantum-day-across-domains.md`).
+
 Test: `rule_6_1_11_classical_lane_rejected_at_and_after_effective_time`
 
 ### Rule 12
 
-Checks that the command's template is in `scope.templates` (or the list is empty) and that its `amount` argument, if the template declares one, is at most `scope.max_amount`. Rejection: `E_OUT_OF_SCOPE`. An `Exercise` is checked against the template and amount of the contract it names. A command whose template or contract cannot be found is left for interpretation to report. The scope is what lets a party hand out a lane that can do less than the party can.
+Checks that the command's template is in `scope.templates` (or the list is empty) and that its `amount` argument, if the template declares one, is at most `scope.max_amount`. Rejection: `E_OUT_OF_SCOPE`. An `Exercise` is checked against the template and amount of the contract it names. For `Unassign`, `Assign` and `Reclaim` they are those of the contract being moved. A command whose template or contract cannot be found is left for interpretation to report. The scope is what lets a party hand out a lane that can do less than the party can.
 
 Test: `rule_6_1_12_template_out_of_scope`
 
@@ -197,11 +210,11 @@ sequenceDiagram
 
 | Code | Causes |
 |---|---|
-| `E_WRONG_DOMAIN` | A submission, a delegation or a quantum-day record names another domain (rule 1; `PROTO §4.2`; `PROTO §9`) |
-| `E_UNKNOWN_PARTY` | An authorization, a delegation or a revocation names a party that is not registered (rule 2) |
+| `E_WRONG_DOMAIN` | A submission, a delegation, a quantum-day record or a domain link names another domain (rule 1; `PROTO §4.2`; `PROTO §9`; `PROTO §14.2`) |
+| `E_UNKNOWN_PARTY` | An authorization, a delegation or a revocation names a party that is not registered (rule 2); a signatory or observer of an assigned contract is not registered on the target (`PROTO §15.2`) |
 | `E_UNKNOWN_DELEGATION` | An authorization names a lane that does not exist or belongs to another party (rule 2); a revocation names a lane the party does not own |
 | `E_DUPLICATE_PARTY` | Two authorizations of one submission name the same party (rule 2) |
-| `E_REPLAY` | A `Static` lane has already seen this `submission_id` (rule 3) |
+| `E_REPLAY` | A `Static` lane has already seen this `submission_id` (rule 3); the target has already decided this reassignment (`PROTO §15.2`) |
 | `E_LANE_CLOSED` | The lane is `Closed` (rule 4) |
 | `E_REVOKED` | The lane is `Revoked` (rule 4) |
 | `E_COMMITMENT_MISMATCH` | On a `Chain` lane the revealed key does not open `open_commit` (rule 5) |
@@ -210,20 +223,20 @@ sequenceDiagram
 | `E_NOT_YET_VALID` | The record time is before `not_before` (rule 9) |
 | `E_EXPIRED` | The record time is after `not_after` (rule 9) |
 | `E_MAX_USES` | The lane has been used more than `max_uses` times (rule 10) |
-| `E_QUANTUM_DAY` | A classical lane is used at or after an effective quantum day (rule 11), or a `Chain` delegation is made then (`PROTO §4.2`) |
+| `E_QUANTUM_DAY` | A classical lane is used at or after an effective quantum day (rule 11), or a `Chain` delegation is made then (`PROTO §4.2`); an `Assign` is refused because the target is past its quantum day or the link is `PqOnly` and an authorization was not on a `Static` lane (`PROTO §15.2`) |
 | `E_OUT_OF_SCOPE` | The template is not in the lane's scope, or the `amount` is above `max_amount` (rule 12) |
-| `E_AUTHORIZATION` | A signatory of a new contract, or a controller of a choice, is not in the current authority set (interpretation) |
-| `E_CONTRACT_NOT_ACTIVE` | An `Exercise` names a contract that does not exist or is archived (interpretation) |
-| `E_UNKNOWN_TEMPLATE` | A `Create` names a template that is not registered (interpretation) |
+| `E_AUTHORIZATION` | A signatory of a new contract, or a controller of a choice, is not in the current authority set; a reassigner has not authorized an `Unassign`; no signatory or observer authorizes an `Assign` or a `Reclaim` (interpretation) |
+| `E_CONTRACT_NOT_ACTIVE` | An `Exercise` or an `Unassign` names a contract that does not exist or is archived; a `Reclaim` names a reassignment that is not outbound here (interpretation) |
+| `E_UNKNOWN_TEMPLATE` | A `Create` or an `Assign` names a template that is not registered (interpretation) |
 | `E_UNKNOWN_CHOICE` | An `Exercise` names a choice the template does not declare (interpretation) |
-| `E_BAD_ARGS` | The `args` do not decode, or a template refuses them, such as a `Treasury` with a threshold outside `1..=len(members)` or a duplicate member (interpretation) |
+| `E_BAD_ARGS` | The `args` do not decode, or a template refuses them, such as a `Treasury` with a threshold outside `1..=len(members)` or a duplicate member; an `Unassign` targets this domain or carries the wrong contract digest (interpretation); a domain link names this domain as its peer or a peer whose ordering algorithm is not ML-DSA-65 (`PROTO §14.2`) |
 | `E_CHOICE_FAILED` | The body of a choice fails its own condition, such as approving twice or executing without enough approvals (interpretation) |
 | `E_BAD_ROOT_SIGNATURE` | The self-signature of a registration, the root signature of a delegation, or that of a revocation does not verify (`PROTO §4`) |
-| `E_DUPLICATE` | A registration of an existing party, a delegation with an existing id, or a quantum-day record while an earlier one is effective (`PROTO §4`; `PROTO §9`) |
-| `E_GOVERNANCE` | A quantum-day record has fewer than `governance.threshold` distinct valid approvals, or an effective time that is too near (`PROTO §9`) |
+| `E_DUPLICATE` | A registration of an existing party, a delegation with an existing id, or a quantum-day record while an earlier one is effective (`PROTO §4`; `PROTO §9`); a link nonce already used for the peer (`PROTO §14.2`); a contract with the assigned id already active (`PROTO §15.2`) |
+| `E_GOVERNANCE` | A quantum-day record has fewer than `governance.threshold` distinct valid approvals, or an effective time that is too near (`PROTO §9`); a domain link has fewer approvals than the threshold (`PROTO §14.2`) |
 | `E_MALFORMED` | An envelope that does not decode; an authorization count outside its bounds; a registration, delegation or quantum-day record whose fields are not allowed, such as a label over 64 bytes, a window that ends before it begins, `max_uses` of zero, or an algorithm the ledger rules do not allow |
-| `E_UNKNOWN_DOMAIN` | The other domain of a reassignment is not a linked peer here (section 15 of the protocol) |
-| `E_NOT_REASSIGNABLE` | The template of the contract names no reassigners, so it cannot move (section 15 of the protocol) |
-| `E_BAD_EVIDENCE` | The evidence bundle of a reassignment does not verify, or does not prove what the command needs (section 15 of the protocol) |
+| `E_UNKNOWN_DOMAIN` | The other domain of a reassignment is not a linked peer here: no active link for the target of an `Unassign` or the source of an `Assign`, no link record at all for a `Reclaim` (`PROTO §15`) |
+| `E_NOT_REASSIGNABLE` | The template of the contract names no reassigners, so it cannot move (`PROTO §15.1`) |
+| `E_BAD_EVIDENCE` | The evidence bundle of an `Assign` or a `Reclaim` does not verify under the peer's ordering key, or does not prove what the command needs (`PROTO §15.2`, `PROTO §15.3`) |
 
 The stage and rule that yields a code decides which of several simultaneous failures is reported: the order above in `PROTO §6.1` is the order the ledger checks, and the first failure of the link step is the one the submission carries.
