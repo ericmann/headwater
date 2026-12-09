@@ -60,5 +60,11 @@
   },
   "cleanroom": {
     "mode": "general"
+  },
+  "streams": {
+    "p384": {
+      "branch": "build/2026-12-09--p384",
+      "preexistingUntracked": []
+    }
   }
 }
