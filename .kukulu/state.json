@@ -18,7 +18,7 @@
     "metrics": true,
     "holdUnclassified": false
   },
-  "signing": null,
+  "signing": "none",
   "rounds": [],
   "archived": {
     "slug": "headwater-0-3",
@@ -57,5 +57,8 @@
     "round": 0,
     "progress": "d9f0901d14beecf26757f6278e9490159f926cd0fc655779864950b17b713c2b",
     "count": 1
+  },
+  "cleanroom": {
+    "mode": "general"
   }
 }
