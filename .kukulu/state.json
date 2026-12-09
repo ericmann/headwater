@@ -1,9 +1,9 @@
 {
-  "round": 1,
-  "implemented": true,
-  "reviewed": true,
-  "verdict": "APPROVED",
-  "summarized": true,
+  "round": 0,
+  "implemented": false,
+  "reviewed": false,
+  "verdict": null,
+  "summarized": false,
   "halted": null,
   "preexistingUntracked": [],
   "policies": {
@@ -18,131 +18,11 @@
     "metrics": true,
     "holdUnclassified": false
   },
-  "signing": "none",
-  "rounds": [
-    {
-      "round": 1,
-      "fixTasks": 1,
-      "unblocked": 0,
-      "verdict": "CHANGES REQUESTED",
-      "nonConverging": false,
-      "sources": {
-        "review": 0,
-        "mutation": 1,
-        "blocked": 0
-      },
-      "at": "2026-12-09T04:05:19.400Z"
-    },
-    {
-      "round": 2,
-      "fixTasks": 0,
-      "unblocked": 0,
-      "verdict": "APPROVED",
-      "sources": {
-        "review": 0,
-        "mutation": 0,
-        "blocked": 0
-      },
-      "at": "2026-12-09T05:29:17.464Z"
-    }
-  ],
+  "signing": null,
+  "rounds": [],
   "archived": {
-    "slug": "headwater-0-2",
-    "dir": "docs/flights/headwater-0-2",
-    "at": "2026-11-28T18:27:41.048Z"
-  },
-  "breaking": false,
-  "timeline": [
-    {
-      "event": "start",
-      "stage": "plan",
-      "round": 0,
-      "at": "2026-12-08T01:14:03.579Z"
-    },
-    {
-      "event": "end",
-      "stage": "plan",
-      "round": 0,
-      "at": "2026-12-08T01:42:42.426Z"
-    },
-    {
-      "event": "start",
-      "stage": "implement",
-      "round": 0,
-      "at": "2026-12-08T01:42:42.426Z"
-    },
-    {
-      "event": "end",
-      "stage": "implement",
-      "round": 0,
-      "at": "2026-12-09T02:08:59.547Z"
-    },
-    {
-      "event": "start",
-      "stage": "review",
-      "round": 0,
-      "at": "2026-12-09T02:08:59.547Z"
-    },
-    {
-      "event": "end",
-      "stage": "review",
-      "round": 0,
-      "at": "2026-12-09T04:05:45.138Z"
-    },
-    {
-      "event": "start",
-      "stage": "implement",
-      "round": 1,
-      "at": "2026-12-09T04:05:45.138Z"
-    },
-    {
-      "event": "end",
-      "stage": "implement",
-      "round": 1,
-      "at": "2026-12-09T04:35:19.694Z"
-    },
-    {
-      "event": "start",
-      "stage": "review",
-      "round": 1,
-      "at": "2026-12-09T04:35:19.694Z"
-    },
-    {
-      "event": "end",
-      "stage": "review",
-      "round": 1,
-      "at": "2026-12-09T05:29:35.406Z"
-    },
-    {
-      "event": "start",
-      "stage": "summarize",
-      "round": 1,
-      "at": "2026-12-09T05:29:35.406Z"
-    }
-  ],
-  "harness": [
-    {
-      "name": "claude-code",
-      "version": "2.1.332"
-    }
-  ],
-  "offer": {
-    "stage": "summarize",
-    "round": 1,
-    "progress": "c887ceb27317a453f18d4e8603a5a418b7e3008772c01e84dad99a7d7412205d",
-    "count": 1
-  },
-  "cleanroom": {
-    "mode": "general"
-  },
-  "streams": {
-    "daml-spike": {
-      "branch": "build/2026-12-08--daml-spike",
-      "preexistingUntracked": []
-    },
-    "guide": {
-      "branch": "build/2026-12-08--guide",
-      "preexistingUntracked": []
-    }
+    "slug": "headwater-0-3",
+    "dir": "docs/flights/headwater-0-3",
+    "at": "2026-12-09T05:30:52.943Z"
   }
 }
