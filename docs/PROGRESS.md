@@ -49,11 +49,11 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-06 Evidence run and baselines for the 0.4 keys
 - [x] P3-07 Claims from C-86 and the README Profiles section
 - [x] P3-08 API reference and guide skeleton for 0.4
-- [ ] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
+- [~] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [ ] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
 - [ ] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
-- [ ] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
-- [ ] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
+- [!] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
+- [~] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
 - [ ] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
 
 ## Log
@@ -236,3 +236,8 @@ Claims C-86..C-155 added (properties by S22-S25 assertion and ledger tests, thre
 ### P3-08 — ae2eb16
 
 api.md: POST /v1/submit now names both sealed content types and the E_ALGORITHM refusal (other 0.4 route facts were already documented). Guide: new page 22-profiles-and-algorithm-sunset.md (heading, opening paragraph citing PROTO §3, §9, §12, §16, profile table, retirement times, flow algorithm-sunset, section on links); guide.rs PAGES (23) and FLOWS (21) extended and scenario ids accepted to S25; glossary + algorithm sunset, confluence, profile, retirement time, watershed, shared domain = see confluence; index links page 22 (glossary is 23); code map rows for DomainParams, E_ALGORITHM, retirement, quantum_day_effective, DomainLink2; page 17 introduces confluence/watershed. guide, api_doc tests, clippy, check-docs on the page green. Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-12 — blocked
+
+BLOCKED: Tried: wrote algorithm-sunset.mmd, relabelled main as "confluence", added the README row. Fails: the acceptance test figure_sources_respect_the_print_rules asserts the .mmd names equal `const FIGURES: [&str; 6]` in crates/hw-cli/tests/check_docs_script.rs (line 345), which is not in Files touched and which the stream protocol forbids editing, so any new figure fails it. Fix: add check_docs_script.rs to Files touched (or run without Stream:) and then: (1) FIGURES becomes [&str; 7] with "algorithm-sunset" after "accumulating-authorization"; (2) network-topology.mmd: `subgraph main["main: shared domain"]` -> `subgraph main["main: confluence"]`; (3) README.md row before identity-and-lanes: | `algorithm-sunset.mmd` | One domain retiring `p256` while `p384` stays in service | `22-profiles-and-algorithm-sunset.md` |; (4) algorithm-sunset.mmd, verified with that edit (test ok, check-docs.sh ok), lines: `%% One domain retires p256 and keeps p384 (PROTO 9).` / `sequenceDiagram` / `participant G as Governance members` / `participant S as Sequencer` / `participant A as Party on p256` / `participant B as Party on p384` / `G->>S: QuantumDay naming p256 only` / `S-->>G: accepted, p256 date pending` / `A->>S: Submission before the date` / `S-->>A: accepted` / `Note over S: record time passes date` / `A->>S: Submission after the date` / `S-->>A: E_QUANTUM_DAY` / `B->>S: Submission after the date` / `S-->>B: accepted`.
+Separately, pre-existing on the build branch (not from this task): kukulu_verify constraints are red: honest-transcript at crates/hw-cli/src/demo/s25.rs:107 (the pattern spans from the "S25-E1" quote to Outcome::Accepted) and no-algorithm-names-outside-table at crates/hw-cli/src/governance.rs:230 and 320, crates/hw-ledger/src/build.rs:315, crates/hw-participant/src/api.rs:253 (comments). All verify commands, including figures.sh, passed.
