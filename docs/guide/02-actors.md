@@ -8,9 +8,9 @@ A **party** is an identity: its root key. It is not a process. Everything a part
 
 A **participant** is the process that holds the root keys and the lane seeds of the parties it serves, signs for them, submits to the ordering service and replays every batch. In the demonstration stack there are three, named `a`, `b` and `c`, one party each (Party A, Party B and Party C), and the treasury party T lives on participant a. Its HTTP interface is in `docs/api.md`.
 
-The **ordering service**, also called the sequencer, is the one process that assigns record time. It orders the envelopes it receives, builds batches, runs the ledger over them to decide each outcome, signs each batch header with its ML-DSA-65 key and serves the batches. There is exactly one in each domain.
+The **ordering service**, also called the sequencer, is the one process that assigns record time. It orders the envelopes it receives, builds batches, runs the ledger over them to decide each outcome, signs each batch header with its ordering key (`ml-dsa-65`, or `ml-dsa-87` where a version-2 genesis names it) and serves the batches. There is exactly one in each domain.
 
-A **governance member** holds one ML-DSA-65 key whose public half is listed in the genesis record. It signs quantum-day approvals and domain-link approvals for its own domain, and nothing else. In the demonstration stack the member keys live in the volume of the demo service, not in any participant.
+A **governance member** holds one key under the domain's governance algorithm (`ml-dsa-65`, or `ml-dsa-87` where a version-2 genesis names it) whose public half is listed in the genesis record. It signs quantum-day approvals and domain-link approvals for its own domain, and nothing else. In the demonstration stack the member keys live in the volume of the demo service, not in any participant.
 
 A **treasury member** is an ordinary party that a `Treasury` contract names as a member. It authorizes `Propose`, `Approve`, `Execute` and `Expire` choices with its own lanes. The treasury party is one more ordinary party that stands for the treasury as an issuer and signs once, when the treasury is created.
 
@@ -22,10 +22,10 @@ The **operator** is the person who runs the stack and the `hw` command line. The
 
 | Actor | Holds | Signs | Sees | Is trusted for |
 |---|---|---|---|---|
-| Party | A root key (`slh-dsa-sha2-128s` by default, or `ml-dsa-65`), which is its identity | Its registration, its delegations and its revocations, rarely | Every contract in the store: there is no payload confidentiality (`PROTO §13`) | Nothing beyond its own authority, which every contract states |
+| Party | A root key (`slh-dsa-sha2-128s` by default, or `ml-dsa-65` or `ml-dsa-87`), which is its identity | Its registration, its delegations and its revocations, rarely | Every contract in the store: there is no payload confidentiality (`PROTO §13`) | Nothing beyond its own authority, which every contract states |
 | Participant | The root keys and the lane seeds of its parties, in a keystore on its own disk; the ordering public key from genesis | Authorizations on single-use lane keys; root signatures when a lane is created or revoked | Every batch, replayed in full | Custody of its parties' keys, and replaying faithfully: a mismatch stops it with a logged divergence |
-| Ordering service | The ordering attestation key (`ml-dsa-65`) and the sealing secret keys | One attestation per batch header | Every submission, in the clear once opened, before it is ordered | Liveness, assigning record time honestly, and not reading submissions in order to jump ahead of them |
-| Governance member | One `ml-dsa-65` key, listed in genesis | A quantum-day approval | Quantum-day records on the ledger | Being one of at least `governance.threshold` distinct signers |
+| Ordering service | The ordering attestation key (the domain's ordering algorithm) and the sealing secret keys | One attestation per batch header | Every submission, in the clear once opened, before it is ordered | Liveness, assigning record time honestly, and not reading submissions in order to jump ahead of them |
+| Governance member | One key under the domain's governance algorithm, listed in genesis | A quantum-day approval | Quantum-day records on the ledger | Being one of at least `governance.threshold` distinct signers |
 | Treasury member | An ordinary party and its lanes | The authorization of its own choices on a `Treasury` or `Proposal` | The treasury's contracts, like every participant | Being one of at least the treasury's threshold of distinct approvers |
 | Evidence verifier | The ordering public key | Nothing | One evidence bundle | Having the right ordering public key |
 | Simulated adversary | The escrow file's lines for keys it has already observed; nothing else | Forged submissions, delegations and evidence, with recovered classical keys only | Public batches, and whatever the tap or the debug queue shows it | Nothing: it is the model of the attacker |
@@ -39,9 +39,13 @@ A network is a set of domains, each with its own ordering service, its own gover
 |---|---|---|---|
 | `coop`, a **tributary domain** | Sequencer coop | Coop governance | participant a |
 | `bank`, a **tributary domain** | Sequencer bank | Bank governance | participant b |
-| `main`, the **shared domain** | Sequencer main | Main governance | participants a, b and c |
+| `main`, a **confluence** | Sequencer main | Main governance | participants a, b and c |
 
 In the network scenarios Party CU and Party M are served by participant a, and Party BK and Party K by participant b. Each domain's governance members also approve that domain's links, and no other domain's. Linking a peer is trusting its ordering service for the contracts it sends (`PROTO §14.3`).
+
+## A network on mixed profiles
+
+Each domain chooses its own algorithms in its genesis (`PROTO §12`), so the actors of one network may sign with different ones. A party has one root key and registers only on a domain that accepts that key's algorithm; a party that acts on a domain of the `cnsa` profile, which follows the CNSA suites' signature and key-establishment choices, needs an `ml-dsa-87` root from the start (`PROTO §16`). A participant keeps one keystore for all its domains and, on each, signs and seals by that domain's genesis, not by its own configuration. Each domain's ordering service attests with its own algorithm, and a peer verifies its evidence under that algorithm (`PROTO §14.2`). The compose network of the next section runs all three domains on the same sets.
 
 ## Trust table
 

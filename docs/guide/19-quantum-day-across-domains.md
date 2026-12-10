@@ -1,6 +1,6 @@
 # The quantum day across domains
 
-This page covers what happens when linked domains reach their quantum days at different times: what each domain refuses, what a refused contract does next and how operators propose one date to several domains. It explains `PROTO §16`, which builds on `PROTO §9` and on step 6 of `PROTO §15.2`.
+This page covers what happens when linked domains reach their quantum days at different times: what each domain refuses, what a refused contract does next and how operators propose one date to several domains. It explains `PROTO §16`, which builds on `PROTO §9` and on step 6 of `PROTO §15.2`, and how an algorithm sunset on one domain differs from its quantum day.
 
 ## Each domain decides for itself
 
@@ -22,6 +22,12 @@ The protocol also never asks a domain whether a peer has passed its day. What a 
 An authorization with an empty `pk` used a **static lane**; one that reveals a key used a `Chain` lane. That is how a target reads which kind the source used, from nothing but the evidence.
 
 The last row is the one that exists only in a network. A domain that has stopped trusting classical signatures would otherwise accept a contract whose departure rested on one, signed on a peer that has not cut over yet.
+
+## A sunset is not a quantum day
+
+On a version-2 genesis a record can retire one classical algorithm and leave another in service, an algorithm sunset (`22-profiles-and-algorithm-sunset.md`). That does not make the quantum day effective, so it does not trigger step 6 for what happened on a peer: a domain that has retired `p256` and kept `p384` still accepts a contract unassigned under `p256` on a peer, unless the link is `PqOnly` (`PROTO §16`). This build does refuse an `Assign` whose own authorization is on a lane of a retired algorithm, as its reading of step 6.
+
+Domains on different profiles link and reassign like any others (`PROTO §16`). A party registers on a domain only if that domain accepts its root algorithm.
 
 ## Why an assign is exempt from rule 11
 
