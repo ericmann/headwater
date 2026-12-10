@@ -342,8 +342,9 @@ fn fails_when_no_figure_source_is_found() {
     assert!(c.calls().is_empty(), "nothing was run: {:?}", c.calls());
 }
 
-const FIGURES: [&str; 6] = [
+const FIGURES: [&str; 7] = [
     "accumulating-authorization",
+    "algorithm-sunset",
     "identity-and-lanes",
     "network-topology",
     "quantum-day-staggered",
