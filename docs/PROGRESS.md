@@ -24,7 +24,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-06 Apply properties and the record size on the cnsa profile
 - [x] P1-07 hw-sim: version-2 worlds
 - [x] P1-08 hw-sim: algorithm workload
-- [ ] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
+- [x] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
 - [x] P1-10 Mutation pass over the 0.4 ledger code
 - [ ] P1-11 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Config keys and profiles
@@ -306,3 +306,7 @@ World::with_version / v2_algorithms / SimAlgs; Params.genesis_version (--genesis
 ### P1-08 — af82fac
 
 StepKind::ALGORITHM (Sunset, Reschedule, DelegateEach, UnacceptedDelegation), v2 only; model retirement BTreeMap per alg; oracle expect_delegation / expect_retirement; AssignClaim.on_retired_lane (D2); runner checks record outcomes as I7. Defect fixed: participant pick_lane/re-anchor now skip retired algorithms (test sim_a_lane_of_a_sunset_algorithm_is_not_picked). Verify: constraints, demo all, smoke, recovery, soak green; workspace test hit the 40 min cap inside verify and was rerun to completion (exit 0). Codebase note: sim.steps is 2000, so soak beyond ~30 seeds is slow. Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-09 — 8552c27
+
+I13 (check_i13), I14 (check_i14 per batch, check_i14_replay at the end), I5 by retirement; V2_SEEDS (32 primes) in tests/common; fixed_seeds v2_seed_list_holds_every_invariant (cite this for the I13/I14 claim); three sabotage tests; docs/testing/simulation.md 0.4 section with the participant defect. Verify green incl. workspace test and soak. Manual check: none; covered by ./scripts/preflight.sh
