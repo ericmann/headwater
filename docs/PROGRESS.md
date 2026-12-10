@@ -40,7 +40,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-11 Scenario S25: sunsetting one curve and keeping another
 - [!] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [x] P2-13 smoke.sh and recovery.sh on the cnsa domain
-- [ ] P2-14 Phase 2 end: preflight green, push
+- [x] P2-14 Phase 2 end: preflight green, push
 - [ ] P3-01 Re-baseline every threshold on the build host
 - [ ] P3-02 Sizes for the cnsa profile and the record limit
 - [ ] P3-03 Primitive costs and in-process validation for both profiles
@@ -200,3 +200,7 @@ BLOCKED: Tried: read the task against the network environments. Fails: S26 needs
 ### P2-13 — 842efd7
 
 smoke.sh: after the network check, a project <base>-smoke-cnsa on compose.cnsa.yaml; each participant's hw status must print version 2 and the seven cnsa facts; taken down in the exit trap. recovery.sh step 7: participant-restart case on a cnsa project (parties, lanes, commands, stop/start b, same height and digest as a, still version 2). Tests: smoke_script (3) and recovery_script (2) with fake docker/hw (fake-hw prints algorithm facts, FAKE_HW_ALGS). Both scripts run for real over compose and passed (smoke: ok, recovery: ok). Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-14 — 260e0df
+
+Phase 2 end. CHANGELOG [0.4.0] extended (config keys and profiles, genesis2, Sealed2, participant params and root_alg, status/links, --algs/--ordering-alg, compose.cnsa, S22-S25, smoke/recovery). ./scripts/preflight.sh (full, background, out/logs/P2-14-preflight2.log): last line preflight: PASS (test step about 50 minutes; mutants skipped as without --full). First run failed at test: demo_runner single_topology_scenarios_are_unchanged did not know the cnsa topology; fixed in the same task. S1-S21 goldens unchanged (diff vs v0.3.0 adds only S22-S25). Push: done to origin build/2026-12-09. Not done in Phase 2 and left for review: P1-07 (sim v2 worlds; needs P2-04, which now exists) with P1-08/P1-09/P1-11 skipped, and P2-12 (S26 needs per-domain settings in the network environments); NOT_YET_BUILT still holds S26. Manual check: none; covered by ./scripts/preflight.sh
