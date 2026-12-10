@@ -4,7 +4,8 @@
 # Runs every scenario over compose (stopping if one fails), renders the figures into
 # out/evidence/figures/, runs the full benchmark n times
 # (default three) keeping each results.json, reduces the runs to a median, regenerates
-# docs/bench/RESULTS.md with the runs side by side, and resolves the twenty evidence slots.
+# docs/bench/RESULTS.md with the runs side by side, writes the two comparison tables
+# (profiles and after-quantum-day) as Markdown and CSV, and resolves the twenty evidence slots.
 # With --write-baselines it also writes the full-run baselines, and the sizes, of
 # docs/bench/thresholds.toml from the median; without it that file is never touched.
 # Exits non-zero if any step fails or a slot is empty. Not a verify command, not a preflight
@@ -81,6 +82,9 @@ done
 echo "evidence: median of $runs runs" >&2
 hw_bench median --runs "${run_files[@]}" -o "$out/bench/median.json"
 hw_bench report --median "$out/bench/median.json" --runs "${run_files[@]}" --out docs/bench/RESULTS.md
+
+# The two comparison tables, from the median only, as Markdown and as CSV.
+hw_bench profiles --median "$out/bench/median.json" --runs "${run_files[@]}" --out "$out"
 
 commit="${HW_GIT_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}"
 docker_version="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"

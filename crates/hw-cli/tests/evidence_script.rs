@@ -309,6 +309,40 @@ fn evidence_copies_the_figures() {
 }
 
 #[test]
+fn evidence_exports_both_tables_as_markdown_and_csv() {
+    let c = checkout();
+    let o = c.run(&["--runs", "2"], &[]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    for name in [
+        "profiles.md",
+        "profiles.csv",
+        "after-quantum-day.md",
+        "after-quantum-day.csv",
+    ] {
+        assert_eq!(
+            c.read(&format!("out/evidence/{name}")).trim(),
+            format!("fake {name}")
+        );
+    }
+    // The tables come from the median and the runs, after the median is made.
+    let calls = c.calls();
+    let median = calls.iter().position(|l| l.contains("-- median")).unwrap();
+    let profiles = calls
+        .iter()
+        .position(|l| l.contains("-- profiles"))
+        .expect("the profiles command ran");
+    assert!(median < profiles, "{calls:?}");
+    assert!(calls[profiles].contains("--median out/evidence/bench/median.json"));
+    assert!(calls[profiles].contains("out/evidence/bench/run-1.json"));
+    assert!(calls[profiles].contains("out/evidence/bench/run-2.json"));
+    // A failing export fails the run and leaves no slots.
+    let c = checkout();
+    let o = c.run(&[], &[("FAKE_HW_BENCH_FAIL", "profiles")]);
+    assert!(!o.status.success());
+    assert!(!c.exists("out/evidence/slots.json"));
+}
+
+#[test]
 fn script_starts_with_strict_mode() {
     let t = std::fs::read_to_string(repo_root().join("scripts/evidence.sh")).unwrap();
     assert_eq!(t.lines().next(), Some("#!/usr/bin/env bash"));

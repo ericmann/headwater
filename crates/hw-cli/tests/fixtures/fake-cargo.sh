@@ -96,6 +96,12 @@ if [ "${1:-}" = "run" ] && [[ " $* " == *" hw-bench "* ]]; then
         echo "fake $sub" > "$dest"
       fi
       ;;
+    profiles)
+      if [ -n "$dest" ]; then
+        mkdir -p "$dest"
+        for f in profiles.md profiles.csv after-quantum-day.md after-quantum-day.csv; do echo "fake $f" > "$dest/$f"; done
+      fi
+      ;;
     evidence)
       if [ -n "$dest" ]; then
         mkdir -p "$dest"

@@ -9,7 +9,7 @@ use hw_bench::e2e::{HttpFeed, Rig};
 use hw_bench::median::{Median, reduce};
 use hw_bench::model::Results;
 use hw_bench::reassign::HttpRig;
-use hw_bench::report::{render, render_side_by_side};
+use hw_bench::report::{profile_tables, render, render_side_by_side};
 use hw_bench::thresholds::{Thresholds, rewrite_only};
 use hw_bench::{
     E2eSelection, config_from_env, load_results, results_path, run_domain_scaling,
@@ -100,6 +100,19 @@ enum Cmd {
         #[arg(long, num_args = 1..)]
         runs: Vec<PathBuf>,
         /// The Markdown file to write.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Write the profile comparison table and the after-quantum-day table, as Markdown and CSV.
+    Profiles {
+        /// The `median.json` of the runs.
+        #[arg(long)]
+        median: PathBuf,
+        /// The results files of the runs the median reduces.
+        #[arg(long, num_args = 1..)]
+        runs: Vec<PathBuf>,
+        /// The directory to write `profiles.md`, `profiles.csv`, `after-quantum-day.md` and
+        /// `after-quantum-day.csv` into.
         #[arg(long)]
         out: PathBuf,
     },
@@ -325,6 +338,19 @@ fn run(cli: &Cli) -> Result<(), String> {
                 docker_version,
             })?;
             hw_bench::evidence::write(out, &evidence)?;
+            println!("wrote {}", out.display());
+            Ok(())
+        }
+        Cmd::Profiles { median, runs, out } => {
+            let text = std::fs::read_to_string(median)
+                .map_err(|e| format!("read {}: {e}", median.display()))?;
+            let median =
+                Median::from_json(&text).map_err(|e| format!("{}: {e}", median.display()))?;
+            let runs: Vec<Results> = runs
+                .iter()
+                .map(|p| read_results(p))
+                .collect::<Result<_, _>>()?;
+            hw_bench::evidence::write_profile_tables(out, &profile_tables(&median, &runs))?;
             println!("wrote {}", out.display());
             Ok(())
         }
