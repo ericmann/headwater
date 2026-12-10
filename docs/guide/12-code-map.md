@@ -8,8 +8,8 @@ The workspace is `crates/*`. Dependencies go one way: `hw-types` is imported by 
 
 | Crate | Responsibility | Entry points | May import |
 |---|---|---|---|
-| `crates/hw-types/` | The vocabulary: identifiers, algorithm ids, domain-separation tags, the canonical encoding, every record, batch and genesis structure, the rejection codes and the configuration | `canon::Writer`, `canon::Reader`, `alg::AlgId`, `tags::ALL`, `reject::Reject`, `reject::Outcome`, `records::Envelope`, `batch::Batch`, `genesis::Genesis`, `config::Config` | no workspace crate |
-| `crates/hw-crypto/` | The only crate that names a cryptographic library: hashing, the root, lane and seal schemes behind traits, the single-use key derivation | `hash::h`, `registry::root_scheme`, `registry::lane_scheme`, `registry::seal`, `lane_key::derive_lane_key`, `lane_key::commit`, `random` | `hw-types` |
+| `crates/hw-types/` | The vocabulary: identifiers, algorithm ids, domain-separation tags, the canonical encoding, every record, batch and genesis structure (both genesis versions and the `DomainParams` view), the rows, roles and profiles of the algorithm table, the rejection codes and the configuration | `canon::Writer`, `canon::Reader`, `alg::AlgId`, `tags::ALL`, `reject::Reject`, `reject::Outcome`, `records::Envelope`, `batch::Batch`, `genesis::Genesis`, `genesis::Genesis2`, `genesis::DomainParams`, `alg::Profile`, `config::Config` | no workspace crate |
+| `crates/hw-crypto/` | The only crate that names a cryptographic library: hashing, the root, lane and seal schemes behind traits, the single-use key derivation | `hash::h`, `registry::root_scheme`, `registry::lane_scheme`, `registry::seal`, `registry::seal2`, `registry::attestor`, `registry::verify_attestation`, `registry::governance_scheme`, `lane_key::derive_lane_key`, `lane_key::commit`, `random` | `hw-types` |
 | `crates/hw-contracts/` | The template trait, the registry and the authority-set interpreter, and the built-in templates `Iou`, `Treasury`, `Proposal` and `Swap` | `template::Template`, `template::Choice`, `registry::Registry`, `interpreter::interpret` | `hw-types` |
 | `crates/hw-ledger/` | The pure ledger: state, every validity rule, batches, the Merkle tree, evidence domain links, reassignment, and the client-side signing helpers. It reads no clock and no randomness | `apply::apply`, `batch::build_batch`, `batch::verify_and_replay`, `evidence::verify_evidence`, `digest::state_digest`, `links::apply_domain_link`, `reassign::interpret`, `build` | `hw-types`, `hw-crypto`, `hw-contracts` |
 | `crates/hw-sequencer/` | The ordering service as a library and a binary: it queues envelopes, assigns record time, builds and attests batches, logs them and serves them over HTTP. It decides no validity | `core::Sequencer`, `boot::load_config`, `clock`, `log::BatchLog`, `http` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger` |
@@ -20,6 +20,8 @@ The workspace is `crates/*`. Dependencies go one way: `hw-types` is imported by 
 | `crates/hw-sim/` | The deterministic simulation: a seeded workload, injected faults and invariant checks against an in-memory network of one or several domains | `runner::run`, `world::World`, `workload::Generator`, `faults`, `invariants`, `oracle` | `hw-types`, `hw-crypto`, `hw-contracts`, `hw-ledger`, `hw-sequencer`, `hw-participant` |
 
 Rules about these boundaries are checked: `scripts/check-deps.sh` checks the direction and that no cryptographic crate is named outside `crates/hw-crypto/`, and a line-pattern constraint keeps clocks, randomness, hash collections and the file system out of `hw-types`, `hw-ledger` and `hw-contracts`. `hw_ledger::apply` is the only place a validity decision is made: the sequencer and the participant call it and re-implement no rule.
+
+The schemes added for 0.4 sit beside the earlier ones in `crates/hw-crypto/src/`: P-384 lanes in `ecdsa_p384.rs`, the version-2 sealing schemes in `seal2.rs`, and the larger ML-DSA parameter set in `mldsa.rs`. Which schemes a role may use is a question for `crates/hw-types/src/alg.rs`, and which of them a domain accepts is a question for `DomainParams`; the other crates ask those two and name no algorithm of their own.
 
 ## Dependency graph
 
@@ -106,6 +108,8 @@ For `PROTO §14` to `PROTO §16` the ledger side is two files: `crates/hw-ledger
 | 15.4 Why this is safe | `crates/hw-ledger/src/reassign.rs` | `proves_refusal` |
 | 15.5 In transit | `crates/hw-participant/src/reassign/mod.rs` | `resume_reassignments` |
 | 16 Quantum day across domains | `crates/hw-ledger/src/reassign.rs` | `post_quantum_here` |
+
+The rows for `DomainParams`, `E_ALGORITHM`, retirement, the effective quantum day and `DomainLink2` are the 0.4 additions: each starts where a domain's algorithm set is read or enforced. Both genesis versions produce a `DomainParams`, and the ledger reads only that. `delegation_alg_ok` is the delegation check; the registration check is in `apply_registration`. `retired_at` is what rule 11, a new `Chain` delegation and step 6 of an assign ask, and `quantum_day_effective` is true once every accepted classical algorithm is retired. See `22-profiles-and-algorithm-sunset.md`.
 
 Section 13 has no code of its own. The test named in the last row checks that every limitation of `PROTO §13` is stated in the README.
 

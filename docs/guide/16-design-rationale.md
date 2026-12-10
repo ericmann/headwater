@@ -1,6 +1,6 @@
 # Design rationale
 
-This page records the decisions a reader would otherwise question, each with the alternative that was rejected and why, the protocol section that fixes the rule and the scenario or test that shows it. It explains choices made in `PROTO §3` (algorithms), `PROTO §4.2` (delegations), `PROTO §6.1` and `PROTO §6.2` (submission rules and pipelining), `PROTO §9` (quantum day), `PROTO §10` (contracts), `PROTO §14.2` (domain links) and `PROTO §15` (reassignment). It states no rule: where a rule is named, `docs/protocol.md` is the text that fixes it, and where the page gives a reason, the reason is the design's, not the protocol's.
+This page records the decisions a reader would otherwise question, each with the alternative that was rejected and why, the protocol section that fixes the rule and the scenario or test that shows it. It explains choices made in `PROTO §3` (algorithms), `PROTO §4.2` (delegations), `PROTO §6.1` and `PROTO §6.2` (submission rules and pipelining), `PROTO §9` (quantum day), `PROTO §10` (contracts), `PROTO §12` (genesis), `PROTO §14.2` (domain links) and `PROTO §15` (reassignment). It states no rule: where a rule is named, `docs/protocol.md` is the text that fixes it, and where the page gives a reason, the reason is the design's, not the protocol's.
 
 ## A link is consumed when it is sequenced, whatever the outcome
 
@@ -100,3 +100,31 @@ This page records the decisions a reader would otherwise question, each with the
 - Rejected alternative: keep the progress of a move in memory, or record a step after the ledger has answered.
 - Why: between the unassign and the assign the contract is active nowhere, and a participant that forgot it was moving one would leave it there. Writing first means a restart finds every move that may have been sent. Sending a step twice is harmless, because the target decides a reassignment once (`PROTO §15.4`).
 - Shown by: `journal_is_fsynced_before_each_submission_it_depends_on` in `crates/hw-participant/tests/reassign.rs`; `restart_resumes_and_the_assign_is_accepted_exactly_once` in `crates/hw-participant/tests/reassign_restart.rs`; scenario S17.
+
+## An identifier names a role and a scheme
+
+- Decision: each algorithm identifier is one row of the table in `PROTO §3`, a scheme in one role. `ml-dsa-65` is row 1 as a party root and row 11 as a `Static` lane, and each of the ordering and governance roles has rows of its own.
+- Rejected alternative: one identifier per scheme, with the role implied by the field that holds it.
+- Why: an identifier appears in hashed bytes, so the numbers are fixed once. A row per role lets a genesis list exactly what it accepts for each role, and lets the ledger ask whether a row is accepted without a second question about what it may be used for. A new row takes the next unused index and no existing index changes.
+- Shown by: `every_row_has_its_protocol_role_and_sizes` in `crates/hw-types/tests/vocab.rs`.
+
+## The genesis version is outside its bytes
+
+- Decision: no field of a genesis says which version it is. Version 1 and version 2 are told apart by the route that serves them (`GET /v1/genesis` and `GET /v1/genesis2`), by the file name (`genesis.bin` and `genesis2.bin`) and by the hash tag of the domain id. `PROTO §12`.
+- Rejected alternative: a version number as the first field of the record.
+- Why: a version-1 genesis already has a domain id, which is the hash of its bytes. Adding a field would change those bytes and so the id of every domain already running.
+- Shown by: `v1_genesis_keeps_its_bytes_and_domain_id` in `crates/hw-ledger/tests/version_freeze.rs`; `v2_id_differs_from_the_v1_id_of_the_same_shared_fields` in `crates/hw-ledger/tests/genesis2_vectors.rs`.
+
+## A version-1 genesis keeps its quantum-day acceptance
+
+- Decision: on a version-1 genesis a quantum-day record names both `p256` and `ed25519`, and any other list is `E_MALFORMED`. The per-algorithm conditions of `PROTO §9`, and so the sunset, apply on a version-2 genesis. This is a choice of this build.
+- Rejected alternative: apply the per-algorithm conditions to a version-1 genesis too.
+- Why: a domain that is already running was started under the earlier acceptance, and its batch log must replay to the same outcomes. A record that was rejected before and accepted now would change them.
+- Shown by: `v1_record_naming_one_alg_is_e_malformed` in `crates/hw-ledger/tests/retirement.rs`; `batches_0_3_log_replays_to_its_committed_digests` in `crates/hw-ledger/tests/replay_0_3.rs`.
+
+## An assign on a retired lane is refused and recorded
+
+- Decision: this build refuses an `Assign` authorized on a lane whose algorithm is retired on the target, and records `Refused`, as it does for an effective quantum day. It is a reading of step 6 of `PROTO §15.2` that the protocol does not state.
+- Rejected alternative: leave the assign to the other rules. `PROTO §6.1` exempts an `Assign` from rule 11, so it would be accepted while some other classical algorithm is still in service.
+- Why: a retired algorithm should authorize nothing more on that domain. A bare rejection would leave the reassignment undecided, and the source could not safely take the contract back; recording the refusal lets it reclaim.
+- Shown by: `rule_15_2_06_assign_on_a_retired_lane_is_refused_and_reclaimable` in `crates/hw-ledger/tests/reassign_assign.rs`.

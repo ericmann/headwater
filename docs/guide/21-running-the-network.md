@@ -6,19 +6,19 @@ For a single domain, and for the configuration keys, routes and commands in full
 
 ## The topology
 
-`deploy/compose.network.yaml` runs three domains and three participants on one bridge network. A **tributary domain** belongs to one group; a **shared domain** is one that several groups link to ([domains and links](17-domains-and-links.md)).
+`deploy/compose.network.yaml` runs three domains and three participants on one bridge network. A **tributary domain** belongs to one group; a **confluence** is one that several groups link to, and with its tributary domains it makes a **watershed** ([domains and links](17-domains-and-links.md)).
 
 | Service | Role |
 |---|---|
 | `sequencer-coop` | The ordering service of the tributary domain `coop` |
 | `sequencer-bank` | The ordering service of the tributary domain `bank` |
-| `sequencer-main` | The ordering service of the shared domain `main` |
+| `sequencer-main` | The ordering service of the confluence `main` |
 | `participant-a` | Follows `coop` and `main`. In the network scenarios it serves parties CU and M |
 | `participant-b` | Follows `bank` and `main`. It serves parties BK and K |
 | `participant-c` | Follows `main` only |
 | `demo` | A one-shot runner. It mounts every domain's governance keys, and runs only when asked |
 
-Each sequencer gets its domain label from `HW_DOMAIN_LABEL` (`domain.label`), writes its genesis on first start and creates its own governance member keys in its own volume. The three domains have three ids, three sets of members and three record times.
+Each sequencer gets its domain label from `HW_DOMAIN_LABEL` (`domain.label`), writes its genesis on first start and creates its own governance member keys in its own volume. The three domains have three ids, three sets of members and three record times. All three write a version-1 genesis, so they accept the same algorithms. A network of mixed profiles is possible (`22-profiles-and-algorithm-sunset.md`), and no compose file or scenario in this build runs one.
 
 Links are not part of any genesis. A fresh network has none, and moves nothing until governance records them.
 
@@ -144,7 +144,7 @@ cargo run -p hw-cli --bin hw -- demo S18 --in-process
 |---|---|---|
 | S13 | One identity on several domains, lanes bound to one | network |
 | S14 | Links are a governance decision | network |
-| S15 | A contract moves from a tributary to the shared domain | network |
+| S15 | A contract moves from a tributary to the confluence | network |
 | S16 | A reassignment cannot be forged, replayed or bent | network |
 | S17 | The participant finishes a reassignment across a restart | network, compose only |
 | S18 | The settlement above | network |

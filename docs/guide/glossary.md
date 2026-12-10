@@ -16,7 +16,7 @@ The command that makes an unassigned contract active on the target domain, carry
 
 ### attestation
 
-The ordering key's ML-DSA-65 signature over the hash of a batch header (`PROTO §8`).
+The ordering key's signature over the hash of a batch header, under the domain's ordering algorithm (`PROTO §8`).
 
 ### authority set
 
@@ -48,7 +48,7 @@ A named action of a template, with controllers, a consuming flag and a body (`PR
 
 ### classical
 
-The algorithms `p256` and `ed25519`: those a quantum computer is assumed to break (`PROTO §3`).
+The algorithms `p256`, `ed25519` and `p384`: those a quantum computer is assumed to break (`PROTO §3`).
 
 ### command
 
@@ -88,7 +88,7 @@ A mismatch between what a batch says and what a participant computes by replayin
 
 ### domain
 
-One ledger instance. Its id is `H("hw/domain/v1", canonical Genesis)`; every delegation and submission names it so that nothing signed for one domain is valid in another (`PROTO §12`).
+One ledger instance. Its id is `H("hw/domain/v1", canonical Genesis)`, or `H("hw/domain/v2", canonical Genesis2)` for a version-2 genesis; every delegation and submission names it so that nothing signed for one domain is valid in another (`PROTO §12`).
 
 ### domain link
 
@@ -100,7 +100,7 @@ The ASCII string that starts every hash input, so that a hash computed for one p
 
 ### ECDSA
 
-The elliptic-curve signature scheme used on curve P-256 for `p256` lanes. A quantum computer is assumed to break it, which is why a lane key is single-use (`PROTO §3`).
+The elliptic-curve signature scheme used on curve P-256 for `p256` lanes and on curve P-384 for `p384` lanes. A quantum computer is assumed to break it, which is why a lane key is single-use (`PROTO §3`).
 
 ### Ed25519
 
@@ -108,7 +108,7 @@ The elliptic-curve signature scheme used for `ed25519` lanes. Classical, like EC
 
 ### effective time
 
-The record time at which a quantum day takes effect. A quantum day is effective at `t` when an accepted record has an effective time at or before `t` (`PROTO §9`).
+The record time a quantum-day record names, from which the algorithms it names are retired. A quantum day is effective at `t` when every classical algorithm the domain accepts is retired at `t` (`PROTO §9`).
 
 ### entry
 
@@ -140,11 +140,11 @@ A set of independently governed domains that synchronize only through the links 
 
 ### genesis
 
-The record that fixes a domain: its label, the ordering key and algorithm, the sealing public keys, the governance keys, the governance threshold and the creation time (`PROTO §12`).
+The record that fixes a domain: its label, the ordering key and algorithm, the sealing public keys, the governance keys, the governance threshold and the creation time. A version-2 genesis also states the sealing and governance algorithms and the lists of accepted root and lane algorithms (`PROTO §12`).
 
 ### governance member
 
-The holder of one of the ML-DSA-65 keys listed in genesis. A quantum-day record or a domain link needs the signatures of at least `governance.threshold` distinct members of the domain it is ordered on (`PROTO §9`, `PROTO §14.2`).
+The holder of one of the keys listed in genesis, under the domain's governance algorithm. A quantum-day record or a domain link needs the signatures of at least `governance.threshold` distinct members of the domain it is ordered on (`PROTO §9`, `PROTO §14.2`).
 
 ### holder rule
 
@@ -184,7 +184,7 @@ The latest record time at which a submission may be sequenced, chosen by the sub
 
 ### ML-DSA
 
-The lattice-based post-quantum signature scheme of FIPS 204. `ml-dsa-65` signs attestations, governance approvals and, optionally, roots; `ml-dsa-44` signs static lanes (`PROTO §3`).
+The lattice-based post-quantum signature scheme of FIPS 204. `ml-dsa-65` and `ml-dsa-87` sign attestations, governance approvals, roots and static lanes; `ml-dsa-44` signs static lanes (`PROTO §3`).
 
 ### notice period
 
@@ -228,7 +228,7 @@ Keeping several submissions in flight on one lane, up to `lane.pipeline_depth`. 
 
 ### post-quantum
 
-Every algorithm of `PROTO §3` other than `p256` and `ed25519`.
+Every algorithm of `PROTO §3` other than `p256`, `ed25519` and `p384`.
 
 ### profile
 
@@ -236,7 +236,7 @@ A named choice of one algorithm row per role; a convenience of configuration tha
 
 ### quantum day
 
-A scheduled record time from which classical lanes stop being valid. It is set by a governance-signed record, can move while pending and is permanent once effective (`PROTO §9`).
+The state of a domain in which every classical algorithm it accepts is retired, so that no classical lane is valid. It is reached by governance-signed records, whose dates can move while pending and are permanent once effective (`PROTO §9`).
 
 ### re-anchor
 
@@ -272,7 +272,7 @@ A record, signed by the party's root key, that makes a lane `Revoked` from its r
 
 ### root key
 
-The post-quantum key that is a party's identity: `slh-dsa-sha2-128s` by default, or `ml-dsa-65` (`PROTO §3`). It signs registrations, delegations and revocations, and nothing else.
+The post-quantum key that is a party's identity: `slh-dsa-sha2-128s` by default, or `ml-dsa-65` or `ml-dsa-87`, as far as the domain accepts it (`PROTO §3`). It signs registrations, delegations and revocations, and nothing else.
 
 ### scope
 
@@ -280,7 +280,7 @@ The part of a delegation that limits what its lane may do: a list of template na
 
 ### sealed submission
 
-An envelope encrypted to the ordering service with a hybrid X25519 and ML-KEM-768 key exchange and ChaCha20-Poly1305, so that a network observer sees no revealed key before it is ordered (`PROTO §11`). It does not protect against the ordering service.
+An envelope encrypted to the ordering service with a hybrid key exchange of the domain's sealing set (`x25519+ml-kem-768` with ChaCha20-Poly1305, or `p384+ml-kem-1024` with AES-256-GCM), so that a network observer sees no revealed key before it is ordered (`PROTO §11`). It does not protect against the ordering service.
 
 ### sequencer
 
@@ -312,7 +312,7 @@ The hash-based post-quantum signature scheme of FIPS 205. `slh-dsa-sha2-128s` is
 
 ### static lane
 
-A lane that authorizes one post-quantum key (`ml-dsa-44`) for repeated use inside the window. It is how a party authorizes after a quantum day (`PROTO §4.2`).
+A lane that authorizes one post-quantum key (`ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`) for repeated use inside the window. It is how a party authorizes after a quantum day (`PROTO §4.2`).
 
 ### submission
 

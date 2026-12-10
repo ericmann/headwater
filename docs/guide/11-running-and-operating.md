@@ -54,7 +54,7 @@ The sequencer first runs `hw governance init --if-missing --out /governance` to 
 
 That is the single-domain topology. `deploy/compose.network.yaml` is the other one: three ordering services (`coop`, `bank`, `main`), three participants that each follow some of them, and a demo runner holding every domain's governance keys. It is described, with the commands that use it, in `21-running-the-network.md`. `deploy/compose.cnsa.yaml` is the third: one ordering service whose genesis is version 2 under the `cnsa` profile (`HW_ALGS_PROFILE` defaults to `cnsa` there), three participants and the demo runner; `scripts/demo.sh` uses it for a scenario that `hw demo --list` marks `cnsa`, and adds `deploy/scenarios/<id>.compose.yaml` after the topology file when that file exists.
 
-`deploy/compose.bench.yaml` adds the one-shot `bench` service and sets `HW_BENCH_ALLOW_CLASSICAL_STATIC` so that the baseline mode with a long-lived classical lane can exist. `deploy/Dockerfile` builds the one image all services share. `deploy/scenarios/` holds `default.env` and one env file per scenario that needs non-default settings (`S2.env`, `S7.env`, `S11.env`, `S12.env`, `S13.env`, `S17.env`). A value in the host environment overrides the env files.
+`deploy/compose.bench.yaml` adds the one-shot `bench` service and sets `HW_BENCH_ALLOW_CLASSICAL_STATIC` so that the baseline mode with a long-lived classical lane can exist. `deploy/Dockerfile` builds the one image all services share. `deploy/scenarios/` holds `default.env` and one env file per scenario that needs non-default settings (`S2.env`, `S7.env`, `S11.env`, `S12.env`, `S13.env`, `S17.env`, `S22.env`, `S25.env`). A value in the host environment overrides the env files.
 
 ## Configuration
 
@@ -62,9 +62,9 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 
 | key | default | meaning |
 |---|---|---|
-| `algs.root` | `slh-dsa-sha2-128s` | The root key algorithm of a new party; the alternative is `ml-dsa-65` |
-| `algs.lane` | `p256` | The classical algorithm of a `Chain` lane; the alternative is `ed25519` |
-| `algs.static_lane` | `ml-dsa-44` | The algorithm of a `Static` lane |
+| `algs.root` | `slh-dsa-sha2-128s` | The root key algorithm of a new party; the others are `ml-dsa-65` and `ml-dsa-87` |
+| `algs.lane` | `p256` | The classical algorithm of a `Chain` lane; the others are `ed25519` and `p384` |
+| `algs.static_lane` | `ml-dsa-44` | The algorithm of a `Static` lane: `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87` |
 | `batch.interval_ms` | `50` | How often the ordering service closes a batch, in milliseconds |
 | `batch.max_entries` | `2000` | The most entries in one batch |
 | `lane.pipeline_depth` | `8` | How many submissions a participant keeps in flight on one lane |
@@ -107,6 +107,16 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 | `genesis.root_algs` | `slh-dsa-sha2-128s,ml-dsa-65` | The party-root algorithms a version-2 genesis accepts, as comma-separated names; never empty |
 | `genesis.chain_algs` | `p256,ed25519` | The `Chain` lane algorithms a version-2 genesis accepts; may be empty |
 | `genesis.static_algs` | `ml-dsa-44` | The `Static` lane algorithms a version-2 genesis accepts; never empty |
+
+## Profiles
+
+`algs.profile` is `default` or `cnsa`. The profile is read first and supplies the default of every `algs.*` key and, for `cnsa`, of `genesis.version` and the three `genesis.*` lists; the TOML file and then the `HW_*` variables are applied over it, so a key set explicitly wins. `cnsa` follows the CNSA suites' signature and key-establishment choices; `H` stays SHA3-256 under both profiles (`22-profiles-and-algorithm-sunset.md`). What a running domain accepts is decided by its genesis, which is written once, and not by the configuration of a participant: a participant reads the genesis and signs and seals by it.
+
+The ordering service refuses to start, naming the key, when the configuration cannot make a genesis: for example when `genesis.version` is `1` and an algorithm that needs version 2 is asked for, or when `genesis.root_algs` is empty. It also refuses a data directory that holds both `genesis.bin` and `genesis2.bin`, or whose key files do not match its genesis. The tests are in `crates/hw-sequencer/tests/start_refusal.rs` and `boot.rs`.
+
+`hw status --participant <url>` prints the height and state digest, then `genesis_version`, `root_algs`, `chain_algs`, `static_algs`, `ordering_alg`, `governance_alg` and `seal_alg`, one `retirement=<alg> at=<time> retired=<bool>` line for each algorithm with a retirement time, and `quantum_day_effective`.
+
+An override for one scenario is a compose file `deploy/scenarios/<id>.compose.yaml`, which `scripts/demo.sh` adds after the topology file when it exists; none is committed in this build. S22 and S25 set their keys in `deploy/scenarios/S22.env` and `S25.env`, S25 on the `default` profile with `HW_GENESIS_VERSION=2` and `HW_GENESIS_CHAIN_ALGS=p256,p384`. `scripts/smoke.sh` also brings up `deploy/compose.cnsa.yaml` and checks that each participant reports version 2 and the `cnsa` algorithms, and `scripts/recovery.sh` restarts a participant on it and compares the state digests.
 
 Three debug switches share the `HW_` prefix and are not keys: `HW_DEBUG_QUEUE` makes the sequencer's pre-ordering queue readable and writable (`1` in `deploy/scenarios/S12.env` and nowhere else), `HW_DEBUG_DROP` makes a participant drop a submission it signed, which scenario S7 uses, and `HW_DEBUG_REASSIGN_PAUSE` makes a participant exit with status 75 after an unassign it started (`1` in `deploy/scenarios/S17.env` and nowhere else).
 

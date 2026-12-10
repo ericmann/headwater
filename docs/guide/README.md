@@ -28,7 +28,7 @@ This is the reference documentation for the ledger in this repository. It covers
 22. [Profiles and the algorithm sunset](22-profiles-and-algorithm-sunset.md): what a domain accepts, retirement times and the sunset of one algorithm.
 23. [Glossary](glossary.md): every term of art, one definition each.
 
-Pages 2 to 9 are the specification of one domain in prose, and pages 17 to 20 of the network. Pages 10 to 13 and 21 are for operating and judging the code. Read the glossary whenever a term is unfamiliar.
+Pages 2 to 9 are the specification of one domain in prose, pages 17 to 20 of the network, and page 22 of what a domain accepts. Pages 10 to 13 and 21 are for operating and judging the code. Read the glossary whenever a term is unfamiliar.
 
 ## The design on one page
 
@@ -40,7 +40,9 @@ Whether a submission is valid is decided by one function, `hw_ledger::apply`, ag
 
 Contracts name parties and never keys, so nothing in a contract changes when keys change (page 7). Multi-party control is a contract that counts k distinct individual authorizations; there is no threshold signature. The one scheduled event that changes how parties sign is the quantum day: governance members sign a record that fixes an effective time, after which classical submissions are rejected and parties authorize on `Static` lanes with a post-quantum key (page 8).
 
-All of the above is one **domain**: one genesis, one ordering service and one record time. Domains are federated: each is independently governed, and they synchronize only through the links their operators choose. A party keeps one root key, and so one identity, across all of them, with separate lanes on each. A **domain link** is one domain's governance accepting what a peer's ordering key attests; it points one way (page 17).
+Which algorithms these are is a property of the domain. Its genesis lists what it accepts for each role, a **profile** is only a named choice of them in configuration, and a domain can retire one classical algorithm while keeping another (page 22). The `cnsa` profile follows the CNSA suites' signature and key-establishment choices; the hash stays SHA3-256 under every profile.
+
+All of the above is one **domain**: one genesis, one ordering service and one record time. Domains are federated: each is independently governed, and they synchronize only through the links their operators choose. A party keeps one root key, and so one identity, across all of them, with separate lanes on each. A **domain link** is one domain's governance accepting what a peer's ordering key attests; it points one way. A domain several groups link to is a **confluence**, and with the tributary domains linked to it a **watershed** (page 17).
 
 A contract is active on at most one domain. It moves between two linked domains by **reassignment**: it is unassigned on the source and assigned on the target, on an evidence bundle that proves the first by the source's post-quantum attestation and by nothing classical. A target past its quantum day refuses a classically authorized move and records the refusal, and only then can the source take the contract back (pages 18 and 19).
 
@@ -52,7 +54,7 @@ What the design does not give is listed plainly: one ordering operator per domai
 |---|---|
 | The normative protocol | `docs/protocol.md` |
 | What was asked for and how it was built | `docs/SPEC.md`, `docs/PLAN.md` |
-| The scenarios S1 to S25 and what each expects | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
+| The scenarios of `docs/scenarios.md` (S1 to S25 are automated) | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
 | The HTTP APIs | `docs/api.md` |
 | The claims ledger and the measurements behind it | `docs/CLAIMS.md`, `docs/bench/` |
 | Types, the canonical encoding and every config key | `crates/hw-types/` |
