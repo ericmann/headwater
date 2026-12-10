@@ -28,7 +28,13 @@ Breaking: no
 - No new standalone figure: the algorithm-sunset figure is not built (see the review notes).
 - The explainer site under `walkthrough/` catches up with 0.3 and covers 0.4.
 - Mutation pass over the 0.4 ledger and type code (`MUTANTS_SCOPE=algorithms`, `docs/testing/mutants.md`).
-- Not in this release: the simulation has no version-2 worlds.
+- No algorithm is named outside `hw-crypto` and the algorithm table (a constraint enforces it): code asks for a role, and the version-1 rows are the role-named constants `alg::V1_*`.
+- `Genesis2` states a domain's accepted root, chain and static lane, ordering, governance and sealing rows; both genesis versions are read through one view, `DomainParams`.
+- A new rejection code, `E_ALGORITHM`, the twenty-ninth, appended: an algorithm the genesis does not list, or the wrong sealed form.
+- Each classical algorithm a domain accepts has its own retirement time: a quantum-day record may name one of them (an algorithm sunset). A quantum day is effective once every one is retired. An `Assign` authorized on a lane of a retired algorithm is refused and can be reclaimed.
+- `DomainLink2` links a peer with a version-2 genesis, and evidence from that peer is verified under its ordering algorithm.
+- The simulation runs version-2 worlds with seed-chosen algorithm sets, four new step kinds, invariants I13 and I14 with three sabotaged ledgers, and a third list of 32 seeds (`docs/testing/simulation.md`).
+- A participant no longer picks or re-anchors a lane whose algorithm a sunset has retired.
 
 ## [0.3.0]
 
