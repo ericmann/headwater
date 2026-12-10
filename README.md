@@ -93,7 +93,7 @@ docker compose -f deploy/compose.network.yaml down -v
 
 On a p256 lane the unassign is a 367-byte envelope and the assign 4319 bytes, most of which is the source domain's post-quantum attestation. <!-- claim: C-59, C-63, C-65 -->
 
-Through compose on one machine, the median time from submitting an unassign to seeing its assign accepted was 293 ms. <!-- claim: C-81 -->
+Through compose on one machine, the median time from submitting an unassign to seeing its assign accepted was 294 ms. <!-- claim: C-81 -->
 
 One domain sequenced 1050 transactions per second there and three domains 2720 in total; domains on one host share its cores, so this is not a prediction for separate hosts, and none of these is a production number. <!-- claim: C-83, C-85 -->
 

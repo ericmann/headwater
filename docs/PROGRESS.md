@@ -41,7 +41,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [!] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [x] P2-13 smoke.sh and recovery.sh on the cnsa domain
 - [x] P2-14 Phase 2 end: preflight green, push
-- [ ] P3-01 Re-baseline every threshold on the build host
+- [~] P3-01 Re-baseline every threshold on the build host
 - [ ] P3-02 Sizes for the cnsa profile and the record limit
 - [ ] P3-03 Primitive costs and in-process validation for both profiles
 - [ ] P3-04 End-to-end for both profiles; profile in median, check and evidence

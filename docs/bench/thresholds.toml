@@ -34,21 +34,21 @@ kernel = "7.0.14-linuxkit"
 memory_bytes = 24632393728
 
 [quick]
-"derivation.ed25519.keys_per_second" = 40892.30276006687
-"derivation.p256.keys_per_second" = 9803.348745504674
-"domains.1.tps" = 1402.3333333333333
-"domains.2.tps" = 2592.0
-"e2e.direct-ecdsa.tps" = 1494.6666666666667
-"e2e.direct-mldsa44.tps" = 1790.3333333333333
+"derivation.ed25519.keys_per_second" = 119047.61904761904
+"derivation.p256.keys_per_second" = 20908.840383167048
+"domains.1.tps" = 1422.3333333333333
+"domains.2.tps" = 2690.3333333333335
+"e2e.direct-ecdsa.tps" = 1483.3333333333333
+"e2e.direct-mldsa44.tps" = 1782.6666666666667
 "e2e.headwater-ed25519.tps" = 1920.0
-"e2e.headwater-p256.tps" = 1452.6666666666667
-"inprocess.direct-ecdsa.apply_per_second" = 2658.838726395511
-"inprocess.direct-mldsa44.apply_per_second" = 4543.402579634943
-"inprocess.headwater-ed25519.apply_per_second" = 9925.858305097161
-"inprocess.headwater-p256.apply_per_second" = 2258.406460722732
-"lane_sweep.headwater-p256.1.tps_per_party" = 88.22222222222223
-"lane_sweep.headwater-p256.2.tps_per_party" = 84.33333333333333
-"reassign.coop-main.round_trips_per_second" = 16.386767587344217
+"e2e.headwater-p256.tps" = 1423.0
+"inprocess.direct-ecdsa.apply_per_second" = 5565.275463743969
+"inprocess.direct-mldsa44.apply_per_second" = 13341.486760608967
+"inprocess.headwater-ed25519.apply_per_second" = 34801.01994829265
+"inprocess.headwater-p256.apply_per_second" = 5501.981387292145
+"lane_sweep.headwater-p256.1.tps_per_party" = 160.0
+"lane_sweep.headwater-p256.2.tps_per_party" = 320.0
+"reassign.coop-main.round_trips_per_second" = 16.0408774942594
 
 [sizes]
 "accumulating.2-of-3.create_bytes" = 1059
