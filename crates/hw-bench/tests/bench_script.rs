@@ -317,3 +317,40 @@ fn domain_scaling_runs_each_count_of_the_sweep_on_its_own_topology() {
         assert!(c.log().last().unwrap().ends_with("down -v"));
     }
 }
+
+/// The `env HW_BENCH_HOST_CPU=` lines the fake docker wrote for each `run`.
+fn env_log(c: &Checkout) -> Vec<String> {
+    let path = format!("{}.env", c.log.display());
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn host_cpu_is_passed_into_the_container() {
+    // A value in the host environment is passed through as it is.
+    let c = checkout();
+    assert!(
+        c.run(&["--quick"], &[("HW_BENCH_HOST_CPU", "Test CPU 9000")])
+            .status
+            .success()
+    );
+    let seen = env_log(&c);
+    assert!(!seen.is_empty());
+    assert!(
+        seen.iter()
+            .all(|l| l == "env HW_BENCH_HOST_CPU=Test CPU 9000"),
+        "{seen:?}"
+    );
+    // Without one the script looks the host's up and still passes the variable on.
+    let d = checkout();
+    assert!(d.run(&["--quick"], &[]).status.success());
+    let own = env_log(&d);
+    assert!(!own.is_empty());
+    assert!(
+        own.iter().all(|l| l != "env HW_BENCH_HOST_CPU=unset"),
+        "{own:?}"
+    );
+}

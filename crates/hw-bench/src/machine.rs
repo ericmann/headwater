@@ -44,7 +44,13 @@ fn sysctl(name: &str) -> Option<String> {
 
 /// The CPU model: `/proc/cpuinfo` where it exists, otherwise `sysctl`.
 fn cpu_model() -> Option<String> {
-    cpuinfo("model name")
+    // The host's own description, which `bench.sh` passes into the container because the
+    // container sees no CPU model; an empty value is no value.
+    std::env::var("HW_BENCH_HOST_CPU")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .or_else(|| cpuinfo("model name"))
         .or_else(|| cpuinfo("Model"))
         .or_else(|| cpuinfo("Hardware"))
         .or_else(|| sysctl("machdep.cpu.brand_string"))

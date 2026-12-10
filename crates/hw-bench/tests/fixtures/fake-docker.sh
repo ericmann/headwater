@@ -9,6 +9,8 @@
 # A `report` step writes RESULTS.md into the directory bind-mounted with -v, as the
 # real one does.
 echo "docker $*" >> "${FAKE_DOCKER_LOG:?}"
+# The host CPU description bench.sh passes into the container, as `run` would see it.
+case " $* " in *" run "*) echo "env HW_BENCH_HOST_CPU=${HW_BENCH_HOST_CPU-unset}" >> "$FAKE_DOCKER_LOG.env" ;; esac
 
 args=("$@")
 sub=""

@@ -299,3 +299,32 @@ fn old_results_without_new_fields_still_load() {
     let again = Results::from_json(&r.to_json().unwrap()).unwrap();
     assert_eq!(again, r);
 }
+
+#[test]
+fn machine_description_prefers_the_host_cpu_variable() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |cpu: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hw-bench"));
+        cmd.args(["static", "--quick", "--out"])
+            .arg(dir.path())
+            .env_remove("HW_BENCH_HOST_CPU");
+        if let Some(v) = cpu {
+            cmd.env("HW_BENCH_HOST_CPU", v);
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Results::from_json(&std::fs::read_to_string(dir.path().join("results.json")).unwrap())
+            .unwrap()
+            .machine
+            .cpu_model
+    };
+    assert_eq!(run(Some("Test CPU 9000")), "Test CPU 9000");
+    // Empty means unset: the machine's own answer, which is never empty.
+    let own = run(None);
+    assert!(!own.is_empty());
+    assert_eq!(run(Some("   ")), own);
+}

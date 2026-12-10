@@ -33,6 +33,16 @@ export HW_GIT_COMMIT
 HW_DOCKER_VERSION="${HW_DOCKER_VERSION:-$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)}"
 HW_DOCKER_VERSION="${HW_DOCKER_VERSION:-unknown}"
 export HW_DOCKER_VERSION
+# The container sees no CPU model, so the host's goes into the machine description: the
+# brand string on macOS, the `model name` of /proc/cpuinfo on Linux.
+if [ -z "${HW_BENCH_HOST_CPU:-}" ]; then
+  if command -v sysctl >/dev/null 2>&1 && sysctl -n machdep.cpu.brand_string >/dev/null 2>&1; then
+    HW_BENCH_HOST_CPU="$(sysctl -n machdep.cpu.brand_string)"
+  elif [ -r /proc/cpuinfo ]; then
+    HW_BENCH_HOST_CPU="$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -n 1)"
+  fi
+fi
+export HW_BENCH_HOST_CPU="${HW_BENCH_HOST_CPU:-}"
 
 out_dir="out/bench"
 step_flags=()
