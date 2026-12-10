@@ -26,7 +26,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-08 hw-sim: algorithm workload
 - [x] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
 - [x] P1-10 Mutation pass over the 0.4 ledger code
-- [ ] P1-11 Phase 1 end: quick preflight and soak, push
+- [x] P1-11 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Config keys and profiles
 - [x] P2-02 Sequencer: genesis version by configuration
 - [x] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
@@ -310,3 +310,7 @@ StepKind::ALGORITHM (Sunset, Reschedule, DelegateEach, UnacceptedDelegation), v2
 ### P1-09 — 8552c27
 
 I13 (check_i13), I14 (check_i14 per batch, check_i14_replay at the end), I5 by retirement; V2_SEEDS (32 primes) in tests/common; fixed_seeds v2_seed_list_holds_every_invariant (cite this for the I13/I14 claim); three sabotage tests; docs/testing/simulation.md 0.4 section with the participant defect. Verify green incl. workspace test and soak. Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-11 — e609abd
+
+Changelog 0.4 extended; sim "not in this release" line removed (R1-04: do not look for it). preflight --quick PASS (984 s), soak.sh exit 0 (243 s), kukulu_verify green. Pushed to origin/build/2026-12-09. Manual check: none; covered by ./scripts/preflight.sh
