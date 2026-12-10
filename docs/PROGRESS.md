@@ -49,7 +49,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-06 Evidence run and baselines for the 0.4 keys
 - [x] P3-07 Claims from C-86 and the README Profiles section
 - [x] P3-08 API reference and guide skeleton for 0.4
-- [~] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
+- [x] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [ ] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
 - [ ] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
 - [!] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
@@ -241,3 +241,9 @@ api.md: POST /v1/submit now names both sealed content types and the E_ALGORITHM 
 
 BLOCKED: Tried: wrote algorithm-sunset.mmd, relabelled main as "confluence", added the README row. Fails: the acceptance test figure_sources_respect_the_print_rules asserts the .mmd names equal `const FIGURES: [&str; 6]` in crates/hw-cli/tests/check_docs_script.rs (line 345), which is not in Files touched and which the stream protocol forbids editing, so any new figure fails it. Fix: add check_docs_script.rs to Files touched (or run without Stream:) and then: (1) FIGURES becomes [&str; 7] with "algorithm-sunset" after "accumulating-authorization"; (2) network-topology.mmd: `subgraph main["main: shared domain"]` -> `subgraph main["main: confluence"]`; (3) README.md row before identity-and-lanes: | `algorithm-sunset.mmd` | One domain retiring `p256` while `p384` stays in service | `22-profiles-and-algorithm-sunset.md` |; (4) algorithm-sunset.mmd, verified with that edit (test ok, check-docs.sh ok), lines: `%% One domain retires p256 and keeps p384 (PROTO 9).` / `sequenceDiagram` / `participant G as Governance members` / `participant S as Sequencer` / `participant A as Party on p256` / `participant B as Party on p384` / `G->>S: QuantumDay naming p256 only` / `S-->>G: accepted, p256 date pending` / `A->>S: Submission before the date` / `S-->>A: accepted` / `Note over S: record time passes date` / `A->>S: Submission after the date` / `S-->>A: E_QUANTUM_DAY` / `B->>S: Submission after the date` / `S-->>B: accepted`.
 Separately, pre-existing on the build branch (not from this task): kukulu_verify constraints are red: honest-transcript at crates/hw-cli/src/demo/s25.rs:107 (the pattern spans from the "S25-E1" quote to Outcome::Accepted) and no-algorithm-names-outside-table at crates/hw-cli/src/governance.rs:230 and 320, crates/hw-ledger/src/build.rs:315, crates/hw-participant/src/api.rs:253 (comments). All verify commands, including figures.sh, passed.
+
+### P3-09 — 08ce895
+
+Page 22 rewritten in full; 03 (profiles, version-2 sealing, constant-time table verbatim, new-row sizes table, H sentence) and 04 (roots/lanes by role, E_ALGORITHM rule rows, current test names) updated. guide.rs 27 pass; check-docs ok on all three. kukulu_verify: all commands green, but constraints red at the stream BASE, not from this task (docs only): no-algorithm-names-outside-table at hw-cli/src/governance.rs:230,320, hw-ledger/src/build.rs:315, hw-participant/src/api.rs:253; honest-transcript at hw-cli/src/demo/s25.rs:107. Not fixed (stream scope); a serial task must fix them.
+Interpretation: mixed-profile scenario (P2-12 blocked) described without its id (guide.rs accepts ids to the 25th); version-1 record naming one alg stated as built (E_MALFORMED), which PROTO 9 does not say; D2 marked as build reading; spike table names its auditor and was kept verbatim.
+For later: glossary entries "classical", "post-quantum", "ML-DSA", "genesis", "sealed submission", "static lane", "root key" are still 0.3 wording. Manual check: none; covered by ./scripts/preflight.sh
