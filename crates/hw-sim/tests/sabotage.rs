@@ -12,7 +12,7 @@ use hw_ledger::build::{
     approve_domain_link, approve_quantum_day, assign_command, new_domain_link, new_quantum_day,
     unassign_command,
 };
-use hw_ledger::hashes::{domain_id, reassignment_id};
+use hw_ledger::hashes::{genesis_id, reassignment_id};
 use hw_ledger::state::State;
 use hw_ledger::{Applier, Canonical};
 use hw_participant::{LaneKind, LaneRequest};
@@ -260,6 +260,7 @@ fn network_run(seed: u64, steps: u64, applier: Arc<dyn Applier>) -> Option<Strin
         parties: 3,
         fault_rate_ppm: 40_000,
         domains: 3,
+        genesis_version: 1,
     };
     let r = run(seed, &params, &Config::default(), applier, dir.path());
     r.violations.first().map(|v| v.invariant.clone())
@@ -290,7 +291,7 @@ impl Script {
         let dir = tempfile::tempdir().unwrap();
         let mut world =
             World::with_domains(9, Config::default(), 1, 3, applier, dir.path()).unwrap();
-        let ids: Vec<DomainId> = (0..3).map(|d| domain_id(world.genesis_of(d))).collect();
+        let ids: Vec<DomainId> = (0..3).map(|d| genesis_id(world.genesis_of(d))).collect();
         let party = world.node_in(0, 0).create_party("A").unwrap();
         let registration = world.node_in(0, 0).registration_bytes(&party).unwrap();
         for d in 1..3 {
@@ -336,7 +337,7 @@ impl Script {
             for peer in (0..3).filter(|p| *p != d) {
                 let mut link = new_domain_link(
                     script.ids[d],
-                    script.world.genesis_of(peer).clone(),
+                    script.world.genesis_of(peer).v1().unwrap().clone(),
                     Inbound::Any,
                     true,
                     [(d * 3 + peer) as u8; 16],

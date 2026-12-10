@@ -1221,7 +1221,7 @@ impl Generator {
                             })
                             .count()
                     };
-                    if model.quantum_day().is_none() {
+                    if model.quantum_day().is_none() && model.has_classical_algs() {
                         if open(LaneKind::Chain, false) < MAX_LANES_PER_PARTY {
                             out.push(Step::CreateLanes {
                                 party: *party,
@@ -1385,6 +1385,7 @@ impl Generator {
             }
             StepKind::ScheduleQuantumDay => {
                 if self.quantum_day_planned
+                    && model.has_classical_algs()
                     && !self.quantum_day_scheduled
                     && model.quantum_day().is_none()
                     && self.steps >= QUANTUM_DAY_MIN_STEPS

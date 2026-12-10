@@ -27,4 +27,4 @@ pub use oracle::{
 pub use rng::SimRng;
 pub use runner::{DomainLog, FaultRecord, Intent, Params, RunResult, Violation, run};
 pub use workload::{Directory, Forgery, Generator, Move, Network, Step, StepKind};
-pub use world::{SimLink, World};
+pub use world::{SimAlgs, SimLink, World, v2_algorithms};

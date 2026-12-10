@@ -31,6 +31,7 @@ fn go(seed: u64, steps: u64) -> RunResult {
             parties: 4,
             fault_rate_ppm: 0,
             domains: 1,
+            genesis_version: 1,
         },
         &Config::default(),
         Arc::new(Canonical),
@@ -205,7 +206,7 @@ fn i5_flags_a_classical_acceptance_after_the_cutover() {
 #[test]
 fn i6_flags_evidence_that_survives_a_flipped_bit() {
     let (r, _) = busy_run();
-    let pk = r.genesis.clone().unwrap().ordering_pk;
+    let pk = r.genesis.clone().unwrap().ordering_pk().to_vec();
     let batch = &r.batches[0];
     for flip in [0u64, 1, 977, 123_456, u64::MAX] {
         assert!(check_i6(batch, 0, flip, &pk).is_none(), "flip {flip}");

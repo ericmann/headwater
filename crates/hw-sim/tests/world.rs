@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use hw_ledger::Canonical;
-use hw_ledger::hashes::domain_id;
+use hw_ledger::hashes::genesis_id;
 use hw_sequencer::log::read_batches;
 use hw_sim::world::{START_MICROS, YEAR_MICROS};
-use hw_sim::{SimRng, World};
-use hw_types::canon::to_bytes;
+use hw_sim::{SimAlgs, SimRng, World, v2_algorithms};
+use hw_types::alg::{AlgId, Role};
 use hw_types::config::Config;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 fn world(seed: u64, parties: usize, dir: &std::path::Path) -> World {
@@ -72,7 +73,7 @@ fn same_seed_gives_the_same_genesis_and_first_batch() {
     let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut a = world(11, 2, d1.path());
     let mut b = world(11, 2, d2.path());
-    assert_eq!(to_bytes(a.genesis()), to_bytes(b.genesis()));
+    assert_eq!(a.genesis(), b.genesis());
     for w in [&mut a, &mut b] {
         w.node(0).create_party("A").unwrap();
         w.node(1).create_party("B").unwrap();
@@ -89,10 +90,10 @@ fn different_seeds_give_different_domains() {
     let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let a = world(1, 1, d1.path());
     let b = world(2, 1, d2.path());
-    assert_ne!(domain_id(a.genesis()), domain_id(b.genesis()));
-    assert_ne!(to_bytes(a.genesis()), to_bytes(b.genesis()));
+    assert_ne!(genesis_id(a.genesis()), genesis_id(b.genesis()));
+    assert_ne!(a.genesis(), b.genesis());
     // The ordering key differs too.
-    assert_ne!(a.genesis().ordering_pk, b.genesis().ordering_pk);
+    assert_ne!(a.genesis().ordering_pk(), b.genesis().ordering_pk());
 }
 
 #[test]
@@ -141,10 +142,10 @@ fn three_domains_have_distinct_ids_labels_and_clocks() {
     let dir = tempfile::tempdir().unwrap();
     let mut w = three(11, dir.path());
     assert_eq!(w.domains(), 3);
-    let ids: std::collections::BTreeSet<_> = (0..3).map(|d| domain_id(w.genesis_of(d))).collect();
+    let ids: std::collections::BTreeSet<_> = (0..3).map(|d| genesis_id(w.genesis_of(d))).collect();
     assert_eq!(ids.len(), 3);
     for d in 0..3 {
-        assert_eq!(w.genesis_of(d).domain_label, format!("d{d}"));
+        assert_eq!(w.genesis_of(d).label(), format!("d{d}"));
         assert_eq!(
             w.node_in(0, d).now_micros(),
             START_MICROS + d as u64 * YEAR_MICROS
@@ -152,7 +153,7 @@ fn three_domains_have_distinct_ids_labels_and_clocks() {
     }
     // A one-domain world keeps the configured label.
     let one = tempfile::tempdir().unwrap();
-    assert_eq!(world(11, 1, one.path()).genesis().domain_label, "headwater");
+    assert_eq!(world(11, 1, one.path()).genesis().label(), "headwater");
 }
 
 #[test]
@@ -181,4 +182,121 @@ fn nodes_share_one_keystore_across_domains() {
     for d in 0..3 {
         assert!(w.node_in(0, d).keystore().root(&party).is_some(), "{d}");
     }
+}
+
+fn v2_world(seed: u64, domains: usize, dir: &std::path::Path) -> World {
+    World::with_version(
+        seed,
+        Config::default(),
+        2,
+        domains,
+        2,
+        Arc::new(Canonical),
+        dir,
+    )
+    .unwrap()
+}
+
+fn ids(rows: &[AlgId]) -> Vec<u8> {
+    rows.iter().map(|a| a.to_u8()).collect()
+}
+
+#[test]
+fn v2_world_uses_its_seed_chosen_algorithms() {
+    // Seeds are taken in order until the sample has built a domain on each ordering and
+    // sealing row, one with a `Chain` row and one with none.
+    let mut orderings = BTreeSet::new();
+    let mut seals = BTreeSet::new();
+    let mut chainless = BTreeSet::new();
+    for seed in 1..40u64 {
+        let chosen = v2_algorithms(seed, 2);
+        let new = chosen.iter().any(|a| {
+            !orderings.contains(&a.ordering)
+                || !seals.contains(&a.seal)
+                || !chainless.contains(&a.chains.is_empty())
+        });
+        if !new {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = v2_world(seed, 2, dir.path());
+        for (d, a) in chosen.iter().enumerate() {
+            orderings.insert(a.ordering);
+            seals.insert(a.seal);
+            chainless.insert(a.chains.is_empty());
+            let g = w.genesis_of(d).v2().expect("a version-2 genesis");
+            assert_eq!(g.root_algs, ids(&a.roots), "seed {seed} d{d}");
+            assert_eq!(g.chain_algs, ids(&a.chains), "seed {seed} d{d}");
+            assert_eq!(g.static_algs, ids(&a.statics), "seed {seed} d{d}");
+            assert_eq!(g.ordering_alg, a.ordering.to_u8());
+            assert_eq!(g.governance_alg, a.governance.to_u8());
+            assert_eq!(g.seal_alg, a.seal.to_u8());
+        }
+        // A participant opened on it, sealing by the genesis, follows its sequencer.
+        let party = w
+            .node_in(0, 1)
+            .create_party_with("A", Some(chosen[0].shared_root))
+            .unwrap();
+        w.tick_in(1).unwrap().unwrap();
+        w.sync_all().unwrap();
+        let batches = w.batches_of(1);
+        assert_eq!(batches[0].entries[0].outcome, 0, "seed {seed}");
+        assert!(w.node_in(1, 1).state().parties.contains_key(&party));
+        assert_eq!(w.node_in(1, 1).health().1, batches[0].header.state_digest);
+        // And the sequencer restarts from its log under the same keys.
+        w.restart_sequencer_of(1).unwrap();
+        assert_eq!(w.batches_of(1), batches);
+        if orderings.len() == 2 && seals.len() == 2 && chainless.len() == 2 {
+            return;
+        }
+    }
+    panic!("the sample never covered every row: {orderings:?} {seals:?} {chainless:?}");
+}
+
+fn of_role(role: Role) -> BTreeSet<AlgId> {
+    AlgId::ALL
+        .into_iter()
+        .filter(|a| a.role() == role)
+        .collect()
+}
+
+#[test]
+fn v2_subsets_follow_the_documented_rules() {
+    let quick: BTreeSet<AlgId> = [AlgId::MlDsa65, AlgId::MlDsa87].into_iter().collect();
+    let mut seen: Vec<SimAlgs> = Vec::new();
+    for seed in 0..500u64 {
+        let all = v2_algorithms(seed, 3);
+        assert_eq!(all, v2_algorithms(seed, 3), "seed {seed}");
+        // A domain's choice does not depend on how many domains follow it.
+        assert_eq!(all[..1], v2_algorithms(seed, 1)[..], "seed {seed}");
+        for a in &all {
+            assert_eq!(a.shared_root, all[0].shared_root);
+            assert!(a.roots.contains(&a.shared_root), "seed {seed}");
+            assert!(a.roots.iter().all(|r| quick.contains(r)), "seed {seed}");
+            let chains = of_role(Role::ChainLane);
+            assert!(a.chains.iter().all(|c| chains.contains(c)));
+            let statics = of_role(Role::StaticLane);
+            assert!(!a.statics.is_empty(), "seed {seed}");
+            assert!(a.statics.iter().all(|s| statics.contains(s)));
+            for list in [&a.roots, &a.chains, &a.statics] {
+                assert!(list.windows(2).all(|w| w[0] < w[1]), "{list:?}");
+            }
+            assert!(of_role(Role::Ordering).contains(&a.ordering));
+            assert!(of_role(Role::Governance).contains(&a.governance));
+            assert!(of_role(Role::Seal).contains(&a.seal));
+        }
+        seen.extend(all);
+    }
+    // Every row of every role is drawn somewhere, and a domain with no `Chain` row.
+    let union = |f: &dyn Fn(&SimAlgs) -> Vec<AlgId>| -> BTreeSet<AlgId> {
+        seen.iter().flat_map(f).collect()
+    };
+    assert_eq!(union(&|a| a.roots.clone()), quick);
+    assert_eq!(union(&|a| a.chains.clone()), of_role(Role::ChainLane));
+    assert_eq!(union(&|a| a.statics.clone()), of_role(Role::StaticLane));
+    assert_eq!(union(&|a| vec![a.ordering]), of_role(Role::Ordering));
+    assert_eq!(union(&|a| vec![a.governance]), of_role(Role::Governance));
+    assert_eq!(union(&|a| vec![a.seal]), of_role(Role::Seal));
+    assert!(seen.iter().any(|a| a.chains.is_empty()));
+    assert!(seen.iter().any(|a| a.chains.len() == 3));
 }

@@ -5,8 +5,8 @@
 
 use crate::faults::{AssignFault, Fault, FaultPlan};
 use crate::invariants::{
-    DecisionBook, IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6, check_i7,
-    check_i9, check_i12,
+    DecisionBook, IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6_under,
+    check_i7, check_i9, check_i12,
 };
 use crate::model::{LaneKind, Model, ModelContract, reassignment_id, reclaimed_id};
 use crate::oracle::{Expect, expect};
@@ -18,19 +18,20 @@ use hw_contracts::proposal::{Action, MemberArg, RenewArg};
 use hw_contracts::swap::{ByArg, SwapArgs};
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_ledger::build::{
-    ChainSigner, approve_domain_link, approve_quantum_day, assign_command, commitment_at,
-    new_domain_link, new_quantum_day, new_submission, reclaim_command, unassign_command,
+    ChainSigner, approve_domain_link, approve_domain_link2, approve_quantum_day, assign_command,
+    commitment_at, new_domain_link, new_domain_link2, new_quantum_day, new_submission,
+    reclaim_command, unassign_command,
 };
-use hw_ledger::hashes::domain_id;
-use hw_ledger::state::genesis_state;
+use hw_ledger::hashes::genesis_id;
+use hw_ledger::state::genesis_state_of;
 use hw_ledger::{Applier, State};
 use hw_participant::{LaneKind as PartyLaneKind, LaneRequest, NodeError, SubmitError};
-use hw_types::alg::{self, AlgId};
+use hw_types::alg::{AlgId, Role};
 use hw_types::batch::Batch;
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, DomainParams};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{Command, Envelope, Inbound};
 use hw_types::reject::Outcome;
@@ -46,6 +47,8 @@ const WORKLOAD_STREAM: u64 = 1_000_000;
 const TIMING_STREAM: u64 = 1_000_001;
 const SIGNING_STREAM: u64 = 1_000_002;
 const INVARIANT_STREAM: u64 = 1_000_003;
+/// The algorithm a step uses on a version-2 domain; a version-1 run draws nothing here.
+const ALGORITHM_STREAM: u64 = 1_000_004;
 /// A command is sequenced within this many batch intervals of the time it was issued.
 const GUARD_INTERVALS: u64 = 3;
 /// Extra drain rounds beyond what `submit.max_sequencing_ms` needs.
@@ -68,6 +71,8 @@ pub struct Params {
     pub fault_rate_ppm: u32,
     /// Domains in the world; each step acts on one of them.
     pub domains: usize,
+    /// The genesis version of every domain: 1 or 2.
+    pub genesis_version: u8,
 }
 
 impl Params {
@@ -77,6 +82,7 @@ impl Params {
             parties: config.sim.parties as usize,
             fault_rate_ppm: config.sim.fault_rate_ppm,
             domains: config.sim.domains as usize,
+            genesis_version: 1,
         }
     }
 }
@@ -118,7 +124,7 @@ pub struct Violation {
 /// One domain's genesis and the batches its sequencer built.
 #[derive(Clone, Debug)]
 pub struct DomainLog {
-    pub genesis: Genesis,
+    pub genesis: DomainGenesis,
     pub batches: Vec<Batch>,
 }
 
@@ -133,7 +139,7 @@ pub struct RunResult {
     pub faults: Vec<FaultRecord>,
     pub violations: Vec<Violation>,
     /// What the run was built from, for replaying its log.
-    pub genesis: Option<Genesis>,
+    pub genesis: Option<DomainGenesis>,
     pub config: Config,
     /// Which submission a participant sent again in place of which.
     pub resubmitted: std::collections::BTreeMap<SubmissionId, SubmissionId>,
@@ -217,6 +223,9 @@ struct Runner {
     timing: SimRng,
     signing: SimRng,
     checks: SimRng,
+    choices: SimRng,
+    /// Each domain's genesis decisions.
+    params: Vec<DomainParams>,
     plan: FaultPlan,
     current_step: Option<u64>,
     applier: Arc<dyn Applier>,
@@ -264,16 +273,30 @@ pub fn run(
         config: config.clone(),
     };
     let domains = params.domains.max(1);
-    let built = World::with_domains(
+    let built = World::with_version(
         seed,
         config.clone(),
         params.parties,
         domains,
+        params.genesis_version,
         applier.clone(),
         dir,
-    );
-    let mut world = match built {
-        Ok(w) => w,
+    )
+    .and_then(|w| {
+        // The ledger and the model of each domain, from its genesis alone.
+        let views = (0..domains)
+            .map(|d| {
+                let genesis = w.genesis_of(d);
+                let decided = genesis.params().map_err(|e| e.to_string())?;
+                let ledger = genesis_state_of(genesis, w.config()).map_err(|e| e.to_string())?;
+                let model = Model::for_genesis(genesis.version(), &genesis.canonical_bytes())?;
+                Ok((decided, ledger, model))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok((w, views))
+    });
+    let (mut world, views) = match built {
+        Ok(b) => b,
         Err(e) => {
             result.violations.push(Violation {
                 invariant: "setup".into(),
@@ -289,24 +312,27 @@ pub fn run(
     let guard = GUARD_INTERVALS
         .saturating_mul(world_config.batch.interval_ms)
         .saturating_mul(MICROS_PER_MS);
-    let nets = (0..domains)
-        .map(|d| {
+    let decided: Vec<DomainParams> = views.iter().map(|v| v.0.clone()).collect();
+    let nets = views
+        .into_iter()
+        .enumerate()
+        .map(|(d, (_, ledger, model))| {
             let mut dir = Directory::new(params.parties);
             dir.set_now(world.node_in(0, d).now_micros());
             dir.set_guard(guard);
             Net {
-                model: Model::new(),
+                model,
                 dir,
                 generator: Generator::new(&mut work, &world_config),
                 book: IndexBook::new(),
                 observed: 0,
                 seq_restart_pending: false,
-                ledger: genesis_state(world.genesis_of(d), &world_config),
+                ledger,
             }
         })
         .collect();
     let ids = (0..domains)
-        .map(|d| domain_id(world.genesis_of(d)))
+        .map(|d| genesis_id(world.genesis_of(d)))
         .collect();
     let mut runner = Runner {
         nets,
@@ -320,6 +346,8 @@ pub fn run(
         timing: SimRng::new(seed, TIMING_STREAM),
         signing: SimRng::new(seed, SIGNING_STREAM),
         checks: SimRng::new(seed, INVARIANT_STREAM),
+        choices: SimRng::new(seed, ALGORITHM_STREAM),
+        params: decided,
         plan: FaultPlan::new(
             seed,
             params.fault_rate_ppm,
@@ -624,7 +652,8 @@ impl Runner {
                 return Ok(again);
             }
             AssignFault::QuantumDayBetween => {
-                if self.nets[self.at].model.quantum_day().is_some() {
+                let model = &self.nets[self.at].model;
+                if model.quantum_day().is_some() || !model.has_classical_algs() {
                     return Ok(step);
                 }
                 let wait = self
@@ -1113,10 +1142,11 @@ impl Runner {
             Step::RegisterParty { node } => {
                 self.parties_made += 1;
                 let label = format!("p{}", self.parties_made);
+                let root = self.choose_root();
                 let id = self
                     .world
                     .node_in(*node, self.at)
-                    .create_party(&label)
+                    .create_party_with(&label, root)
                     .map_err(|e| Failure::Other(e.to_string()))?;
                 self.nets[self.at].dir.assign(id, *node);
                 Ok(Vec::new())
@@ -1129,8 +1159,10 @@ impl Runner {
             } => {
                 let node = self.host(party)?;
                 let now = self.world.node_in(node, self.at).now_micros();
+                let alg = self.choose_lane_alg(*kind);
                 let request = LaneRequest {
                     count: *count,
+                    alg,
                     kind: Some(match kind {
                         LaneKind::Chain => PartyLaneKind::Chain,
                         LaneKind::Static => PartyLaneKind::Static,
@@ -1331,6 +1363,39 @@ impl Runner {
         }
     }
 
+    /// On a version-2 world, a root row every domain accepts, so that the party can be
+    /// relayed anywhere; none (the participant's default) on a version-1 world.
+    fn choose_root(&mut self) -> Option<AlgId> {
+        let first = self.params.first()?;
+        if first.version == 1 {
+            return None;
+        }
+        let shared: Vec<AlgId> = first
+            .root_algs
+            .iter()
+            .copied()
+            .filter(|a| !a.is_slow_to_sign())
+            .filter(|a| self.params.iter().all(|p| p.accepts(Role::Root, *a)))
+            .collect();
+        let at = self.choices.below(shared.len() as u64) as usize;
+        shared.get(at).copied()
+    }
+
+    /// On a version-2 domain, one of the lane rows of `kind` it accepts; none (the
+    /// participant's default) on a version-1 domain.
+    fn choose_lane_alg(&mut self, kind: LaneKind) -> Option<AlgId> {
+        let params = &self.params[self.at];
+        if params.version == 1 {
+            return None;
+        }
+        let accepted = match kind {
+            LaneKind::Chain => &params.chain_algs,
+            LaneKind::Static => &params.static_algs,
+        };
+        let at = self.choices.below(accepted.len() as u64) as usize;
+        accepted.get(at).copied()
+    }
+
     /// A link record approved by this domain's governance, one approval short when
     /// `short`.
     fn link(
@@ -1341,27 +1406,36 @@ impl Runner {
         nonce: [u8; 16],
         short: bool,
     ) -> Result<Vec<SubmissionId>, Failure> {
-        let mut record = new_domain_link(
-            self.ids[self.at],
-            self.world.genesis_of(peer).clone(),
-            inbound,
-            active,
-            nonce,
-        );
         let threshold = self.config.governance.threshold;
         let approvals = if short {
             threshold.saturating_sub(1)
         } else {
             threshold
         };
-        for (i, keys) in (0..approvals).zip(self.world.governance_of(self.at)) {
-            approve_domain_link(&mut record, i, keys);
-        }
+        let domain = self.ids[self.at];
+        let signers = (0..approvals).zip(self.world.governance_of(self.at));
+        // The record's kind follows the peer's genesis version (PROTO 14.2).
+        let envelope = match self.world.genesis_of(peer) {
+            DomainGenesis::V1(g) => {
+                let mut record = new_domain_link(domain, g.clone(), inbound, active, nonce);
+                for (i, keys) in signers {
+                    approve_domain_link(&mut record, i, keys);
+                }
+                Envelope::DomainLink(record)
+            }
+            DomainGenesis::V2(g) => {
+                let mut record = new_domain_link2(domain, g.clone(), inbound, active, nonce);
+                for (i, keys) in signers {
+                    approve_domain_link2(&mut record, i, keys);
+                }
+                Envelope::DomainLink2(record)
+            }
+        };
         self.world
             .sequencer_of(self.at)
             .lock()
             .map_err(|_| Failure::Other("sequencer lock poisoned".into()))?
-            .submit_bytes(&to_bytes(&Envelope::DomainLink(record)), false)
+            .submit_bytes(&to_bytes(&envelope), false)
             .map_err(|r| Failure::Other(format!("the sequencer refused the record: {r:?}")))?;
         Ok(Vec::new())
     }
@@ -1629,8 +1703,13 @@ impl Runner {
 
     /// A quantum-day record signed by `governance.threshold` of the world's members.
     fn schedule_quantum_day(&mut self, effective: u64) -> Result<(), Failure> {
-        let domain = domain_id(self.world.genesis_of(self.at));
-        let affected = alg::V1_CHAIN_ALGS.map(AlgId::to_u8).to_vec();
+        let domain = self.ids[self.at];
+        // A whole-domain quantum day: every classical algorithm the domain accepts.
+        let affected: Vec<u8> = self.params[self.at]
+            .classical_algs()
+            .into_iter()
+            .map(AlgId::to_u8)
+            .collect();
         let mut nonce = [0u8; 16];
         self.signing.fill(&mut nonce);
         let threshold = self.config.governance.threshold as usize;
@@ -1785,8 +1864,13 @@ impl Runner {
                     .observe(entry.record_time, &entry.envelope, outcome);
                 self.note_move(entry.record_time, entry, outcome);
                 // A link record is no submission: its expectation is checked here.
-                if let Envelope::DomainLink(l) = &entry.envelope
-                    && let Some((step_no, expected)) = self.links_sent.remove(&l.nonce)
+                let link_nonce = match &entry.envelope {
+                    Envelope::DomainLink(l) => Some(l.nonce),
+                    Envelope::DomainLink2(l) => Some(l.nonce),
+                    _ => None,
+                };
+                if let Some(nonce) = link_nonce
+                    && let Some((step_no, expected)) = self.links_sent.remove(&nonce)
                 {
                     let met = match expected {
                         Expect::Accepted => outcome == Outcome::Accepted,
@@ -1842,8 +1926,14 @@ impl Runner {
             if !batch.entries.is_empty() {
                 let index = self.checks.below(batch.entries.len() as u64) as u32;
                 let flip = self.checks.next_u64();
-                let pk = self.world.genesis_of(self.at).ordering_pk.clone();
-                if let Some(v) = check_i6(&batch, index, flip, &pk) {
+                let params = &self.params[self.at];
+                if let Some(v) = check_i6_under(
+                    &batch,
+                    index,
+                    flip,
+                    params.ordering_alg,
+                    &params.ordering_pk,
+                ) {
                     return Err(self.violation_at(v));
                 }
             }

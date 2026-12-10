@@ -18,6 +18,7 @@ fn run_all(seeds: &[u64], domains: usize) -> Vec<RunResult> {
         parties: config.sim.parties as usize,
         fault_rate_ppm: config.sim.fault_rate_ppm,
         domains,
+        genesis_version: 1,
     };
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism()

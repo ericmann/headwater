@@ -663,6 +663,7 @@ fn network_runs() -> &'static [RunResult] {
             parties: 3,
             fault_rate_ppm: 0,
             domains: 3,
+            genesis_version: 1,
         };
         let threads: Vec<_> = common::SEEDS
             .iter()
@@ -715,6 +716,7 @@ fn one_domain_workload_emits_no_domain_kind() {
             parties: 3,
             fault_rate_ppm: 0,
             domains: 1,
+            genesis_version: 1,
         };
         let r = run(
             seed,

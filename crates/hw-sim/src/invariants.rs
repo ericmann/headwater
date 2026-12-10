@@ -12,14 +12,14 @@ use hw_contracts::iou::{IouArgs, decode_args};
 use hw_crypto::hash::h;
 use hw_ledger::evidence::{try_evidence, verify_evidence};
 use hw_ledger::hashes::reassignment_id;
-use hw_ledger::state::genesis_state;
+use hw_ledger::state::genesis_state_of;
 use hw_ledger::{Applier, InboundDecision, State};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, Entry, Evidence};
 use hw_types::canon::{Writer, from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::DomainGenesis;
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{Command, Envelope};
 use hw_types::reject::{Outcome, Reject};
@@ -268,11 +268,22 @@ pub fn check_i6_with(
     None
 }
 
-/// I6: the bundle decodes and verifies under the ordering key.
+/// I6: the bundle decodes and verifies under the ordering key of a version-1 domain.
 pub fn check_i6(batch: &Batch, index: u32, flip: u64, ordering_pk: &[u8]) -> Option<Violation> {
+    check_i6_under(batch, index, flip, hw_types::alg::V1_ORDERING, ordering_pk)
+}
+
+/// `check_i6` under the ordering row the domain's genesis names.
+pub fn check_i6_under(
+    batch: &Batch,
+    index: u32,
+    flip: u64,
+    ordering_alg: AlgId,
+    ordering_pk: &[u8],
+) -> Option<Violation> {
     check_i6_with(batch, index, flip, &|bytes| {
         from_bytes::<Evidence>(bytes, u32::MAX)
-            .map(|e| verify_evidence(&e, hw_types::alg::V1_ORDERING, ordering_pk).is_ok())
+            .map(|e| verify_evidence(&e, ordering_alg, ordering_pk).is_ok())
             .unwrap_or(false)
     })
 }
@@ -280,12 +291,21 @@ pub fn check_i6(batch: &Batch, index: u32, flip: u64, ordering_pk: &[u8]) -> Opt
 /// I4: replay the whole log from genesis through `applier`; every recorded outcome must
 /// be the one the replay gives.
 pub fn check_i4(
-    genesis: &Genesis,
+    genesis: &DomainGenesis,
     config: &Config,
     applier: &dyn Applier,
     batches: &[Batch],
 ) -> Option<Violation> {
-    let mut state = genesis_state(genesis, config);
+    let mut state = match genesis_state_of(genesis, config) {
+        Ok(state) => state,
+        Err(e) => {
+            return Some(violation(
+                "I4",
+                None,
+                format!("the genesis is not usable: {e}"),
+            ));
+        }
+    };
     for b in batches {
         for (i, e) in b.entries.iter().enumerate() {
             let got = applier.apply(&mut state, e.record_time, &e.envelope);

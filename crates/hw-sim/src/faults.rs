@@ -5,6 +5,7 @@
 
 use crate::rng::SimRng;
 use hw_types::batch::Batch;
+use hw_types::genesis::SealedForm;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -177,7 +178,7 @@ impl FaultPlan {
 pub struct Held {
     pub release_at: u64,
     pub body: Vec<u8>,
-    pub sealed: bool,
+    pub form: SealedForm,
 }
 
 /// Withholds batches above `visible` from a participant until the head reaches
