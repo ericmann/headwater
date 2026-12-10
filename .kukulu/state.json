@@ -77,6 +77,10 @@
     "walkthrough": {
       "branch": "build/2026-12-09--walkthrough",
       "preexistingUntracked": []
+    },
+    "guide": {
+      "branch": "build/2026-12-09--guide",
+      "preexistingUntracked": []
     }
   }
 }
