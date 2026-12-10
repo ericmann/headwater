@@ -6,6 +6,10 @@ Every term of art that this guide or `docs/protocol.md` uses, one definition eac
 
 Authorization collected over several transactions, one party at a time, by a contract that counts them, until it has enough to act; no signature is combined (`PROTO §10`).
 
+### algorithm sunset
+
+A quantum-day record that names some of a domain's classical algorithms and not others: the named algorithms stop and the rest continue (`PROTO §9`).
+
 ### assign
 
 The command that makes an unassigned contract active on the target domain, carrying the evidence bundle of the unassign (`PROTO §15.2`).
@@ -53,6 +57,10 @@ What a submission asks the ledger to do: create a contract from a template, exer
 ### commitment
 
 `H("hw/commit/v1", u8(alg) || pk)`: the hash that hides a single-use public key until it is revealed (`PROTO §4.5`).
+
+### confluence
+
+A domain several groups link their own domains to. It differs from any other only in who operates and joins it (`PROTO §14.1`).
 
 ### consume on sequencing
 
@@ -222,6 +230,10 @@ Keeping several submissions in flight on one lane, up to `lane.pipeline_depth`. 
 
 Every algorithm of `PROTO §3` other than `p256` and `ed25519`.
 
+### profile
+
+A named choice of one algorithm row per role; a convenience of configuration that does not appear on the ledger (`PROTO §3`).
+
 ### quantum day
 
 A scheduled record time from which classical lanes stop being valid. It is set by a governance-signed record, can move while pending and is permanent once effective (`PROTO §9`).
@@ -250,6 +262,10 @@ The `u64` count of microseconds since the Unix epoch that the ordering service a
 
 One of the 29 closed, stable strings that name why an envelope was rejected, from `E_WRONG_DOMAIN` to `E_ALGORITHM` (`PROTO §6.3`).
 
+### retirement time
+
+The record time from which a classical algorithm is retired on a domain: its lanes and new delegations are rejected with `E_QUANTUM_DAY`. A domain keeps at most one for each classical algorithm it accepts (`PROTO §9`).
+
 ### revocation
 
 A record, signed by the party's root key, that makes a lane `Revoked` from its record time on (`PROTO §4.3`).
@@ -272,7 +288,7 @@ Another name for the ordering service, used in the code and in the routes (`hw-s
 
 ### shared domain
 
-A domain that several groups link their own domains to. It differs from any other only in who operates and joins it (`PROTO §14.1`).
+See confluence.
 
 ### signatory
 
@@ -337,3 +353,7 @@ The command that takes a contract out of the source domain's contract store, tow
 ### window check
 
 One of the rules 8 to 12, applied after every link has been processed: the sequencing time, the lane's validity window, the use limit, the quantum day and the scope (`PROTO §6.1`).
+
+### watershed
+
+A confluence together with its tributary domains (`PROTO §14.1`).

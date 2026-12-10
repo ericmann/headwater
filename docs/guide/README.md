@@ -25,7 +25,8 @@ This is the reference documentation for the ledger in this repository. It covers
 19. [The quantum day across domains](19-quantum-day-across-domains.md): domains that cut over at different times.
 20. [Accumulating authorization](20-accumulating-authorization.md): many parties, one transaction each.
 21. [Running the network](21-running-the-network.md): the three-domain stack and its commands.
-22. [Glossary](glossary.md): every term of art, one definition each.
+22. [Profiles and the algorithm sunset](22-profiles-and-algorithm-sunset.md): what a domain accepts, retirement times and the sunset of one algorithm.
+23. [Glossary](glossary.md): every term of art, one definition each.
 
 Pages 2 to 9 are the specification of one domain in prose, and pages 17 to 20 of the network. Pages 10 to 13 and 21 are for operating and judging the code. Read the glossary whenever a term is unfamiliar.
 
@@ -51,7 +52,7 @@ What the design does not give is listed plainly: one ordering operator per domai
 |---|---|
 | The normative protocol | `docs/protocol.md` |
 | What was asked for and how it was built | `docs/SPEC.md`, `docs/PLAN.md` |
-| The scenarios S1 to S21 and what each expects | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
+| The scenarios S1 to S25 and what each expects | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
 | The HTTP APIs | `docs/api.md` |
 | The claims ledger and the measurements behind it | `docs/CLAIMS.md`, `docs/bench/` |
 | Types, the canonical encoding and every config key | `crates/hw-types/` |

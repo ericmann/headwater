@@ -45,12 +45,16 @@ Queue one envelope for ordering.
 
 | Part | Type | Required | Meaning |
 |---|---|---|---|
-| request body | bytes | required | the canonical `Envelope`; or, when the `Content-Type` is `application/x-hw-sealed`, a sealed box that the ordering service opens first |
-| `Content-Type` header | text | optional | `application/x-hw-sealed` for a sealed body; anything else is read as a plain envelope |
+| request body | bytes | required | the canonical `Envelope`; or, for a sealed content type, a sealed box that the ordering service opens first |
+| `Content-Type` header | text | optional | `application/x-hw-sealed` for a `Sealed` (the form of a version-1 genesis), `application/x-hw-sealed2` for a `Sealed2` (the form of a version-2 genesis); matched exactly, and anything else is read as a plain envelope |
 | response body | `application/octet-stream` | | a 16-byte big-endian receipt counter |
 
-Status: `202` queued; `400` with the rejection code as the body (for example `E_MALFORMED`) when the
-bytes do not decode, or do not open.
+A domain accepts only the sealed form of its own genesis version: a `Sealed` sent to a version-2
+domain, a `Sealed2` sent to a version-1 domain, and a `Sealed2` whose algorithm is not the
+domain's sealing row are refused before ordering with `E_ALGORITHM`, and no entry is made for them.
+
+Status: `202` queued; `400` with the rejection code as the body (`E_ALGORITHM` for a sealed form
+the domain does not take, `E_MALFORMED` when the bytes do not decode or do not open).
 
 ### GET /v1/batches
 

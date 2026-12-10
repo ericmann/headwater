@@ -88,6 +88,11 @@ For `PROTO §14` to `PROTO §16` the ledger side is two files: `crates/hw-ledger
 | 10 The state digest | `crates/hw-ledger/src/digest.rs` | `state_digest` |
 | 11 Sealed submissions | `crates/hw-crypto/src/hybrid_seal.rs` | `seal` |
 | 12 Genesis | `crates/hw-ledger/src/hashes.rs` | `domain_id` |
+| 12 Genesis, version 2: `DomainParams` | `crates/hw-types/src/genesis.rs` | `params` |
+| 6.3 `E_ALGORITHM`: the algorithm checks | `crates/hw-ledger/src/identity.rs` | `delegation_alg_ok` |
+| 9 Retirement of one algorithm | `crates/hw-ledger/src/quantum_day.rs` | `retired_at` |
+| 9 The quantum day is effective | `crates/hw-ledger/src/quantum_day.rs` | `quantum_day_effective` |
+| 14.2 `DomainLink2` | `crates/hw-ledger/src/links.rs` | `apply_domain_link2` |
 | 13 What this profile leaves out | `crates/hw-cli/tests/readme.rs` | `readme_states_every_protocol_section_13_limitation` |
 | 14 Domains and links | `crates/hw-ledger/src/links.rs` | `apply_domain_link` |
 | 14.1 A network is a set of linked domains | `crates/hw-ledger/src/hashes.rs` | `domain_id` |

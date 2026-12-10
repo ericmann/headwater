@@ -13,6 +13,8 @@ Nothing in the protocol ranks domains. Two names describe who operates and joins
 | **tributary domain** | A domain operated by one group for its own members, such as a cooperative or a bank group |
 | **shared domain** | A domain that several groups link to |
 
+A shared domain is also called a **confluence**, and a confluence together with its tributary domains is a **watershed** (`PROTO §14.1`).
+
 A federated ledger, in this guide, is a set of independently governed domains that synchronize only through the links their operators choose. It is not federated Byzantine agreement: each domain has its own single ordering operator (`PROTO §13`), and no vote is taken across domains.
 
 The compose network of `deploy/compose.network.yaml` has three domains. The arrows below are the links the network scenarios set up before they start (S14 sets up its own). Each arrow points from the domain that records the link to the peer it records.
