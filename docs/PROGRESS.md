@@ -23,7 +23,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-05 DomainLink2 and the peer's ordering algorithm
 - [x] P1-06 Apply properties and the record size on the cnsa profile
 - [x] P1-07 hw-sim: version-2 worlds
-- [ ] P1-08 hw-sim: algorithm workload
+- [x] P1-08 hw-sim: algorithm workload
 - [ ] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
 - [x] P1-10 Mutation pass over the 0.4 ledger code
 - [ ] P1-11 Phase 1 end: quick preflight and soak, push
@@ -302,3 +302,7 @@ The wave is merged, so the stream restriction no longer applies. Add crates/hw-c
 ### P1-07 — 3381b33
 
 World::with_version / v2_algorithms / SimAlgs; Params.genesis_version (--genesis 1|2, in replay command); soak v2 where (i/2) odd, prints counts. Model::for_genesis, has_classical_algs, DomainLink2; chainless domain = quantum day effective from genesis. DomainLog.genesis is DomainGenesis. check_i6_under, check_i4 takes DomainGenesis. Interpretation: all domains of a run share one accepted root row; v2 step choices on stream 1_000_004; files beyond the list changed (faults, workload, invariants, lib, tests). Codebase note: SimLink must forward genesis_versioned and submit_form. soak: 10 seeds (6 v1, 4 v2) green. Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-08 — af82fac
+
+StepKind::ALGORITHM (Sunset, Reschedule, DelegateEach, UnacceptedDelegation), v2 only; model retirement BTreeMap per alg; oracle expect_delegation / expect_retirement; AssignClaim.on_retired_lane (D2); runner checks record outcomes as I7. Defect fixed: participant pick_lane/re-anchor now skip retired algorithms (test sim_a_lane_of_a_sunset_algorithm_is_not_picked). Verify: constraints, demo all, smoke, recovery, soak green; workspace test hit the 40 min cap inside verify and was rerun to completion (exit 0). Codebase note: sim.steps is 2000, so soak beyond ~30 seeds is slow. Manual check: none; covered by ./scripts/preflight.sh
