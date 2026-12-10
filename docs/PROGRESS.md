@@ -38,7 +38,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-09 Scenario S23: a domain accepts only what its genesis names
 - [x] P2-10 Scenario S24: quantum day on the larger set
 - [x] P2-11 Scenario S25: sunsetting one curve and keeping another
-- [ ] P2-12 Scenario S26: a tributary on one profile, a confluence on another
+- [x] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [x] P2-13 smoke.sh and recovery.sh on the cnsa domain
 - [x] P2-14 Phase 2 end: preflight green, push
 - [x] P3-01 Re-baseline every threshold on the build host
@@ -314,3 +314,7 @@ I13 (check_i13), I14 (check_i14 per batch, check_i14_replay at the end), I5 by r
 ### P1-11 — e609abd
 
 Changelog 0.4 extended; sim "not in this release" line removed (R1-04: do not look for it). preflight --quick PASS (984 s), soak.sh exit 0 (243 s), kukulu_verify green. Pushed to origin/build/2026-12-09. Manual check: none; covered by ./scripts/preflight.sh
+
+### P2-12 — 7e9b917
+
+S26 built; claim C-156 (S26-E4). NetInProcEnv::for_scenario / with_domain_settings; demo::domain_settings(id); NetEnv::domain_genesis in both network envs; NetTamper forwards domain_genesis and create_party_with. NOT_YET_BUILT deleted, total 119. repo_docs compares DOMAIN_SETTINGS with S26.compose.yaml. demo all over compose 26/26, smoke, recovery, workspace tests green. Manual check: none; covered by ./scripts/preflight.sh
