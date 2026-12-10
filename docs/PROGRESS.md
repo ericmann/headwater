@@ -22,7 +22,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-04 Per-algorithm retirement and the algorithm sunset
 - [x] P1-05 DomainLink2 and the peer's ordering algorithm
 - [x] P1-06 Apply properties and the record size on the cnsa profile
-- [ ] P1-07 hw-sim: version-2 worlds
+- [x] P1-07 hw-sim: version-2 worlds
 - [ ] P1-08 hw-sim: algorithm workload
 - [ ] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
 - [x] P1-10 Mutation pass over the 0.4 ledger code
@@ -298,3 +298,7 @@ Unblocked with the work P2-07 left undone, which this task now does first. Add t
 ### P3-12 — unblocked (round 1)
 
 The wave is merged, so the stream restriction no longer applies. Add crates/hw-cli/tests/check_docs_script.rs to Files touched. Then: (1) FIGURES becomes [&str; 7] with "algorithm-sunset" after "accumulating-authorization"; (2) in docs/figures/network-topology.mmd, `subgraph main["main: shared domain"]` becomes `subgraph main["main: confluence"]`; (3) docs/figures/README.md gains the row | `algorithm-sunset.mmd` | One domain retiring `p256` while `p384` stays in service | `22-profiles-and-algorithm-sunset.md` | before identity-and-lanes; (4) write docs/figures/algorithm-sunset.mmd with the lines your block reason records. Check with ./scripts/check-docs.sh on both .mmd files and figure_sources_respect_the_print_rules.
+
+### P1-07 — 3381b33
+
+World::with_version / v2_algorithms / SimAlgs; Params.genesis_version (--genesis 1|2, in replay command); soak v2 where (i/2) odd, prints counts. Model::for_genesis, has_classical_algs, DomainLink2; chainless domain = quantum day effective from genesis. DomainLog.genesis is DomainGenesis. check_i6_under, check_i4 takes DomainGenesis. Interpretation: all domains of a run share one accepted root row; v2 step choices on stream 1_000_004; files beyond the list changed (faults, workload, invariants, lib, tests). Codebase note: SimLink must forward genesis_versioned and submit_form. soak: 10 seeds (6 v1, 4 v2) green. Manual check: none; covered by ./scripts/preflight.sh
