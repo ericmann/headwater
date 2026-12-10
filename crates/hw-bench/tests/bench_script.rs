@@ -154,8 +154,8 @@ fn quick_mode_does_not_write_docs_bench_results() {
     assert!(!root.join("docs/bench/RESULTS.md").exists());
     assert!(root.join("out/bench/quick/RESULTS.md").exists());
     // Every step got --quick and the short settings were exported.
-    // The end-to-end step is one call per mode and one for the lane sweep.
-    for (step, count) in [("static", 1), ("inprocess", 1), ("e2e", 5)] {
+    // The end-to-end step is one call per mode of each profile and one for the lane sweep.
+    for (step, count) in [("static", 1), ("inprocess", 1), ("e2e", 7)] {
         let calls = c.step_calls(step);
         assert_eq!(calls.len(), count, "{step}");
         for call in calls {
@@ -227,6 +227,12 @@ fn every_end_to_end_mode_gets_its_own_ledger() {
         .map(|m| format!("--mode {m}"))
         .collect();
     wanted.push("--lane-sweep".to_string());
+    // Then the two lanes of a `cnsa` domain, each on a ledger of its own.
+    wanted.extend(
+        hw_bench::e2e::CNSA_E2E_MODES
+            .iter()
+            .map(|m| format!("--mode {m}")),
+    );
     assert_eq!(runs.len(), wanted.len(), "{log:?}");
     for (i, want) in runs.iter().zip(wanted) {
         assert!(log[*i].ends_with(&want), "{}", log[*i]);
@@ -352,5 +358,152 @@ fn host_cpu_is_passed_into_the_container() {
     assert!(
         own.iter().all(|l| l != "env HW_BENCH_HOST_CPU=unset"),
         "{own:?}"
+    );
+}
+
+/// The `hw-bench e2e` calls of a run, as logged.
+fn e2e_calls(c: &Checkout) -> Vec<String> {
+    c.log()
+        .into_iter()
+        .filter(|l| l.contains("hw-bench e2e"))
+        .collect()
+}
+
+#[test]
+fn both_profiles_run_in_quick_mode() {
+    let c = checkout();
+    let out = c.run(&["--quick"], &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let calls = e2e_calls(&c);
+    // Every mode of both profiles, quick, and the lane sweep.
+    for mode in hw_bench::e2e::E2E_MODES
+        .iter()
+        .chain(&hw_bench::e2e::CNSA_E2E_MODES)
+    {
+        let own: Vec<&String> = calls
+            .iter()
+            .filter(|l| l.ends_with(&format!("--mode {mode}")))
+            .collect();
+        assert_eq!(own.len(), 1, "{mode}: {calls:?}");
+        assert!(own[0].contains("--quick"), "{}", own[0]);
+    }
+    // The static and in-process steps measure both profiles in one call each.
+    assert_eq!(c.step_calls("static").len(), 1);
+    assert_eq!(c.step_calls("inprocess").len(), 1);
+}
+
+#[test]
+fn cnsa_services_start_only_for_cnsa_steps() {
+    let c = checkout();
+    assert!(c.run(&["--quick"], &[]).status.success());
+    let log = c.log();
+    let cnsa_modes = hw_bench::e2e::CNSA_E2E_MODES;
+    for (i, line) in log.iter().enumerate() {
+        // A cnsa service is started only with its profile.
+        if line.contains(" up -d --wait") && line.contains("-cnsa") {
+            assert!(line.contains("--profile cnsa"), "{line}");
+        }
+        // And the profile is used for nothing but those services, their measurement and
+        // their removal.
+        if line.contains("--profile cnsa") {
+            let starts = line.contains(" up -d --wait");
+            let measures = cnsa_modes
+                .iter()
+                .any(|m| line.ends_with(&format!("--mode {m}")));
+            let removes = line.ends_with(" down -v");
+            assert!(starts || measures || removes, "{line}");
+        }
+        // A default-profile measurement never points at the cnsa domain.
+        if line.contains("hw-bench e2e") && !line.contains("--profile cnsa") {
+            assert!(!line.contains("HW_ALGS_PROFILE=cnsa"), "{i}: {line}");
+        }
+    }
+    // The cnsa measurements run against the cnsa domain and say so.
+    for call in e2e_calls(&c)
+        .iter()
+        .filter(|l| l.contains("--profile cnsa"))
+    {
+        assert!(call.contains("HW_ALGS_PROFILE=cnsa"), "{call}");
+        assert!(
+            call.contains("HW_SEQUENCER_URL=http://sequencer-cnsa:7000"),
+            "{call}"
+        );
+    }
+    // And every cnsa stack comes down, with its volumes, before the next step.
+    let ups = log
+        .iter()
+        .filter(|l| l.contains("--profile cnsa") && l.contains(" up -d --wait"))
+        .count();
+    assert_eq!(ups, cnsa_modes.len(), "{log:?}");
+    let last_cnsa = log
+        .iter()
+        .rposition(|l| l.contains("--profile cnsa"))
+        .unwrap();
+    assert!(log[last_cnsa].ends_with(" down -v") || last_cnsa == log.len() - 1);
+}
+
+#[test]
+fn cnsa_duration_is_halved_only_when_flagged() {
+    // Not flagged: no cnsa call sets the duration, and the configured value is not read.
+    let c = checkout();
+    assert!(
+        c.run(&["--quick"], &[("FAKE_DURATION", "10")])
+            .status
+            .success()
+    );
+    assert!(c.step_calls("duration").is_empty());
+    for call in e2e_calls(&c) {
+        assert!(!call.contains("-e HW_BENCH_DURATION_SECS="), "{call}");
+    }
+    // Flagged: the cnsa calls, and only they, run for half of what `hw-bench duration` says.
+    let c = checkout();
+    let out = c.run(
+        &["--quick"],
+        &[
+            ("HW_BENCH_CNSA_HALVE_DURATION", "1"),
+            ("FAKE_DURATION", "10"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(c.step_calls("duration").len(), 1);
+    let calls = e2e_calls(&c);
+    let halved: Vec<&String> = calls
+        .iter()
+        .filter(|l| l.contains("-e HW_BENCH_DURATION_SECS=5"))
+        .collect();
+    assert_eq!(
+        halved.len(),
+        hw_bench::e2e::CNSA_E2E_MODES.len(),
+        "{calls:?}"
+    );
+    assert!(
+        halved.iter().all(|l| l.contains("--profile cnsa")),
+        "{halved:?}"
+    );
+    // An odd value rounds down and never to zero.
+    let c = checkout();
+    assert!(
+        c.run(
+            &["--quick"],
+            &[
+                ("HW_BENCH_CNSA_HALVE_DURATION", "1"),
+                ("FAKE_DURATION", "1")
+            ],
+        )
+        .status
+        .success()
+    );
+    assert!(
+        e2e_calls(&c)
+            .iter()
+            .any(|l| l.contains("-e HW_BENCH_DURATION_SECS=1")),
     );
 }

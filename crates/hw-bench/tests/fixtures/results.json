@@ -385,5 +385,41 @@
       "accepted": 200,
       "apply_per_second": 3300.25
     }
+  ],
+  "cnsa_e2e": [
+    {
+      "profile": "cnsa",
+      "driver": {
+        "client_tasks": 3,
+        "in_flight_per_party": 32,
+        "lanes_per_party": 4,
+        "parties": 3,
+        "schedule": "closed loop"
+      },
+      "mode": "headwater-p384",
+      "parties": 3,
+      "duration_secs": 30,
+      "accepted": 27015,
+      "tps": 900.5,
+      "p50_ms": 12.5,
+      "p99_ms": 40.75
+    },
+    {
+      "profile": "cnsa",
+      "driver": {
+        "client_tasks": 3,
+        "in_flight_per_party": 32,
+        "lanes_per_party": 4,
+        "parties": 3,
+        "schedule": "closed loop"
+      },
+      "mode": "headwater-static-ml-dsa-87",
+      "parties": 3,
+      "duration_secs": 30,
+      "accepted": 36007,
+      "tps": 1200.25,
+      "p50_ms": 12.5,
+      "p99_ms": 40.75
+    }
   ]
 }

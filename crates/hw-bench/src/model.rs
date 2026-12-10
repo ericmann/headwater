@@ -221,6 +221,9 @@ pub struct KemRow {
 /// Measurement 4: end-to-end through compose, per mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct E2eRow {
+    /// Set for a domain of a named profile; absent for the default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// What drove the load. Files written before this field existed have none.
     #[serde(default)]
     pub driver: Option<Driver>,
@@ -337,6 +340,9 @@ pub struct Results {
     pub kem: Option<Vec<KemRow>>,
     #[serde(default)]
     pub e2e: Option<Vec<E2eRow>>,
+    /// End-to-end rows measured against a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_e2e: Option<Vec<E2eRow>>,
     #[serde(default)]
     pub lane_sweep: Option<Vec<LaneSweepRow>>,
     #[serde(default)]

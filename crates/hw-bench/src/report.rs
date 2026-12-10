@@ -7,7 +7,7 @@
 use crate::domain_scaling::SHARED_CORES;
 use crate::median::Median;
 use crate::model::Results;
-use crate::model::{Driver, ReassignSizeRow, ThroughputRow};
+use crate::model::{Driver, E2eRow, PROFILE_CNSA, ReassignSizeRow, ThroughputRow};
 use hw_cli::benchkeys::lookup;
 use serde_json::Value;
 
@@ -129,6 +129,40 @@ fn inprocess_table(out: &mut String, rows: &[ThroughputRow]) {
                 } else {
                     String::new()
                 },
+            ],
+        );
+    }
+}
+
+/// The end-to-end table, for the default profile and for a `cnsa` domain alike.
+fn e2e_table(out: &mut String, rows: &[E2eRow]) {
+    header(
+        out,
+        &[
+            "mode",
+            "parties",
+            "duration secs",
+            "accepted",
+            "transactions per second",
+            "p50 ms",
+            "p99 ms",
+            "driver",
+        ],
+    );
+    for r in rows {
+        row(
+            out,
+            &[
+                r.mode.clone(),
+                r.parties.to_string(),
+                r.duration_secs.to_string(),
+                r.accepted.to_string(),
+                r.tps.to_string(),
+                r.p50_ms.to_string(),
+                r.p99_ms.to_string(),
+                r.driver
+                    .as_ref()
+                    .map_or_else(|| "not recorded".to_string(), Driver::summary),
             ],
         );
     }
@@ -520,38 +554,18 @@ pub fn render(results: &Results) -> String {
             "Accepted transactions per second through compose, and submit-to-batch latency percentiles.",
         ),
         results.e2e.as_deref(),
-        |out, rows| {
-            header(
-                out,
-                &[
-                    "mode",
-                    "parties",
-                    "duration secs",
-                    "accepted",
-                    "transactions per second",
-                    "p50 ms",
-                    "p99 ms",
-                    "driver",
-                ],
-            );
-            for r in rows {
-                row(
-                    out,
-                    &[
-                        r.mode.clone(),
-                        r.parties.to_string(),
-                        r.duration_secs.to_string(),
-                        r.accepted.to_string(),
-                        r.tps.to_string(),
-                        r.p50_ms.to_string(),
-                        r.p99_ms.to_string(),
-                        r.driver
-                            .as_ref()
-                            .map_or_else(|| "not recorded".to_string(), Driver::summary),
-                    ],
-                );
-            }
-        },
+        e2e_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "End-to-end throughput and latency in a `cnsa` domain",
+        Some(
+            "The same driver against a domain of the `cnsa` profile, started empty for each mode: P-384 `Chain` lanes and ML-DSA-87 `Static` lanes. The duration column says how long each mode was measured; when it is shorter than the default profile's, the run halved it for these steps and the throughput is still per second.",
+        ),
+        results.cnsa_e2e.as_deref(),
+        e2e_table,
     );
 
     section(
@@ -779,12 +793,17 @@ const SIDE_SECTIONS: [(&str, &str, &[&str]); 13] = [
     ),
 ];
 
-/// What drove the mode an `e2e.<mode>.<value>` key belongs to, from the first run.
+/// What drove the mode an `e2e.<mode>.<value>` or `e2e.cnsa.<mode>.<value>` key belongs to,
+/// from the first run.
 fn driver_of(runs: &[Results], key: &str) -> String {
-    let mode = key.split('.').nth(1);
-    runs.first()
-        .and_then(|r| r.e2e.as_ref())
-        .and_then(|rows| rows.iter().find(|r| Some(r.mode.as_str()) == mode))
+    let mut parts = key.split('.').skip(1);
+    let first = parts.next();
+    let (rows, mode) = if first == Some(PROFILE_CNSA) {
+        (runs.first().and_then(|r| r.cnsa_e2e.as_ref()), parts.next())
+    } else {
+        (runs.first().and_then(|r| r.e2e.as_ref()), first)
+    };
+    rows.and_then(|rows| rows.iter().find(|r| Some(r.mode.as_str()) == mode))
         .and_then(|r| r.driver.as_ref())
         .map_or_else(|| "not recorded".to_string(), Driver::summary)
 }

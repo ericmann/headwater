@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use hw_bench::e2e::{
-    BatchFeed, E2E_MODES, Participant, Rig, Timing, driver, mode_lane, run_e2e, run_lane_sweep,
+    BatchFeed, CNSA_E2E_MODES, E2E_MODES, Participant, Rig, Timing, driver, mode_lane, run_e2e,
+    run_e2e_cnsa, run_lane_sweep,
 };
 use hw_cli::client::{
     ApiError, CommandRequest, ContractView, Health, LaneListing, LocalParticipant, ParticipantApi,
@@ -9,10 +10,11 @@ use hw_cli::client::{
 };
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::random::os_random;
-use hw_crypto::registry::seal;
+use hw_crypto::registry::{seal, seal2};
 use hw_crypto::traits::Attestor;
 use hw_participant::{InMemoryLink, LaneRequest, Participant as Node};
-use hw_sequencer::{Clock, Sequencer, SystemClock, make_genesis};
+use hw_sequencer::{Clock, SealKeys, Sequencer, SystemClock, make_domain_genesis, make_genesis};
+use hw_types::alg::{AlgId, Profile, Role};
 use hw_types::batch::{Batch, Evidence};
 use hw_types::config::Config;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
@@ -87,13 +89,45 @@ fn world(config: &Config, delay: Duration) -> World {
         vec![],
         SystemClock.now_micros(),
     );
-    let seq = Arc::new(Mutex::new(Sequencer::new(
+    let seq = Sequencer::new(
         genesis,
         config.clone(),
         Box::new(MlDsa65Attestor::from_seed(&[5; 32])),
         seal_keys,
         Arc::new(SystemClock),
-    )));
+    );
+    assemble(seq, config, delay)
+}
+
+/// A domain of the `cnsa` profile: a version-2 genesis, ML-DSA-87 attestations and the
+/// P-384 sealing set.
+fn cnsa_world(config: &Config, delay: Duration) -> World {
+    let ordering = AlgId::by_role(Role::Ordering, &config.algs.ordering).unwrap();
+    let attestor = hw_crypto::registry::attestor(ordering, &[5; 32]).unwrap();
+    let sealer = seal2(AlgId::by_role(Role::Seal, &config.algs.seal).unwrap()).unwrap();
+    let keys = sealer.keygen(&vec![7; sealer.seed_len()]).unwrap();
+    let genesis = make_domain_genesis(
+        config,
+        &attestor.public_key(),
+        &SealKeys::V2(keys.clone()),
+        vec![],
+        SystemClock.now_micros(),
+    )
+    .unwrap();
+    let seq = Sequencer::with_domain(
+        genesis,
+        config.clone(),
+        hw_crypto::registry::attestor(ordering, &[5; 32]).unwrap(),
+        SealKeys::V2(keys),
+        Arc::new(SystemClock),
+        Arc::new(hw_ledger::Canonical),
+    )
+    .unwrap();
+    assemble(seq, config, delay)
+}
+
+fn assemble(seq: Sequencer, config: &Config, delay: Duration) -> World {
+    let seq = Arc::new(Mutex::new(seq));
     let nodes: Vec<Arc<Mutex<Node>>> = (0..3)
         .map(|_| {
             Arc::new(Mutex::new(
@@ -339,4 +373,75 @@ fn every_e2e_mode_runs_through_the_one_driver() {
         }
         assert_eq!(seen.lane_requests.len() as u64, recorded.parties, "{mode}");
     }
+}
+
+/// The quick configuration of a `cnsa` domain: the profile's rows, then the same settings.
+fn cnsa_config() -> Config {
+    let mut c = Config::with_profile(Profile::Cnsa);
+    let plain = test_config();
+    c.submit.sealed = plain.submit.sealed;
+    c.submit.max_sequencing_ms = plain.submit.max_sequencing_ms;
+    c.batch.interval_ms = plain.batch.interval_ms;
+    c.lane.lanes_per_party = plain.lane.lanes_per_party;
+    c.bench.parties = plain.bench.parties;
+    c.bench.warmup_secs = plain.bench.warmup_secs;
+    c.bench.duration_secs = plain.bench.duration_secs;
+    c
+}
+
+#[test]
+fn cnsa_modes_run_through_the_one_driver() {
+    let config = cnsa_config();
+    for mode in CNSA_E2E_MODES {
+        let mut w = cnsa_world(&config, Duration::ZERO);
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let participants = std::mem::take(&mut w.rig.participants);
+        w.rig.participants = participants
+            .into_iter()
+            .map(|inner| {
+                Box::new(Counting {
+                    inner,
+                    seen: seen.clone(),
+                }) as Participant
+            })
+            .collect();
+        let row = hw_bench::e2e::run_mode(&mut w.rig, &config, mode, Timing::from_config(&config))
+            .unwrap();
+        assert_eq!(row.profile.as_deref(), Some("cnsa"), "{mode}");
+        assert!(row.accepted > 0, "{mode}");
+        assert!(row.tps > 0.0, "{mode}");
+        // What the participants saw is what the row says drove them, on the same driver.
+        let recorded = row.driver.expect("a driver record");
+        let seen = seen.lock().unwrap();
+        let lane = mode_lane(mode).unwrap();
+        assert_eq!(seen.parties, recorded.parties, "{mode}");
+        assert_eq!(
+            seen.submitting_threads.len() as u64,
+            recorded.client_tasks,
+            "{mode}"
+        );
+        for (count, alg, kind) in &seen.lane_requests {
+            assert_eq!(u64::from(*count), recorded.lanes_per_party, "{mode}");
+            assert_eq!(alg, &format!("{:?}", lane.alg), "{mode}");
+            assert_eq!(kind, &format!("{:?}", lane.kind), "{mode}");
+        }
+    }
+}
+
+#[test]
+fn cnsa_rows_record_equal_driver_parameters() {
+    let plain = test_config();
+    let mut w = world(&plain, Duration::ZERO);
+    let default_rows = run_e2e(&mut w.rig, &plain, Timing::from_config(&plain)).unwrap();
+    let config = cnsa_config();
+    let mut c = cnsa_world(&config, Duration::ZERO);
+    let rows = run_e2e_cnsa(&mut c.rig, &config, Timing::from_config(&config)).unwrap();
+    let modes: Vec<&str> = rows.iter().map(|r| r.mode.as_str()).collect();
+    assert_eq!(modes, CNSA_E2E_MODES);
+    let want = default_rows[0].driver.clone().expect("a driver record");
+    for r in &rows {
+        assert_eq!(r.driver.as_ref(), Some(&want), "{}", r.mode);
+        assert_eq!(r.duration_secs, default_rows[0].duration_secs);
+    }
+    assert!(default_rows.iter().all(|r| r.profile.is_none()));
 }

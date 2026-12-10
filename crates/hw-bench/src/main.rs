@@ -86,6 +86,8 @@ enum Cmd {
         #[arg(long)]
         list: bool,
     },
+    /// Print `bench.duration_secs` as the environment configures it, for `bench.sh`.
+    Duration,
     /// Render `RESULTS.md` from one results file, or from several runs and their median.
     Report {
         /// The `results.json` to read (one run).
@@ -248,6 +250,10 @@ fn run(cli: &Cli) -> Result<(), String> {
             let results = run_reassign(load_results(out)?, &config, *quick, &mut rig)?;
             write_results(out, &results)?;
             println!("wrote {}", results_path(out).display());
+            Ok(())
+        }
+        Cmd::Duration => {
+            println!("{}", config_from_env()?.bench.duration_secs);
             Ok(())
         }
         Cmd::DomainScaling {

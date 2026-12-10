@@ -70,7 +70,7 @@ fn report_states_machine_and_commit() {
         report
             .matches("*Machine: Fixture CPU 9000; 8 cores; commit abc1234.*")
             .count(),
-        18
+        19
     );
 }
 
@@ -118,11 +118,15 @@ fn missing_measurement_is_marked_not_measured() {
     assert_eq!(report.matches("not measured in this run").count(), 7);
     // Nothing is invented for them.
     let end = report.find("## Measurement 5:").unwrap();
-    let four = &report[report.find("## Measurement 4:").unwrap()..end];
+    let from = report.find("## Measurement 4:").unwrap();
+    // Only the section itself: the `cnsa` table that follows has rows of its own.
+    let four = &report[from..report[from + 1..]
+        .find("\n## ")
+        .map_or(end, |i| from + 1 + i)];
     assert!(!four.contains("| headwater"));
     // An entirely empty file renders every section as not measured.
     let empty = render(&Results::default());
-    assert_eq!(empty.matches("not measured in this run").count(), 18);
+    assert_eq!(empty.matches("not measured in this run").count(), 19);
 }
 
 /// The numeric tokens of a line: digit runs with an optional fraction.
@@ -354,7 +358,8 @@ fn e2e_rows_print_their_driver_parameters() {
     let runs = three_runs();
     let side = render_side_by_side(&reduce(&runs).unwrap(), &runs);
     let rows: Vec<&str> = side.lines().filter(|l| l.starts_with("| e2e.")).collect();
-    assert_eq!(rows.len(), 3, "{rows:?}");
+    // Three keys for the fixture's one mode and for each of the two `cnsa` lanes.
+    assert_eq!(rows.len(), 9, "{rows:?}");
     for l in rows {
         assert!(l.contains(want), "{l}");
     }

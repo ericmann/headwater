@@ -62,12 +62,16 @@ compose() {
 }
 
 # The two domains and the participant of the reassignment step are behind one profile,
-# the second and third domain of the scaling step behind another.
+# the second and third domain of the scaling step behind another, and the `cnsa` domain
+# of the cnsa end-to-end steps behind a third.
 network() {
   compose --profile network "$@"
 }
 domains() {
   compose --profile domains "$@"
+}
+cnsa() {
+  compose --profile cnsa "$@"
 }
 
 started=0
@@ -76,7 +80,7 @@ profiles_used=0
 cleanup() {
   local status=$?
   if [ "$profiles_used" -eq 1 ]; then
-    compose --profile network --profile domains down -v >/dev/null 2>&1 || true
+    compose --profile network --profile domains --profile cnsa down -v >/dev/null 2>&1 || true
   elif [ "$started" -eq 1 ]; then
     compose down -v >/dev/null 2>&1 || true
   fi
@@ -120,6 +124,39 @@ done
 echo "bench: e2e lane sweep" >&2
 fresh
 bench hw-bench e2e ${step_flags[@]+"${step_flags[@]}"} --out "$container_out" --lane-sweep
+
+# The `cnsa` profile: the static and in-process steps above measure both profiles in one
+# invocation (the profile is a level of the results keys); the end-to-end step needs a
+# domain of its own, with a version-2 genesis, brought up for these steps only and each
+# mode on an empty ledger. The one load driver and its parameters are the default's.
+# HW_BENCH_CNSA_HALVE_DURATION=1 runs these steps for half of bench.duration_secs, read
+# from the configuration through `hw-bench duration`.
+cnsa_services=(sequencer-cnsa participant-cnsa-a participant-cnsa-b participant-cnsa-c)
+cnsa_run_env=(
+  -e HW_ALGS_PROFILE=cnsa
+  -e HW_SEQUENCER_URL=http://sequencer-cnsa:7000
+  -e HW_PARTICIPANT_A_URL=http://participant-cnsa-a:7100
+  -e HW_PARTICIPANT_B_URL=http://participant-cnsa-b:7100
+  -e HW_PARTICIPANT_C_URL=http://participant-cnsa-c:7100
+)
+if [ "${HW_BENCH_CNSA_HALVE_DURATION:-0}" = 1 ]; then
+  configured="$(compose run --rm -T --no-deps bench hw-bench duration)"
+  halved=$((configured / 2))
+  [ "$halved" -ge 1 ] || halved=1
+  cnsa_run_env+=(-e "HW_BENCH_DURATION_SECS=$halved")
+fi
+for mode in headwater-p384 headwater-static-ml-dsa-87; do
+  echo "bench: e2e cnsa $mode" >&2
+  profiles_used=1
+  cnsa down -v >&2
+  cnsa up -d --wait "${cnsa_services[@]}" >&2
+  cnsa run --rm -T --no-deps \
+    --user "$(id -u):$(id -g)" \
+    "${cnsa_run_env[@]}" \
+    -v "$root/$out_dir:$container_out" \
+    bench hw-bench e2e ${step_flags[@]+"${step_flags[@]}"} --out "$container_out" --mode "$mode"
+done
+cnsa down -v >&2
 
 # Domain scaling: the same driver against one, two and three domains at once, each count
 # on empty ledgers. The counts are `bench.domain_sweep`.

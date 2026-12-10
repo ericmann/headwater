@@ -21,6 +21,7 @@
 //! primitives.<scheme>.<sign|verify>.median_ns | p99_ns
 //! primitives.kem.<set>.encapsulate_us | decapsulate_us
 //! inprocess.cnsa.<mode>.apply_per_second
+//! e2e.cnsa.<mode>.tps | p50_ms | p99_ms
 //! inprocess.<mode>.apply_per_second
 //! e2e.<mode>.tps | p50_ms | p99_ms
 //! lane_sweep.<mode>.<lanes>.tps_per_party | reanchors
@@ -47,7 +48,7 @@ struct Section {
     values: &'static [&'static str],
 }
 
-const SECTIONS: [Section; 20] = [
+const SECTIONS: [Section; 21] = [
     Section {
         name: "sizes",
         file: "sizes",
@@ -154,6 +155,12 @@ const SECTIONS: [Section; 20] = [
         file: "inprocess",
         ids: &["mode"],
         values: &["apply_per_second"],
+    },
+    Section {
+        name: "e2e",
+        file: "cnsa_e2e",
+        ids: &["profile", "mode"],
+        values: &["tps", "p50_ms", "p99_ms"],
     },
     Section {
         name: "e2e",

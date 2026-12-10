@@ -480,3 +480,46 @@ fn the_0_3_rates_are_gated_and_their_latencies_only_recorded() {
     assert!(is_size_key("reassign_sizes.p256.assign_bytes"));
     assert!(!is_timing_key("reassign_sizes.p256.assign_bytes"));
 }
+
+/// The results with every measurement of the `cnsa` profile taken out.
+fn without_cnsa() -> Results {
+    let mut r = results();
+    r.cnsa_sizes = None;
+    r.cnsa_totals = None;
+    r.cnsa_reassign_sizes = None;
+    r.cnsa_inprocess = None;
+    r.cnsa_e2e = None;
+    r
+}
+
+#[test]
+fn check_fails_on_a_missing_profile() {
+    let t = thresholds();
+    // Both classes hold cnsa keys, and the results never ran the profile.
+    assert!(t.sizes.keys().any(|k| k.starts_with("sizes.cnsa.")));
+    assert!(t.full.keys().any(|k| k.starts_with("e2e.cnsa.")));
+    let out = check(&without_cnsa(), &t, default_floor_ppm());
+    assert!(!out.verdict().1, "{}", out.render());
+    assert!(out.failed(Class::Sizes));
+    assert!(out.failed(Class::Throughput));
+    // With the profile present the same thresholds pass.
+    let ok = check(&results(), &t, default_floor_ppm());
+    assert_eq!(ok.verdict().0, "hw-bench check: PASS", "{}", ok.render());
+}
+
+#[test]
+fn check_names_the_missing_profile() {
+    let t = thresholds();
+    let out = check(&without_cnsa(), &t, default_floor_ppm());
+    let text = out.render();
+    assert!(
+        text.contains("the results hold no measurement of the cnsa profile"),
+        "{text}"
+    );
+    // A results file that has the default profile only never reads as a pass for lack of
+    // a comparison: the profile's own keys are listed as missing too.
+    assert!(
+        text.contains("sizes.cnsa.headwater-p384.core_bytes measured missing"),
+        "{text}"
+    );
+}

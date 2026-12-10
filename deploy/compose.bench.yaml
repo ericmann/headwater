@@ -121,6 +121,64 @@ services:
       sequencer-3:
         condition: service_healthy
 
+  # The `cnsa` domain of the end-to-end measurement: a sequencer whose genesis is version 2
+  # under the cnsa profile and three participants, started only for those steps (profile
+  # `cnsa`). They depend on nothing but their own sequencer, so the default topology is not
+  # started with them.
+  sequencer-cnsa:
+    extends:
+      file: compose.yaml
+      service: sequencer
+    pull_policy: never
+    profiles: [cnsa]
+    environment:
+      HW_ALGS_PROFILE: cnsa
+    volumes:
+      - sequencer-cnsa-data:/data
+      - governance-cnsa:/governance
+
+  participant-cnsa-a:
+    extends:
+      file: compose.yaml
+      service: participant-a
+    profiles: [cnsa]
+    environment:
+      HW_ALGS_PROFILE: cnsa
+      HW_SEQUENCER_URL: http://sequencer-cnsa:7000
+    volumes:
+      - participant-cnsa-a-data:/data
+    depends_on: !override
+      sequencer-cnsa:
+        condition: service_healthy
+
+  participant-cnsa-b:
+    extends:
+      file: compose.yaml
+      service: participant-b
+    profiles: [cnsa]
+    environment:
+      HW_ALGS_PROFILE: cnsa
+      HW_SEQUENCER_URL: http://sequencer-cnsa:7000
+    volumes:
+      - participant-cnsa-b-data:/data
+    depends_on: !override
+      sequencer-cnsa:
+        condition: service_healthy
+
+  participant-cnsa-c:
+    extends:
+      file: compose.yaml
+      service: participant-c
+    profiles: [cnsa]
+    environment:
+      HW_ALGS_PROFILE: cnsa
+      HW_SEQUENCER_URL: http://sequencer-cnsa:7000
+    volumes:
+      - participant-cnsa-c-data:/data
+    depends_on: !override
+      sequencer-cnsa:
+        condition: service_healthy
+
   # The two domains of the reassignment measurement and one participant following both,
   # taken from compose.network.yaml and started only for that step (profile `network`).
   sequencer-coop:
@@ -229,3 +287,8 @@ volumes:
   participant-3-a-data:
   participant-3-b-data:
   participant-3-c-data:
+  sequencer-cnsa-data:
+  governance-cnsa:
+  participant-cnsa-a-data:
+  participant-cnsa-b-data:
+  participant-cnsa-c-data:

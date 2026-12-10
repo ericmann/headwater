@@ -149,11 +149,19 @@ pub fn run_e2e_measurements(
         }
         E2eSelection::Mode(mode) => {
             let row = e2e::run_mode(rig, config, mode, timing)?;
-            let mut rows = results.e2e.take().unwrap_or_default();
+            // A mode of the `cnsa` profile is a row of its own section: the profile is one
+            // more level of its keys.
+            let (slot, order): (&mut Option<Vec<model::E2eRow>>, &[&str]) =
+                if e2e::is_cnsa_mode(mode) {
+                    (&mut results.cnsa_e2e, &e2e::CNSA_E2E_MODES)
+                } else {
+                    (&mut results.e2e, &e2e::E2E_MODES)
+                };
+            let mut rows = slot.take().unwrap_or_default();
             rows.retain(|r| r.mode != row.mode);
             rows.push(row);
-            rows.sort_by_key(|r| e2e::E2E_MODES.iter().position(|m| *m == r.mode));
-            results.e2e = Some(rows);
+            rows.sort_by_key(|r| order.iter().position(|m| *m == r.mode));
+            *slot = Some(rows);
         }
         E2eSelection::LaneSweep => {
             results.lane_sweep = Some(e2e::run_lane_sweep(rig, config, timing)?);
