@@ -48,7 +48,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-05 The profile comparison tables and their export
 - [x] P3-06 Evidence run and baselines for the 0.4 keys
 - [x] P3-07 Claims from C-86 and the README Profiles section
-- [~] P3-08 API reference and guide skeleton for 0.4
+- [x] P3-08 API reference and guide skeleton for 0.4
 - [ ] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [ ] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
 - [ ] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
@@ -232,3 +232,7 @@ evidence.sh (no --write-baselines) ran in the background: wall 3188 s, exit 0, l
 ### P3-07 — 8f2ab19
 
 Claims C-86..C-155 added (properties by S22-S25 assertion and ledger tests, three limitations plus D3, 27 sizes, 15 timings and rates by bench key, one ratio). README gains ## Profiles (default and cnsa in words, "follows the CNSA suites' signature and key-establishment choices", H stays SHA3-256 sentence, headline numbers each with a claim id) and the two new limitations; PENDING_LIMITATIONS deleted. claims.rs: every_0_4_scenario_has_a_claim, sign/verify test now covers p384 and ml-dsa-87 (filter removed except kem), phrases for the new limitations; readme.rs: readme_has_a_profiles_section_with_the_h_sentence. Unknown-claim fixtures moved to C-999. storyboard limits scene cites C-109..C-112 (tour_check requires it). NOT claimed (no evidence in this build): I13/I14 (sim v2 worlds blocked: P1-07..P1-11) and S26 mixed-profile scenario (P2-12 blocked); mixed-profile property cites links_v2.rs::assign_verifies_evidence_attested_with_ml_dsa_87. claims/readme/guide/tour tests, clippy green. Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-08 — ae2eb16
+
+api.md: POST /v1/submit now names both sealed content types and the E_ALGORITHM refusal (other 0.4 route facts were already documented). Guide: new page 22-profiles-and-algorithm-sunset.md (heading, opening paragraph citing PROTO §3, §9, §12, §16, profile table, retirement times, flow algorithm-sunset, section on links); guide.rs PAGES (23) and FLOWS (21) extended and scenario ids accepted to S25; glossary + algorithm sunset, confluence, profile, retirement time, watershed, shared domain = see confluence; index links page 22 (glossary is 23); code map rows for DomainParams, E_ALGORITHM, retirement, quantum_day_effective, DomainLink2; page 17 introduces confluence/watershed. guide, api_doc tests, clippy, check-docs on the page green. Manual check: none; covered by ./scripts/preflight.sh
