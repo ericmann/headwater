@@ -51,7 +51,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-08 API reference and guide skeleton for 0.4
 - [x] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [x] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
-- [ ] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
+- [x] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
 - [!] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
 - [x] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
 - [ ] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
@@ -261,3 +261,8 @@ Left alone: stream protocol limits edits to the listed files.
 08 (per-algorithm retirement, sunset, effective per PROTO 9, v1 vs v2 acceptance, --algs), 10 (new ranked items for C-110, C-111, C-109, C-112; table renumbered to 15; stale MLKEM_CT_LEN name fixed), 11 (Profiles section, start-up refusals, hw status output, cnsa smoke/recovery), 13 (S22-S25, vectors, version-freeze tests, 0.4 mutation pass) updated. guide.rs 27 pass; check-docs ok. kukulu_verify commands green; constraints still red on the same five base-commit hits noted under P3-09.
 Interpretation: I13, I14 and their sabotage tests are not built (P1-07..P1-11), S26 not built: the pages say so; 18 assertions not 22. No deploy/scenarios/<id>.compose.yaml exists; 11 says so.
 Also stale elsewhere: claim C-36 ("the ledger has one domain"). Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-11 — 09c6144
+
+Confluence replaces "shared domain" on 02, 17, 21 (watershed introduced on 17); 02 mixed-profile actors; 12 prose for 0.4 rows and modules; 14 maps page 22, profiles and claims C-86..C-155; 16 four new rationale sections (role/scheme rows, version outside bytes, v1 quantum-day acceptance, D2); 17 DomainLink2; 19 sunset vs quantum day; glossary 0.3 wording updated (closes the P3-09 note); README. guide.rs 27 pass; check-docs ok. kukulu_verify commands green; constraints still red on the same five base-commit hits (see P3-09) which a serial task must fix.
+Interpretation: mixed-profile scenario not built, so 02/21 describe it generally. docs/figures/network-topology.mmd still says shared domain (the figures task owns it). Manual check: none; covered by ./scripts/preflight.sh
