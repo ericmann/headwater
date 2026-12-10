@@ -50,10 +50,10 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-07 Claims from C-86 and the README Profiles section
 - [x] P3-08 API reference and guide skeleton for 0.4
 - [x] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
-- [ ] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
+- [~] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
 - [ ] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
 - [!] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
-- [~] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
+- [x] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
 - [ ] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
 
 ## Log
@@ -247,3 +247,11 @@ Separately, pre-existing on the build branch (not from this task): kukulu_verify
 Page 22 rewritten in full; 03 (profiles, version-2 sealing, constant-time table verbatim, new-row sizes table, H sentence) and 04 (roots/lanes by role, E_ALGORITHM rule rows, current test names) updated. guide.rs 27 pass; check-docs ok on all three. kukulu_verify: all commands green, but constraints red at the stream BASE, not from this task (docs only): no-algorithm-names-outside-table at hw-cli/src/governance.rs:230,320, hw-ledger/src/build.rs:315, hw-participant/src/api.rs:253; honest-transcript at hw-cli/src/demo/s25.rs:107. Not fixed (stream scope); a serial task must fix them.
 Interpretation: mixed-profile scenario (P2-12 blocked) described without its id (guide.rs accepts ids to the 25th); version-1 record naming one alg stated as built (E_MALFORMED), which PROTO 9 does not say; D2 marked as build reading; spike table names its auditor and was kept verbatim.
 For later: glossary entries "classical", "post-quantum", "ML-DSA", "genesis", "sealed submission", "static lane", "root key" are still 0.3 wording. Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-13 — f94ddaf
+
+Added #domains and #choose scroll scenes, P-384/ML-DSA-87 bars, rail links; fixed older text 0.3 made false. Four walkthrough_* tests in repo_docs.rs; checked in headless Chrome (desktop, phone; no script errors). Interpretation: numbers written as the claim writes them (bar reads 4627); name list leaves out "R3" (a reveal class) and linked hosts. Manual check: none; covered by ./scripts/preflight.sh
+VERIFY NOT FULLY GREEN: all commands passed, but two constraints hit lines this task did not touch, already on the build branch; P3-14 must fix them:
+- honest-transcript: crates/hw-cli/src/demo/s25.rs:107
+- no-algorithm-names-outside-table: crates/hw-cli/src/governance.rs:230,320; crates/hw-ledger/src/build.rs:315; crates/hw-participant/src/api.rs:253
+Left alone: stream protocol limits edits to the listed files.
