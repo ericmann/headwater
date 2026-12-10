@@ -70,7 +70,7 @@ fn report_states_machine_and_commit() {
         report
             .matches("*Machine: Fixture CPU 9000; 8 cores; commit abc1234.*")
             .count(),
-        16
+        18
     );
 }
 
@@ -122,7 +122,7 @@ fn missing_measurement_is_marked_not_measured() {
     assert!(!four.contains("| headwater"));
     // An entirely empty file renders every section as not measured.
     let empty = render(&Results::default());
-    assert_eq!(empty.matches("not measured in this run").count(), 16);
+    assert_eq!(empty.matches("not measured in this run").count(), 18);
 }
 
 /// The numeric tokens of a line: digit runs with an optional fraction.

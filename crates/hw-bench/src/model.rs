@@ -13,6 +13,8 @@ pub const MODE_HEADWATER_ED25519: &str = "headwater-ed25519";
 pub const MODE_DIRECT_ECDSA: &str = "direct-ecdsa";
 pub const MODE_DIRECT_MLDSA44: &str = "direct-mldsa44";
 pub const MODE_DIRECT_FALCON512: &str = "direct-falcon512";
+/// A direct ML-DSA-87 lane: every transaction signed with the post-quantum key.
+pub const MODE_DIRECT_MLDSA87: &str = "direct-mldsa87";
 
 /// All five modes, in report order.
 pub const MODES: [&str; 5] = [
@@ -188,10 +190,32 @@ pub struct PrimitiveRow {
 /// Measurement 3: in-process throughput through `build_batch`, per mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThroughputRow {
+    /// Set for a domain of a named profile; absent for the default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     pub mode: String,
     pub transactions: u64,
     pub accepted: u64,
     pub apply_per_second: f64,
+    /// Validated outside the ledger, which has no such lane: the digest and the signature
+    /// check only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_wired_into_ledger: bool,
+}
+
+/// Encapsulation and decapsulation time of one sealing set (SPEC 6.5), single thread.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KemRow {
+    /// Always `kem`: the key of a row reads `primitives.kem.<scheme>.<operation>_us`.
+    pub kind: String,
+    /// The set's identifier with `-` where PROTO section 3 writes `+`.
+    pub scheme: String,
+    pub count: u64,
+    /// The median of one seal, microseconds: the classical exchange, the KEM encapsulation
+    /// and the AEAD of a small plaintext.
+    pub encapsulate_us: f64,
+    /// The median of one open, microseconds.
+    pub decapsulate_us: f64,
 }
 
 /// Measurement 4: end-to-end through compose, per mode.
@@ -305,6 +329,12 @@ pub struct Results {
     pub primitives: Option<Vec<PrimitiveRow>>,
     #[serde(default)]
     pub inprocess: Option<Vec<ThroughputRow>>,
+    /// In-process throughput in a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_inprocess: Option<Vec<ThroughputRow>>,
+    /// Sealing sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kem: Option<Vec<KemRow>>,
     #[serde(default)]
     pub e2e: Option<Vec<E2eRow>>,
     #[serde(default)]

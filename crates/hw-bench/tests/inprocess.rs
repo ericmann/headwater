@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use hw_bench::inprocess::{LEDGER_MODES, measure_exact, measure_inprocess, measure_mode};
+use hw_bench::inprocess::{
+    CNSA_MODES, LEDGER_MODES, measure_exact, measure_falcon, measure_inprocess,
+    measure_inprocess_cnsa, measure_mode,
+};
 use hw_bench::model::{
     KIND_ARITHMETIC, MODE_DIRECT_ECDSA, MODE_DIRECT_FALCON512, MODE_DIRECT_MLDSA44,
-    MODE_HEADWATER_P256, MODES, Results,
+    MODE_DIRECT_MLDSA87, MODE_HEADWATER_P256, MODES, Results,
 };
 use hw_bench::{arithmetic, run_inprocess};
 use hw_types::config::Config;
@@ -14,11 +17,15 @@ use std::process::Command;
 const SMALL: usize = 30;
 
 #[test]
-fn throughput_reported_for_four_ledger_modes() {
+fn throughput_reported_for_every_ledger_mode() {
     let rows = measure_inprocess(&Config::default(), SMALL).unwrap();
-    let modes: BTreeSet<&str> = rows.iter().map(|r| r.mode.as_str()).collect();
+    let modes: BTreeSet<&str> = rows
+        .iter()
+        .filter(|r| !r.not_wired_into_ledger)
+        .map(|r| r.mode.as_str())
+        .collect();
     assert_eq!(modes, LEDGER_MODES.iter().copied().collect());
-    assert_eq!(modes.len(), 4);
+    assert_eq!(modes.len(), 5);
     for r in &rows {
         assert_eq!(r.transactions as usize, SMALL);
         assert!(r.apply_per_second > 0.0, "{}", r.mode);
@@ -84,10 +91,49 @@ fn merkle_rows_are_320_512_640_bytes_and_labelled_arithmetic() {
 }
 
 #[test]
-fn falcon_has_no_throughput_row() {
+fn falcon_is_validated_without_the_ledger() {
     let rows = measure_inprocess(&Config::default(), SMALL).unwrap();
-    assert!(rows.iter().all(|r| r.mode != MODE_DIRECT_FALCON512));
+    let falcon: Vec<_> = rows
+        .iter()
+        .filter(|r| r.mode == MODE_DIRECT_FALCON512)
+        .collect();
+    assert_eq!(falcon.len(), 1);
+    assert!(falcon[0].not_wired_into_ledger);
+    // The ledger has no such lane.
     assert!(measure_mode(MODE_DIRECT_FALCON512, &Config::default(), SMALL).is_err());
+}
+
+#[test]
+fn cnsa_lanes_are_validated_in_process() {
+    let rows = measure_inprocess_cnsa(&Config::default(), SMALL).unwrap();
+    let modes: BTreeSet<&str> = rows.iter().map(|r| r.mode.as_str()).collect();
+    assert_eq!(modes, CNSA_MODES.iter().copied().collect());
+    for r in &rows {
+        assert_eq!(r.profile.as_deref(), Some("cnsa"));
+        assert_eq!(r.accepted as usize, SMALL, "{}", r.mode);
+        assert!(r.apply_per_second > 0.0, "{}", r.mode);
+        assert!(!r.not_wired_into_ledger);
+    }
+    // A batch size below the count forces several batches, and every one is accepted.
+    let mut config = Config::default();
+    config.batch.max_entries = 7;
+    for mode in CNSA_MODES {
+        let row = measure_mode(mode, &config, SMALL).unwrap();
+        assert_eq!(row.accepted, row.transactions, "{mode}");
+    }
+}
+
+#[test]
+fn direct_ml_dsa_87_and_falcon_are_validated_in_process() {
+    let direct = measure_mode(MODE_DIRECT_MLDSA87, &Config::default(), SMALL).unwrap();
+    assert_eq!(direct.accepted as usize, SMALL);
+    assert!(direct.apply_per_second > 0.0);
+    assert!(direct.profile.is_none());
+    let falcon = measure_falcon(SMALL).unwrap();
+    assert_eq!(falcon.accepted as usize, SMALL);
+    assert!(falcon.apply_per_second > 0.0);
+    // Checking a signature alone is cheaper than applying a transaction around one.
+    assert!(falcon.not_wired_into_ledger);
 }
 
 fn run_inprocess_small(config: &Config) -> Results {
@@ -107,7 +153,9 @@ fn inprocess_command_merges_into_existing_results() {
     let written =
         Results::from_json(&std::fs::read_to_string(dir.path().join("results.json")).unwrap())
             .unwrap();
-    assert_eq!(written.inprocess.as_ref().unwrap().len(), 4);
+    // Five ledger modes and the Falcon-512 check, and the two lanes of a `cnsa` domain.
+    assert_eq!(written.inprocess.as_ref().unwrap().len(), 6);
+    assert_eq!(written.cnsa_inprocess.as_ref().unwrap().len(), 2);
     assert_eq!(written.merkle.as_ref().unwrap().len(), 3);
     assert_eq!(written.storage.as_ref().unwrap().len(), 5);
     assert!(written.quick);

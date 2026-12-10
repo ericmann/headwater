@@ -110,7 +110,12 @@ pub fn bench_key_in_grammar(key: &str) -> bool {
         "evidence_bytes",
         "genesis2_bytes",
     ];
-    let profiled = rest.first() == Some(&"cnsa") && ["sizes", "reassign_sizes"].contains(&section);
+    let profiled = rest.first() == Some(&"cnsa")
+        && ["sizes", "reassign_sizes", "inprocess"].contains(&section);
+    // `primitives.kem.<set>.<operation>_us` names a sealing set, not a scheme and a sign.
+    if section == "primitives" && rest.first() == Some(&"kem") {
+        return rest.len() == 3 && ["encapsulate_us", "decapsulate_us"].contains(&rest[2]);
+    }
     if profiled && section == "sizes" && rest.len() == 2 && PROFILE_TOTALS.contains(&rest[1]) {
         return true;
     }

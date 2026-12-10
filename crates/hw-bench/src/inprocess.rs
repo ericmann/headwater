@@ -5,35 +5,43 @@
 //! `build_batch` is timed.
 
 use crate::model::{
-    MODE_DIRECT_ECDSA, MODE_DIRECT_MLDSA44, MODE_HEADWATER_ED25519, MODE_HEADWATER_P256,
-    ThroughputRow,
+    MODE_CNSA_P384, MODE_CNSA_STATIC_MLDSA87, MODE_DIRECT_ECDSA, MODE_DIRECT_FALCON512,
+    MODE_DIRECT_MLDSA44, MODE_DIRECT_MLDSA87, MODE_HEADWATER_ED25519, MODE_HEADWATER_P256,
+    PROFILE_CNSA, ThroughputRow,
 };
+use crate::reassign_sizes::World;
 use hw_contracts::iou::IouArgs;
+use hw_crypto::falcon::Falcon512;
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{lane_scheme, root_scheme};
-use hw_crypto::traits::KeyPair;
+use hw_crypto::traits::{Attestor, KeyPair};
 use hw_ledger::build::{
     ChainSigner, DelegationParams, StaticSigner, first_commitment, id_of, new_delegation,
     new_registration, new_submission, party_of,
 };
+use hw_ledger::hashes::{command_hash, tx_hash};
 use hw_ledger::state::genesis_state;
 use hw_ledger::{State, apply, build_batch};
 use hw_types::alg::AlgId;
 use hw_types::batch::BatchHeader;
 use hw_types::config::Config;
 use hw_types::genesis::Genesis;
-use hw_types::ids::{DelegationId, PartyId, SubmissionId};
-use hw_types::records::{Command, DelegationKind, Envelope, Scope};
+use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
+use hw_types::records::{Authorization, Command, DelegationKind, Envelope, Scope};
 use hw_types::reject::Outcome;
 use std::time::Instant;
 
-/// The four modes the ledger runs, in report order. Falcon is never wired in.
-pub const LEDGER_MODES: [&str; 4] = [
+/// The modes the ledger runs in a `default` domain, in report order. Falcon is never wired in.
+pub const LEDGER_MODES: [&str; 5] = [
     MODE_HEADWATER_P256,
     MODE_HEADWATER_ED25519,
     MODE_DIRECT_ECDSA,
     MODE_DIRECT_MLDSA44,
+    MODE_DIRECT_MLDSA87,
 ];
+
+/// The modes of a `cnsa` domain.
+pub const CNSA_MODES: [&str; 2] = [MODE_CNSA_P384, MODE_CNSA_STATIC_MLDSA87];
 
 /// Seeds for the setup keys; any fixed values would do.
 const ROOT_SEED: u8 = 21;
@@ -75,8 +83,15 @@ fn mode_lane(mode: &str) -> Result<(AlgId, bool), String> {
         MODE_HEADWATER_ED25519 => Ok((AlgId::Ed25519, false)),
         MODE_DIRECT_ECDSA => Ok((AlgId::P256, true)),
         MODE_DIRECT_MLDSA44 => Ok((AlgId::MlDsa44, true)),
+        MODE_DIRECT_MLDSA87 | MODE_CNSA_STATIC_MLDSA87 => Ok((AlgId::StaticMlDsa87, true)),
+        MODE_CNSA_P384 => Ok((AlgId::P384, false)),
         other => Err(format!("{other} does not run through the ledger")),
     }
+}
+
+/// Whether a mode runs in a `cnsa` domain.
+fn is_cnsa(mode: &str) -> bool {
+    CNSA_MODES.contains(&mode)
 }
 
 /// The config a mode builds its state from: only `direct-ecdsa` sets
@@ -91,20 +106,28 @@ pub fn mode_config(mode: &str, base: &Config) -> Config {
 
 fn static_keys(alg: AlgId, seed: u8) -> Result<KeyPair, String> {
     let scheme = lane_scheme(alg).ok_or_else(|| format!("no lane scheme for {}", alg.name()))?;
-    let mut candidate = [seed; 32];
-    loop {
-        if let Some(k) = scheme.keypair_from_bytes(&candidate) {
+    let mut candidate = vec![seed; scheme.candidate_len()];
+    for _ in 0..=u8::MAX {
+        if let Some(k) = scheme.keypair_from_candidate(&candidate) {
             return Ok(k);
         }
         candidate[0] = candidate[0].wrapping_add(1);
     }
+    Err(format!("no valid {} key in 256 candidates", alg.name()))
 }
 
-/// Register `parties` parties with `ml-dsa-65` roots and give each one lane of the
-/// mode's kind, applying the records to `state`. Any rejection is an error.
+/// Register `parties` parties and give each one lane of the mode's kind, applying the records
+/// to `state`. The roots are the domain's: `ml-dsa-65`, or `ml-dsa-87` in a `cnsa` domain. Any
+/// rejection is an error.
 fn setup(state: &mut State, mode: &str, parties: u32) -> Result<Vec<Party>, String> {
     let (alg, is_static) = mode_lane(mode)?;
-    let root = root_scheme(AlgId::MlDsa65).ok_or("no ml-dsa-65 root scheme")?;
+    let root_alg = if is_cnsa(mode) {
+        AlgId::MlDsa87
+    } else {
+        AlgId::MlDsa65
+    };
+    let root =
+        root_scheme(root_alg).ok_or_else(|| format!("no {} root scheme", root_alg.name()))?;
     let mut out = Vec::new();
     let mut t = FIRST_RECORD_TIME;
     for n in 0..parties {
@@ -237,10 +260,22 @@ pub fn measure_exact(
     config: &Config,
     transactions: usize,
 ) -> Result<ThroughputRow, String> {
-    let mut state = genesis_state(&genesis(), config);
+    let (mut state, attestor): (State, Box<dyn Attestor>) = if is_cnsa(mode) {
+        let world = World::cnsa(config, "bench", ATTESTOR_SEED)?;
+        (world.state()?, world.into_attestor())
+    } else {
+        let mut state = genesis_state(&genesis(), config);
+        if mode == MODE_DIRECT_MLDSA87 {
+            // A `default` domain that also takes ML-DSA-87 `Static` lanes.
+            state.params.static_algs.push(AlgId::StaticMlDsa87);
+        }
+        (
+            state,
+            Box::new(MlDsa65Attestor::from_seed(&[ATTESTOR_SEED; 32])),
+        )
+    };
     let mut parties = setup(&mut state, mode, config.bench.parties.max(1))?;
     let envelopes = presign(&state, &mut parties, transactions);
-    let attestor = MlDsa65Attestor::from_seed(&[ATTESTOR_SEED; 32]);
 
     let batch_size = usize::try_from(config.batch.max_entries)
         .unwrap_or(1)
@@ -257,7 +292,7 @@ pub fn measure_exact(
         let rest = entries.split_off(batch_size.min(entries.len()));
         let chunk = std::mem::replace(&mut entries, rest);
         let started = Instant::now();
-        let batch = build_batch(&mut state, prev.as_ref(), chunk, &attestor);
+        let batch = build_batch(&mut state, prev.as_ref(), chunk, attestor.as_ref());
         elapsed += started.elapsed();
         accepted += batch.entries.iter().filter(|e| e.outcome == 0).count() as u64;
         prev = Some(batch.header);
@@ -269,19 +304,96 @@ pub fn measure_exact(
     }
     let secs = elapsed.as_secs_f64().max(f64::MIN_POSITIVE);
     Ok(ThroughputRow {
+        profile: is_cnsa(mode).then(|| PROFILE_CNSA.to_string()),
         mode: mode.to_string(),
         transactions: transactions as u64,
         accepted,
         apply_per_second: transactions as f64 / secs,
+        not_wired_into_ledger: false,
     })
 }
 
-/// Measurement 3 for the four ledger modes.
+/// Falcon-512 validation, outside the ledger (it has no such lane): `transactions` creates
+/// are pre-signed over the digest a `Static` lane signs, and the timed work is recomputing
+/// that digest and checking the signature, which is what a Falcon lane would add to `apply`.
+pub fn measure_falcon(transactions: usize) -> Result<ThroughputRow, String> {
+    let falcon = Falcon512;
+    let keys = falcon.keygen();
+    let domain = DomainId([ROOT_SEED; 32]);
+    let party = PartyId([LANE_SEED; 32]);
+    let empty = Authorization {
+        party,
+        delegation_id: DelegationId([0; 32]),
+        index: 0,
+        pk: Vec::new(),
+        c_next: [0u8; 32],
+        sig: Vec::new(),
+    };
+    let digest = |sid: &SubmissionId, command: &Command| {
+        tx_hash(&empty, &domain, sid, u64::MAX, &command_hash(command))
+    };
+    let mut signed = Vec::with_capacity(transactions);
+    for i in 0..transactions {
+        let command = Command::Create {
+            template: "Iou".into(),
+            args: IouArgs {
+                issuer: party,
+                owner: party,
+                amount: IOU_AMOUNT,
+            }
+            .to_bytes(),
+        };
+        let mut sid = [0u8; 16];
+        sid[..8].copy_from_slice(&(i as u64).to_be_bytes());
+        let sid = SubmissionId(sid);
+        let sig = falcon
+            .sign(&keys.sk, &digest(&sid, &command))
+            .ok_or("falcon signing failed")?;
+        signed.push((sid, command, sig));
+    }
+    let started = Instant::now();
+    let mut accepted = 0u64;
+    for (sid, command, sig) in &signed {
+        if falcon.verify(&keys.pk, &digest(sid, command), sig) {
+            accepted += 1;
+        }
+    }
+    let secs = started.elapsed().as_secs_f64().max(f64::MIN_POSITIVE);
+    if accepted != transactions as u64 {
+        return Err(format!(
+            "{MODE_DIRECT_FALCON512}: {accepted} of {transactions} signatures verified"
+        ));
+    }
+    Ok(ThroughputRow {
+        profile: None,
+        mode: MODE_DIRECT_FALCON512.to_string(),
+        transactions: transactions as u64,
+        accepted,
+        apply_per_second: transactions as f64 / secs,
+        not_wired_into_ledger: true,
+    })
+}
+
+/// Measurement 3 for the ledger modes of a `default` domain, and the Falcon-512 validation
+/// beside them.
 pub fn measure_inprocess(
     config: &Config,
     transactions: usize,
 ) -> Result<Vec<ThroughputRow>, String> {
-    LEDGER_MODES
+    let mut rows = LEDGER_MODES
+        .iter()
+        .map(|m| measure_mode(m, config, transactions))
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.push(measure_falcon(transactions)?);
+    Ok(rows)
+}
+
+/// Measurement 3 for the lanes of a `cnsa` domain.
+pub fn measure_inprocess_cnsa(
+    config: &Config,
+    transactions: usize,
+) -> Result<Vec<ThroughputRow>, String> {
+    CNSA_MODES
         .iter()
         .map(|m| measure_mode(m, config, transactions))
         .collect()

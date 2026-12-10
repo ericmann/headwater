@@ -352,6 +352,8 @@ fn the_key_grammar_agrees_with_the_benchmark_key_module() {
             "evidence_1_bytes": 1, "evidence_16_bytes": 1, "evidence_256_bytes": 1,
             "assign_bytes": 1, "reclaim_bytes": 1, "assign_attestation_share_ppm": 1
         }],
+        "kem": [{ "kind": "kem", "scheme": "s", "encapsulate_us": 1, "decapsulate_us": 2 }],
+        "cnsa_inprocess": [{ "profile": "cnsa", "mode": "m", "apply_per_second": 1 }],
         "static_lane_sizes": [{ "mode": "m", "authorization_bytes": 1, "core_bytes": 2, "envelope_bytes": 3 }],
         "cnsa_sizes": [{ "profile": "cnsa", "mode": "m", "authorization_bytes": 1, "core_bytes": 2, "envelope_bytes": 3 }],
         "cnsa_totals": [{
@@ -371,6 +373,8 @@ fn the_key_grammar_agrees_with_the_benchmark_key_module() {
         "sizes.cnsa.m.core_bytes",
         "sizes.cnsa.attestation_bytes",
         "reassign_sizes.cnsa.l.reclaim_bytes",
+        "primitives.kem.s.encapsulate_us",
+        "inprocess.cnsa.m.apply_per_second",
     ] {
         assert!(keys.iter().any(|k| k == key), "{key}");
     }

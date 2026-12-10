@@ -122,6 +122,34 @@
       "count": 10000,
       "median_ns": 254527,
       "p99_ns": 300100
+    },
+    {
+      "scheme": "p384",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
+    },
+    {
+      "scheme": "p384",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
+    },
+    {
+      "scheme": "ml-dsa-87",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
+    },
+    {
+      "scheme": "ml-dsa-87",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
     }
   ],
   "inprocess": [
@@ -136,6 +164,19 @@
       "transactions": 20000,
       "accepted": 20000,
       "apply_per_second": 9100.25
+    },
+    {
+      "mode": "direct-mldsa87",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 3500.0
+    },
+    {
+      "mode": "direct-falcon512",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 9000.0,
+      "not_wired_into_ledger": true
     }
   ],
   "e2e": [
@@ -180,6 +221,11 @@
       "alg": "ed25519",
       "count": 10000,
       "keys_per_second": 48011.75
+    },
+    {
+      "alg": "p384",
+      "count": 50,
+      "keys_per_second": 4000.0
     }
   ],
   "delegations": [
@@ -306,6 +352,38 @@
       "assign_bytes": 14697,
       "reclaim_bytes": 24302,
       "assign_attestation_share_ppm": 314826
+    }
+  ],
+  "kem": [
+    {
+      "kind": "kem",
+      "scheme": "x25519-ml-kem-768",
+      "count": 20,
+      "encapsulate_us": 61.5,
+      "decapsulate_us": 48.25
+    },
+    {
+      "kind": "kem",
+      "scheme": "p384-ml-kem-1024",
+      "count": 20,
+      "encapsulate_us": 790.5,
+      "decapsulate_us": 905.75
+    }
+  ],
+  "cnsa_inprocess": [
+    {
+      "profile": "cnsa",
+      "mode": "headwater-p384",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 2100.5
+    },
+    {
+      "profile": "cnsa",
+      "mode": "headwater-static-ml-dsa-87",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 3300.25
     }
   ]
 }

@@ -26,6 +26,10 @@ pub const FULL: Counts = Counts {
     transactions: 20_000,
 };
 
+/// The plaintext sealed and opened in the sealing-set timings, in bytes: about the size of
+/// one submission envelope.
+pub const KEM_PLAINTEXT_BYTES: usize = 400;
+
 /// A quick run, to check that the machinery works.
 pub const QUICK: Counts = Counts {
     ops: 20,

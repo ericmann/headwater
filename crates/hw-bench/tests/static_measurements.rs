@@ -17,12 +17,14 @@ fn quick() -> &'static Results {
     })
 }
 
-const SCHEMES: [&str; 6] = [
+const SCHEMES: [&str; 8] = [
     "slh-dsa-sha2-128s",
     "ml-dsa-65",
+    "ml-dsa-87",
     "ml-dsa-44",
     "p256",
     "ed25519",
+    "p384",
     "falcon-512",
 ];
 
@@ -91,9 +93,9 @@ fn falcon_row_is_flagged_not_wired() {
 }
 
 #[test]
-fn primitive_timings_report_median_and_p99_for_six_schemes() {
+fn primitive_timings_report_median_and_p99_for_every_scheme() {
     let rows = quick().primitives.as_ref().unwrap();
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 2 * SCHEMES.len());
     for scheme in SCHEMES {
         for op in ["sign", "verify"] {
             let r = rows
@@ -125,10 +127,10 @@ fn full_run_counts_meet_spec_minimums() {
 }
 
 #[test]
-fn derivation_rate_reported_for_both_lane_algorithms() {
+fn derivation_rate_reported_for_every_chain_lane_algorithm() {
     let rows = quick().derivation.as_ref().unwrap();
     let algs: BTreeSet<&str> = rows.iter().map(|r| r.alg.as_str()).collect();
-    assert_eq!(algs, BTreeSet::from(["p256", "ed25519"]));
+    assert_eq!(algs, BTreeSet::from(["p256", "ed25519", "p384"]));
     for r in rows {
         assert!(r.keys_per_second > 0.0, "{}", r.alg);
         assert_eq!(r.count as usize, QUICK.derivations);

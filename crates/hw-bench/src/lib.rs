@@ -89,6 +89,7 @@ pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Res
     results.accumulating = Some(accumulating::measure(config)?);
     results.schemes = Some(sizes::measure_schemes()?);
     results.primitives = Some(primitives::measure_primitives(counts)?);
+    results.kem = Some(primitives::measure_kem(counts)?);
     results.derivation = Some(primitives::measure_derivation(counts)?);
     results.delegations = Some(sizes::measure_delegations(counts)?);
     Ok(results)
@@ -103,6 +104,10 @@ pub fn run_inprocess(existing: Results, config: &Config, quick: bool) -> Result<
     results.config = snapshot(config);
     results.quick = quick;
     results.inprocess = Some(inprocess::measure_inprocess(config, counts.transactions)?);
+    results.cnsa_inprocess = Some(inprocess::measure_inprocess_cnsa(
+        config,
+        counts.transactions,
+    )?);
     let sizes = match &results.sizes {
         Some(s) => s.clone(),
         None => sizes::measure_sizes()?,

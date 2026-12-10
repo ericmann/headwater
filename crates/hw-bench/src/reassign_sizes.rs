@@ -10,6 +10,7 @@ use hw_contracts::iou::IouArgs;
 use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{attestor, governance_scheme, lane_scheme, root_scheme, seal, seal2};
 use hw_crypto::traits::{Attestor, KeyPair};
+use hw_ledger::State;
 use hw_ledger::build::{
     ChainSigner, StaticSigner, approve_domain_link, approve_domain_link2, assign_command,
     new_domain_link, new_domain_link2, new_submission, reclaim_command, unassign_command,
@@ -155,6 +156,16 @@ impl World {
             attestor: ordering,
             config: config.clone(),
         })
+    }
+
+    /// The state of the domain at genesis.
+    pub(crate) fn state(&self) -> Result<State, String> {
+        genesis_state_of(&self.genesis, &self.config).map_err(|e| e.to_string())
+    }
+
+    /// The domain's ordering key, which signs its batches.
+    pub(crate) fn into_attestor(self) -> Box<dyn Attestor> {
+        self.attestor
     }
 
     pub(crate) fn id(&self) -> DomainId {

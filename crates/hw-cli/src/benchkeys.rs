@@ -19,6 +19,8 @@
 //! accumulating.<k>-of-<n>.create_bytes | envelope_bytes | wall_ms
 //! schemes.<identifier>.pk_bytes | sig_bytes
 //! primitives.<scheme>.<sign|verify>.median_ns | p99_ns
+//! primitives.kem.<set>.encapsulate_us | decapsulate_us
+//! inprocess.cnsa.<mode>.apply_per_second
 //! inprocess.<mode>.apply_per_second
 //! e2e.<mode>.tps | p50_ms | p99_ms
 //! lane_sweep.<mode>.<lanes>.tps_per_party | reanchors
@@ -45,7 +47,7 @@ struct Section {
     values: &'static [&'static str],
 }
 
-const SECTIONS: [Section; 18] = [
+const SECTIONS: [Section; 20] = [
     Section {
         name: "sizes",
         file: "sizes",
@@ -134,6 +136,18 @@ const SECTIONS: [Section; 18] = [
         file: "primitives",
         ids: &["scheme", "operation"],
         values: &["median_ns", "p99_ns"],
+    },
+    Section {
+        name: "primitives",
+        file: "kem",
+        ids: &["kind", "scheme"],
+        values: &["encapsulate_us", "decapsulate_us"],
+    },
+    Section {
+        name: "inprocess",
+        file: "cnsa_inprocess",
+        ids: &["profile", "mode"],
+        values: &["apply_per_second"],
     },
     Section {
         name: "inprocess",

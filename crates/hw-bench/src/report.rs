@@ -7,7 +7,7 @@
 use crate::domain_scaling::SHARED_CORES;
 use crate::median::Median;
 use crate::model::Results;
-use crate::model::{Driver, ReassignSizeRow};
+use crate::model::{Driver, ReassignSizeRow, ThroughputRow};
 use hw_cli::benchkeys::lookup;
 use serde_json::Value;
 
@@ -99,6 +99,36 @@ fn reassign_size_table(out: &mut String, rows: &[ReassignSizeRow]) {
                 r.assign_bytes.to_string(),
                 r.reclaim_bytes.to_string(),
                 r.assign_attestation_share_ppm.to_string(),
+            ],
+        );
+    }
+}
+
+/// The in-process throughput table.
+fn inprocess_table(out: &mut String, rows: &[ThroughputRow]) {
+    header(
+        out,
+        &[
+            "mode",
+            "transactions",
+            "accepted",
+            "apply calls per second",
+            "note",
+        ],
+    );
+    for r in rows {
+        row(
+            out,
+            &[
+                r.mode.clone(),
+                r.transactions.to_string(),
+                r.accepted.to_string(),
+                r.apply_per_second.to_string(),
+                if r.not_wired_into_ledger {
+                    "signature check only, not wired into the ledger".to_string()
+                } else {
+                    String::new()
+                },
             ],
         );
     }
@@ -438,22 +468,44 @@ pub fn render(results: &Results) -> String {
         results,
         "Measurement 3: in-process throughput",
         Some(
-            "`apply` calls per second through `build_batch`, single thread, submissions pre-signed.",
+            "`apply` calls per second through `build_batch`, single thread, submissions pre-signed. The Falcon-512 row is a signature check without the ledger, which has no such lane.",
         ),
         results.inprocess.as_deref(),
+        inprocess_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "In-process throughput in a `cnsa` domain",
+        Some(
+            "The same measurement in a domain of the `cnsa` profile: P-384 `Chain` lanes and ML-DSA-87 `Static` lanes, batches attested with ML-DSA-87.",
+        ),
+        results.cnsa_inprocess.as_deref(),
+        inprocess_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "Sealing sets",
+        Some(
+            "Microseconds for one seal and one open of a small plaintext under each sealing set: the classical exchange, the KEM and the AEAD together. Single thread, median.",
+        ),
+        results.kem.as_deref(),
         |out, rows| {
             header(
                 out,
-                &["mode", "transactions", "accepted", "apply calls per second"],
+                &["set", "operations", "seal median us", "open median us"],
             );
             for r in rows {
                 row(
                     out,
                     &[
-                        r.mode.clone(),
-                        r.transactions.to_string(),
-                        r.accepted.to_string(),
-                        r.apply_per_second.to_string(),
+                        r.scheme.clone(),
+                        r.count.to_string(),
+                        r.encapsulate_us.to_string(),
+                        r.decapsulate_us.to_string(),
                     ],
                 );
             }
