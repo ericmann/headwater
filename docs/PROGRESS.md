@@ -52,7 +52,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [x] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
 - [x] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
-- [ ] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
+- [x] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
 - [x] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
 - [x] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
 - [ ] R1-01 ML-DSA-87 signing known-answer test
@@ -318,3 +318,10 @@ Changelog 0.4 extended; sim "not in this release" line removed (R1-04: do not lo
 ### P2-12 — 7e9b917
 
 S26 built; claim C-156 (S26-E4). NetInProcEnv::for_scenario / with_domain_settings; demo::domain_settings(id); NetEnv::domain_genesis in both network envs; NetTamper forwards domain_genesis and create_party_with. NOT_YET_BUILT deleted, total 119. repo_docs compares DOMAIN_SETTINGS with S26.compose.yaml. demo all over compose 26/26, smoke, recovery, workspace tests green. Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-12 — 9c69d0b
+
+Added docs/figures/algorithm-sunset.mmd and its README row; network-topology.mmd labels main a confluence; FIGURES in check_docs_script.rs is now 7 names.
+Checked: figure_sources_respect_the_print_rules, check-docs.sh on both .mmd files, kukulu_verify in the stream on the three docs/figures files (all green, constraints green).
+The stream verify refuses when check_docs_script.rs is listed (hw-cli prefix triggers exclusive demo.sh all), so that extra verify was left to a main-checkout run after the stream merge.
+Manual check: none; covered by ./scripts/preflight.sh
