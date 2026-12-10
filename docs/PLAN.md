@@ -580,3 +580,45 @@ Derived from docs/SPEC.md v0.4 on 2026-12-08. SPEC.md wins over this file.
 13. D12 does not name the refusal a wrong sealed form gets. The build answers HTTP 400 with `E_ALGORITHM` (the domain does not accept that sealing algorithm), and `E_MALFORMED` for a `Sealed2` that does not open.
 14. SPEC 6.5 says `bench.sh` runs "each measurement" for both profiles but lists only sizes, primitives, in-process and end-to-end for the `cnsa` side; the lane sweep, domain scaling, reassignment round trips and accumulating authorization stay `default` only.
 15. The `claims.rs` test ties every measurement claim to its current median and every throughput claim to `[machine] cpu_model`, so D5's "which claims keep their older host's numbers" can only be "none" after a full re-baseline; P3-01 updates the claims and reports any exception.
+
+## Review fixes (round 1)
+
+### R1-01: ML-DSA-87 signing known-answer test
+
+**Goal:** Make mldsa87_siggen_vectors regenerate each published ACVP ML-DSA-87 signature byte for byte, so ML-DSA-87 signing has a known-answer test as SPEC 6.2 and principle 28 require.
+**Files touched:** crates/hw-crypto/tests/mldsa87_kat.rs
+**Design constraints:** SPEC 6.2 (ML-DSA-87 key generation, signing and verification), SPEC 3 principle 28. Test-only change: no source file, no vector file, no Cargo change. The vector's sk is the expanded signing key: build the crate's ML-DSA-87 signing key from it with the crate's expanded-key constructor inside the test, with a local #[allow(deprecated)] on that test function (clippy -D warnings accepts a local allow); sign msg deterministically with the empty context (the ACVP group is external, pure, deterministic) and assert_eq! with sig for every case. Keep the existing verification and tampered-bit checks. crates/hw-crypto may name ml_dsa.
+**Acceptance tests:** crates/hw-crypto/tests/mldsa87_kat.rs::mldsa87_siggen_vectors now signs and compares bytes; it fails if the deterministic signature differs from the vector (check once by flipping one byte of an expected sig locally, then revert).
+**Out of scope:** crates/hw-crypto/src/mldsa.rs; mldsa_kat.rs; any vector or SOURCE.toml change.
+**Verification:** kukulu_verify with crates/hw-crypto/tests/mldsa87_kat.rs.
+**Depends on:** none
+
+### R1-02: Participant API test that root_alg is honored, not defaulted
+
+**Goal:** Make create_party_takes_an_optional_root_alg fail if POST /v1/parties ignores root_alg, by requesting a root that differs from the default algs.root.
+**Files touched:** crates/hw-participant/tests/api.rs
+**Design constraints:** D15, P2-04. Test-only change. In the existing rig (version-1 domain, algs.root ml-dsa-65): request root_alg slh-dsa-sha2-128s and assert the registered party's root_alg is AlgId::SlhDsaSha2_128s (row 0) once settled; keep the default case (no root_alg) and assert it registers with row 1; keep the 400 cases. One SLH-DSA signature only (CLAUDE.md slow signatures).
+**Acceptance tests:** crates/hw-participant/tests/api.rs::create_party_takes_an_optional_root_alg, which fails when crates/hw-participant/src/api.rs passes None instead of the requested root_alg to create_party_with.
+**Out of scope:** crates/hw-participant/src/api.rs and any other source.
+**Verification:** kukulu_verify with crates/hw-participant/tests/api.rs.
+**Depends on:** none
+
+### R1-03: CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
+
+**Goal:** Correct CHANGELOG.md ## [0.4.0], which says Breaking: no and that every 0.1 to 0.3 rejection code is unchanged, although on a version-1 genesis an unlisted root or lane algorithm is now E_ALGORITHM where 0.3 answered E_MALFORMED, so a 0.3 batch log holding such an entry no longer replays.
+**Files touched:** CHANGELOG.md, crates/hw-crypto/tests/repo_docs.rs
+**Design constraints:** SPEC 6.6 (Breaking: yes when a 0.3 deployment does not run unchanged, with the reason), SPEC 2, PROTO §4. No code change: identity.rs follows PROTO §4 and SPEC 6.3. In ## [0.4.0]: set `Breaking: yes`; add a `### Breaking changes` subsection naming the change (registration with a root_alg the genesis does not accept, delegation with an alg the genesis does not accept for its kind, and a classical Static lane without bench.allow_classical_static: E_MALFORMED in 0.3, E_ALGORITHM in 0.4) and its effect (verify_and_replay compares recorded outcomes, so a 0.3 batch log holding such a rejected entry diverges and the sequencer refuses to restart on it); delete the clause 'every 0.1 to 0.3 record, rule and rejection code unchanged' or reword it so it is true. American English. Keep changelog_entries_each_carry_one_breaking_line green.
+**Acceptance tests:** crates/hw-crypto/tests/repo_docs.rs::changelog_0_4_states_the_version_1_outcome_change: the 0.4.0 entry says Breaking: yes, has a ### Breaking changes subsection naming both E_MALFORMED and E_ALGORITHM, and does not contain 'rejection code unchanged'.
+**Out of scope:** Any source file; docs/protocol.md; SPEC.md.
+**Verification:** kukulu_verify with CHANGELOG.md and crates/hw-crypto/tests/repo_docs.rs.
+**Depends on:** none
+
+### R1-04: Claims, guide and changelog catch up with S26, the version-2 simulation and the sunset figure
+
+**Goal:** Once S26, the simulation's version-2 worlds with I13 and I14, and the algorithm-sunset figure exist, remove every statement that they are not built and add the claims SPEC 6.6 asks for.
+**Files touched:** docs/CLAIMS.md, crates/hw-cli/tests/claims.rs, crates/hw-cli/tests/guide.rs, docs/guide/13-verification.md, docs/guide/22-profiles-and-algorithm-sunset.md, docs/guide/10-limitations.md, docs/guide/11-running-and-operating.md, docs/guide/02-actors.md, docs/guide/21-running-the-network.md, docs/guide/14-white-paper-map.md, CHANGELOG.md, crates/hw-crypto/tests/repo_docs.rs
+**Design constraints:** SPEC 6.6, guide page protocol and vocabulary protocol in CLAUDE.md, P3-07's claim rules (each claim tied to a test, assertion id or bench key; next free claim id from docs/CLAIMS.md). Add a claim for I13 and I14 citing the fixed-seed test P1-09 adds (crates/hw-sim/tests/fixed_seeds.rs::v2_seed_list_holds_every_invariant) unless P1-09 already added one; confirm the S26 claim P2-12 adds. Guide: 13-verification.md line 91 ('The simulation builds version-1 domains only ...') describes version-2 worlds, I13, I14, I5's restatement and the three sabotage tests by their test names; pages 22, 10, 02, 21 name S26 and its four assertions where they now say it is not built, and 13 counts the 0.4 assertions as built (22 with S26); 11 names deploy/scenarios/S26.compose.yaml instead of 'none is committed in this build'; 14 maps the new claims. guide.rs accepts scenario ids up to 26. CHANGELOG ## [0.4.0]: replace 'Scenarios S22 to S25 (S26 is not built ...)', 'No new standalone figure ...' and 'Not in this release: the simulation has no version-2 worlds' with what was built. Facts from the code as built; no rule PROTO does not state; check touched pages with ./scripts/check-docs.sh.
+**Acceptance tests:** crates/hw-cli/tests/claims.rs::i13_and_i14_have_a_claim (a claim cites the version-2 fixed-seed test) and every_0_4_scenario_has_a_claim with S26 registered; crates/hw-cli/tests/guide.rs passes with ids to S26; crates/hw-crypto/tests/repo_docs.rs::changelog_0_4_names_nothing_unbuilt (the [0.4.0] entry contains no 'not built' and no 'Not in this release').
+**Out of scope:** Code; goldens; docs/protocol.md; docs/scenarios.md; walkthrough/.
+**Verification:** kukulu_verify with the files above; ./scripts/check-docs.sh on each touched guide page.
+**Depends on:** P1-09, P2-12, P3-12, R1-03

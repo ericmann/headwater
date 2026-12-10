@@ -22,11 +22,11 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P1-04 Per-algorithm retirement and the algorithm sunset
 - [x] P1-05 DomainLink2 and the peer's ordering algorithm
 - [x] P1-06 Apply properties and the record size on the cnsa profile
-- [!] P1-07 hw-sim: version-2 worlds
-- [-] P1-08 hw-sim: algorithm workload
-- [-] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
+- [ ] P1-07 hw-sim: version-2 worlds
+- [ ] P1-08 hw-sim: algorithm workload
+- [ ] P1-09 hw-sim: I13, I14, I5 restated, sabotage tests, seeds and docs
 - [x] P1-10 Mutation pass over the 0.4 ledger code
-- [-] P1-11 Phase 1 end: quick preflight and soak, push
+- [ ] P1-11 Phase 1 end: quick preflight and soak, push
 - [x] P2-01 Config keys and profiles
 - [x] P2-02 Sequencer: genesis version by configuration
 - [x] P2-03 Sequencer: Sealed2 and the refusal of the wrong sealed form
@@ -38,7 +38,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-09 Scenario S23: a domain accepts only what its genesis names
 - [x] P2-10 Scenario S24: quantum day on the larger set
 - [x] P2-11 Scenario S25: sunsetting one curve and keeping another
-- [!] P2-12 Scenario S26: a tributary on one profile, a confluence on another
+- [ ] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [x] P2-13 smoke.sh and recovery.sh on the cnsa domain
 - [x] P2-14 Phase 2 end: preflight green, push
 - [x] P3-01 Re-baseline every threshold on the build host
@@ -52,9 +52,13 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [x] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
 - [x] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
-- [!] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
+- [ ] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
 - [x] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
 - [x] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
+- [ ] R1-01 ML-DSA-87 signing known-answer test
+- [ ] R1-02 Participant API test that root_alg is honored, not defaulted
+- [ ] R1-03 CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
+- [ ] R1-04 Claims, guide and changelog catch up with S26, the version-2 simulation and the sunset figure
 
 ## Log
 
@@ -270,3 +274,27 @@ Interpretation: mixed-profile scenario not built, so 02/21 describe it generally
 ### P3-14 — e88694c
 
 CHANGELOG [0.4.0] completed, Breaking: no kept. Fixed five constraint hits left by earlier tasks (demo/s25.rs verdict pattern; scheme names in four comments). kukulu_verify (no files) green on the third attempt (two hit the 40 min test cap). preflight --bench PASS (1959 s), fresh-clone PASS (1554 s), CI run 48521747543 success on fb35f8b. S1-S21 goldens unchanged. Push: done. Not built: P1-07..P1-11 (sim v2 worlds), P2-12 (S26), P3-12 (figure). Manual check: none; covered by ./scripts/preflight.sh
+
+### P1-07 — unblocked (round 1)
+
+The blocker is gone: P2-04 has landed. Sequencer::with_domain / restore_domain (crates/hw-sequencer/src/core.rs) hold a DomainGenesis, and Participant::open / open_with_applier (crates/hw-participant/src/node.rs) read DomainParams through SequencerLink::genesis_versioned; the in-memory link in crates/hw-participant/src/link.rs answers the real version. Build the task as written on those calls: a version-2 domain's Genesis2 from the dedicated RNG stream, its keys through hw_crypto::registry (attestor, governance_scheme, seal2), the sequencer through with_domain and each participant through open_with_applier on a DomainGenesis::V2. The model decodes DomainGenesis and takes DomainParams from hw_types, never hw_ledger. If a missing constructor forces a change outside the listed files, make it in the crate where it lives under the defect protocol and pass the file to kukulu_verify. The dependents P1-08, P1-09 and P1-11 come back with it; P1-11 runs preflight --quick and soak.sh as written.
+
+### P1-08 — unblocked (round 1)
+
+reopened: it was skipped because of P1-07, which is open again
+
+### P1-09 — unblocked (round 1)
+
+reopened: it was skipped because of P1-08, which is open again
+
+### P1-11 — unblocked (round 1)
+
+reopened: it was skipped because of P1-09, which is open again
+
+### P2-12 — unblocked (round 1)
+
+Unblocked with the work P2-07 left undone, which this task now does first. Add to Files touched: crates/hw-cli/src/demo/net_env.rs, crates/hw-cli/src/demo/net_inproc.rs, crates/hw-cli/src/demo/net_http_env.rs, crates/hw-cli/src/demo/mod.rs, crates/hw-cli/tests/common/net.rs, crates/hw-cli/tests/net_inproc.rs, crates/hw-crypto/tests/repo_docs.rs, docs/CLAIMS.md. (1) A network scenario declares DOMAIN_SETTINGS (per domain label, KEY=value lines); add a domain_settings field on Scenario (or a per-module constant reached through mod.rs). NetInProcEnv builds each domain from its own layered config (Config::layered with the scenario settings and then that domain's lines) through Sequencer::with_domain, and its participants open on each domain's DomainGenesis; NetEnv::domain_genesis is implemented by NetInProcEnv and NetHttpEnv; NetHttpEnv asks /v1/genesis2 first and falls back to /v1/genesis on 404, per domain; NetTamper in tests/common/net.rs forwards domain_genesis. (2) Add crates/hw-cli/tests/net_inproc.rs::domain_settings_apply_to_their_domain_only. (3) Rewrite crates/hw-crypto/tests/repo_docs.rs::domain_settings_match_their_compose_override so it parses each deploy/scenarios/<id>.compose.yaml, compares every sequencer-<label> environment with that scenario's DOMAIN_SETTINGS, and fails when it compared zero files or found a difference; today it only counts files and asserts nothing. (4) Then build S26 as the task says, with deploy/scenarios/S26.compose.yaml, delete NOT_YET_BUILT with the exact total 119, and add the S26 claim to docs/CLAIMS.md (next free id), because claims.rs::every_0_4_scenario_has_a_claim fails without it.
+
+### P3-12 — unblocked (round 1)
+
+The wave is merged, so the stream restriction no longer applies. Add crates/hw-cli/tests/check_docs_script.rs to Files touched. Then: (1) FIGURES becomes [&str; 7] with "algorithm-sunset" after "accumulating-authorization"; (2) in docs/figures/network-topology.mmd, `subgraph main["main: shared domain"]` becomes `subgraph main["main: confluence"]`; (3) docs/figures/README.md gains the row | `algorithm-sunset.mmd` | One domain retiring `p256` while `p384` stays in service | `22-profiles-and-algorithm-sunset.md` | before identity-and-lanes; (4) write docs/figures/algorithm-sunset.mmd with the lines your block reason records. Check with ./scripts/check-docs.sh on both .mmd files and figure_sources_respect_the_print_rules.
