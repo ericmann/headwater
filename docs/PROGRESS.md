@@ -43,7 +43,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-14 Phase 2 end: preflight green, push
 - [x] P3-01 Re-baseline every threshold on the build host
 - [x] P3-02 Sizes for the cnsa profile and the record limit
-- [ ] P3-03 Primitive costs and in-process validation for both profiles
+- [x] P3-03 Primitive costs and in-process validation for both profiles
 - [ ] P3-04 End-to-end for both profiles; profile in median, check and evidence
 - [ ] P3-05 The profile comparison tables and their export
 - [ ] P3-06 Evidence run and baselines for the 0.4 keys
@@ -212,3 +212,7 @@ bench.sh passes HW_BENCH_HOST_CPU (sysctl or /proc/cpuinfo) and machine.rs prefe
 ### P3-02 — 567bb13
 
 cnsa sizes measured and gated: sizes.cnsa.{headwater-p384 (core 177), headwater-static-ml-dsa-87, attestation 4627, sealed2_overhead 1658, evidence 4946, genesis2 12051}, sizes.headwater-static-ml-dsa-44/65, delegations.ml-dsa-87 4775, schemes.p384 and ml-dsa-87, reassign_sizes.cnsa.{p384,ml-dsa-87}.* (largest: reclaim 24302 = 37% of 65536; default unchanged, written in docs/tuning/record-bytes.md). Results gain four optional sections; benchkeys and tour/check grammars accept the profile segment; report has three new tables. Defect found on the way: P-384 lane keys need 48-byte candidates (infinite loop in measure_schemes with keypair_from_bytes); fixed with keypair_from_candidate. Two release runs gave identical sizes; bench.sh --quick plus hw-bench check PASS. Ran hw-bench and hw-cli test suites (fixed report, claims, tour_check, static_measurements expectations). Full kukulu_verify not run (40-minute cap on this host). Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-03 — 505e32c
+
+Primitives: p384 and ml-dsa-87 sign/verify rows; primitives.kem.{x25519-ml-kem-768,p384-ml-kem-1024}.{encapsulate,decapsulate}_us (one Seal2 seal/open of 400 bytes; hw-crypto exposes no bare KEM); derivation.p384.keys_per_second. In-process: inprocess.cnsa.{headwater-p384,headwater-static-ml-dsa-87}.apply_per_second (cnsa domain, ml-dsa-87 roots and attestation), inprocess.direct-mldsa87 (default domain also accepting ml-dsa-87 Static lanes), inprocess.direct-falcon512 (digest + Falcon verify, flagged not_wired_into_ledger since the ledger has no Falcon lane). Results gain kem and cnsa_inprocess; benchkeys and tour/check grammar extended; report has sealing and cnsa in-process tables. No thresholds written (P3-06). Tests for hw-bench and affected hw-cli suites green; clippy clean. Full kukulu_verify not run (40-minute cap on this host). Manual check: none; covered by ./scripts/preflight.sh
