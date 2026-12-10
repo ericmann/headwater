@@ -45,7 +45,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-02 Sizes for the cnsa profile and the record limit
 - [x] P3-03 Primitive costs and in-process validation for both profiles
 - [x] P3-04 End-to-end for both profiles; profile in median, check and evidence
-- [ ] P3-05 The profile comparison tables and their export
+- [x] P3-05 The profile comparison tables and their export
 - [ ] P3-06 Evidence run and baselines for the 0.4 keys
 - [ ] P3-07 Claims from C-86 and the README Profiles section
 - [ ] P3-08 API reference and guide skeleton for 0.4
@@ -220,3 +220,7 @@ Primitives: p384 and ml-dsa-87 sign/verify rows; primitives.kem.{x25519-ml-kem-7
 ### P3-04 — 31f7e71
 
 cnsa e2e: new results section cnsa_e2e (E2eRow.profile) so keys read e2e.cnsa.<mode>.tps/p50_ms/p99_ms; modes headwater-p384 and headwater-static-ml-dsa-87 through the one driver (mode_lane, run_e2e_cnsa, E2eSelection::Mode routes by profile). bench.sh runs each cnsa mode on a fresh stack of a new compose.bench.yaml profile cnsa (sequencer-cnsa + 3 participants, depends_on overridden); static and inprocess steps already cover both profiles in one call. hw-bench check fails and names the profile when thresholds hold keys of a profile never measured; median and evidence keep the profile level (keys from benchkeys). hw-bench duration prints bench.duration_secs for bench.sh's optional halving (HW_BENCH_CNSA_HALVE_DURATION=1). Q6: full bench.sh 877 s before, 955 s after (+9%); halving left off (reasoning in commit). One run: cnsa p384 514.8 tps, static ml-dsa-87 650.6 tps vs p256 1058.3. bench.sh --quick (both profiles) + check PASS; hw-bench tests, clippy green. Full kukulu_verify not run (40-minute cap). Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-05 — d0d8de1
+
+report::profile_tables builds the six-row profile comparison table (envelope, relative to default, storage per day at COMPARISON_TPS=10000, in-process validations per second, lane sign and verify median ns) and the three-lane after-quantum-day table, from the median only; both appear in the side-by-side RESULTS.md and are exported by a new `hw-bench profiles` command that evidence.sh calls, as out/evidence/{profiles,after-quantum-day}.{md,csv}. Notes state machine, commit, "median of three runs" and, when it applied, halved cnsa e2e duration. Direct ML-DSA-87 envelope is the cnsa Static ml-dsa-87 lane's (same bytes). Tests: 4 in report.rs, 1 in evidence_script.rs; fixture gained missing primitive and in-process rows; hw-bench suite and clippy green. Full kukulu_verify not run (40-minute cap). Manual check: none; covered by ./scripts/preflight.sh
