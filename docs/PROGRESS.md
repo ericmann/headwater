@@ -54,7 +54,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-11 Guide: confluence and watershed, code map, paper map, rationale {stream: guide}
 - [!] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
 - [x] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
-- [ ] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
+- [x] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
 
 ## Log
 
@@ -266,3 +266,7 @@ Also stale elsewhere: claim C-36 ("the ledger has one domain"). Manual check: no
 
 Confluence replaces "shared domain" on 02, 17, 21 (watershed introduced on 17); 02 mixed-profile actors; 12 prose for 0.4 rows and modules; 14 maps page 22, profiles and claims C-86..C-155; 16 four new rationale sections (role/scheme rows, version outside bytes, v1 quantum-day acceptance, D2); 17 DomainLink2; 19 sunset vs quantum day; glossary 0.3 wording updated (closes the P3-09 note); README. guide.rs 27 pass; check-docs ok. kukulu_verify commands green; constraints still red on the same five base-commit hits (see P3-09) which a serial task must fix.
 Interpretation: mixed-profile scenario not built, so 02/21 describe it generally. docs/figures/network-topology.mmd still says shared domain (the figures task owns it). Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-14 — e88694c
+
+CHANGELOG [0.4.0] completed, Breaking: no kept. Fixed five constraint hits left by earlier tasks (demo/s25.rs verdict pattern; scheme names in four comments). kukulu_verify (no files) green on the third attempt (two hit the 40 min test cap). preflight --bench PASS (1959 s), fresh-clone PASS (1554 s), CI run 48521747543 success on fb35f8b. S1-S21 goldens unchanged. Push: done. Not built: P1-07..P1-11 (sim v2 worlds), P2-12 (S26), P3-12 (figure). Manual check: none; covered by ./scripts/preflight.sh
