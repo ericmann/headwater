@@ -73,6 +73,10 @@
     "mldsa87": {
       "branch": "build/2026-12-09--mldsa87",
       "preexistingUntracked": []
+    },
+    "walkthrough": {
+      "branch": "build/2026-12-09--walkthrough",
+      "preexistingUntracked": []
     }
   }
 }
