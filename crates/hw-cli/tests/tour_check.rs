@@ -352,9 +352,28 @@ fn the_key_grammar_agrees_with_the_benchmark_key_module() {
             "evidence_1_bytes": 1, "evidence_16_bytes": 1, "evidence_256_bytes": 1,
             "assign_bytes": 1, "reclaim_bytes": 1, "assign_attestation_share_ppm": 1
         }],
+        "static_lane_sizes": [{ "mode": "m", "authorization_bytes": 1, "core_bytes": 2, "envelope_bytes": 3 }],
+        "cnsa_sizes": [{ "profile": "cnsa", "mode": "m", "authorization_bytes": 1, "core_bytes": 2, "envelope_bytes": 3 }],
+        "cnsa_totals": [{
+            "profile": "cnsa", "attestation_bytes": 1, "sealed2_overhead_bytes": 1,
+            "evidence_bytes": 1, "genesis2_bytes": 1
+        }],
+        "cnsa_reassign_sizes": [{
+            "profile": "cnsa", "lane": "l", "domain_link_bytes": 1, "unassign_bytes": 1,
+            "evidence_1_bytes": 1, "evidence_16_bytes": 1, "evidence_256_bytes": 1,
+            "assign_bytes": 1, "reclaim_bytes": 1, "assign_attestation_share_ppm": 1
+        }],
     });
     let keys = hw_cli::benchkeys::numeric_keys(&results);
     assert!(keys.len() >= 20, "{keys:?}");
+    // The `cnsa` keys have the profile as one more segment.
+    for key in [
+        "sizes.cnsa.m.core_bytes",
+        "sizes.cnsa.attestation_bytes",
+        "reassign_sizes.cnsa.l.reclaim_bytes",
+    ] {
+        assert!(keys.iter().any(|k| k == key), "{key}");
+    }
     for key in &keys {
         assert!(bench_key_in_grammar(key), "{key}");
         assert!(hw_cli::benchkeys::lookup(&results, key).is_some(), "{key}");

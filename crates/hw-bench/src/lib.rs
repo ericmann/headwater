@@ -81,6 +81,11 @@ pub fn run_static(existing: Results, config: &Config, quick: bool) -> Result<Res
     results.quick = quick;
     results.sizes = Some(sizes::measure_sizes()?);
     results.reassign_sizes = Some(reassign_sizes::measure()?);
+    results.static_lane_sizes = Some(sizes::measure_static_lane_sizes()?);
+    let (cnsa_sizes, cnsa_totals) = sizes::measure_cnsa_sizes()?;
+    results.cnsa_sizes = Some(cnsa_sizes);
+    results.cnsa_totals = Some(cnsa_totals);
+    results.cnsa_reassign_sizes = Some(reassign_sizes::measure_cnsa()?);
     results.accumulating = Some(accumulating::measure(config)?);
     results.schemes = Some(sizes::measure_schemes()?);
     results.primitives = Some(primitives::measure_primitives(counts)?);

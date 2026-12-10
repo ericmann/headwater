@@ -566,7 +566,8 @@ fn every_0_3_scenario_has_a_claim() {
             let added = ["reassign_sizes.", "reassign.", "domains.", "accumulating."]
                 .iter()
                 .any(|p| key.starts_with(p));
-            if added {
+            // The `cnsa` keys are 0.4's; the 0.4 claims cover them.
+            if added && !key.starts_with("reassign_sizes.cnsa.") {
                 assert!(
                     all.iter().any(|c| c.evidence == format!("bench: {key}")),
                     "no claim for {key}"

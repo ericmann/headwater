@@ -136,10 +136,13 @@ fn derivation_rate_reported_for_both_lane_algorithms() {
 }
 
 #[test]
-fn delegation_cost_reported_for_both_root_algorithms() {
+fn delegation_cost_reported_for_every_root_algorithm() {
     let rows = quick().delegations.as_ref().unwrap();
     let algs: BTreeSet<&str> = rows.iter().map(|r| r.root_alg.as_str()).collect();
-    assert_eq!(algs, BTreeSet::from(["slh-dsa-sha2-128s", "ml-dsa-65"]));
+    assert_eq!(
+        algs,
+        BTreeSet::from(["slh-dsa-sha2-128s", "ml-dsa-65", "ml-dsa-87"])
+    );
     for r in rows {
         assert!(r.delegation_bytes > 0 && r.verify_median_ns > 0);
         assert!(r.verify_p99_ns >= r.verify_median_ns);
@@ -152,6 +155,8 @@ fn delegation_cost_reported_for_both_root_algorithms() {
             .delegation_bytes
     };
     assert!(bytes("slh-dsa-sha2-128s") > bytes("ml-dsa-65"));
+    // And ML-DSA-87's are larger than ML-DSA-65's.
+    assert!(bytes("ml-dsa-87") > bytes("ml-dsa-65"));
 }
 
 #[test]
@@ -218,12 +223,14 @@ fn scheme_sizes_match_the_protocol_table() {
     // PROTO section 3: public key and signature sizes, and the Falcon-512 baseline from
     // the scheme `hw-crypto` exposes.
     let falcon = Falcon512;
-    let want: [(&str, u64, u64); 6] = [
+    let want: [(&str, u64, u64); 8] = [
         ("slh-dsa-sha2-128s", 32, 7856),
         ("ml-dsa-65", 1952, 3309),
         ("p256", 33, 64),
         ("ed25519", 32, 64),
         ("ml-dsa-44", 1312, 2420),
+        ("ml-dsa-87", 2592, 4627),
+        ("p384", 49, 96),
         (
             "falcon-512",
             falcon.pk_len() as u64,

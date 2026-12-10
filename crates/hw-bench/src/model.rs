@@ -23,6 +23,15 @@ pub const MODES: [&str; 5] = [
     MODE_DIRECT_FALCON512,
 ];
 
+/// The profile whose rows carry one more object level in the results (PLAN, benchmark keys).
+pub const PROFILE_CNSA: &str = "cnsa";
+/// The `Chain` lane and the `Static` lane of the `cnsa` profile, as sized modes.
+pub const MODE_CNSA_P384: &str = "headwater-p384";
+pub const MODE_CNSA_STATIC_MLDSA87: &str = "headwater-static-ml-dsa-87";
+/// The post-quantum `Static` lanes of the other profiles, sized for the after-quantum-day table.
+pub const MODE_STATIC_MLDSA44: &str = "headwater-static-ml-dsa-44";
+pub const MODE_STATIC_MLDSA65: &str = "headwater-static-ml-dsa-65";
+
 /// How a row's numbers were obtained: `measured` unless a section says otherwise.
 pub const KIND_ARITHMETIC: &str = "arithmetic";
 
@@ -61,10 +70,39 @@ pub struct SizeRow {
     pub not_wired_into_ledger: bool,
 }
 
+/// Measurement 1 for a domain of a named profile: one lane mode, as `SizeRow` but keyed by
+/// the profile too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileSizeRow {
+    pub profile: String,
+    pub mode: String,
+    pub authorization_bytes: u64,
+    pub core_bytes: u64,
+    pub envelope_bytes: u64,
+}
+
+/// Sizes of the records of one profile that belong to no lane mode (SPEC 6.5), measured
+/// from real records in a domain of that profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileTotalsRow {
+    pub profile: String,
+    /// The ordering key's attestation over one batch header.
+    pub attestation_bytes: u64,
+    /// What sealing adds to the canonical envelope: the `Sealed2` bytes less the envelope.
+    pub sealed2_overhead_bytes: u64,
+    /// The evidence bundle of one entry in a one-entry batch.
+    pub evidence_bytes: u64,
+    /// The canonical `Genesis2` with the default number of governance members.
+    pub genesis2_bytes: u64,
+}
+
 /// The sizes of the records 0.3 adds, on one kind of lane (SPEC 6.7). Bytes of the
 /// canonical encoding.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReassignSizeRow {
+    /// Set for a domain of a named profile; absent for the default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     pub lane: String,
     /// The `DomainLink` envelope with the threshold of approvals; the same for every lane.
     pub domain_link_bytes: u64,
@@ -281,6 +319,18 @@ pub struct Results {
     pub merkle: Option<Vec<MerkleRow>>,
     #[serde(default)]
     pub reassign_sizes: Option<Vec<ReassignSizeRow>>,
+    /// The after-quantum-day `Static` lanes of the other profiles, plain mode keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_lane_sizes: Option<Vec<SizeRow>>,
+    /// Lane sizes in a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_sizes: Option<Vec<ProfileSizeRow>>,
+    /// Attestation, sealing, evidence and genesis sizes of a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_totals: Option<Vec<ProfileTotalsRow>>,
+    /// The reassignment record sizes in a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_reassign_sizes: Option<Vec<ReassignSizeRow>>,
     #[serde(default)]
     pub reassign: Option<Vec<ReassignRow>>,
     /// One row per domain count.

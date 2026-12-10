@@ -6,8 +6,8 @@
 
 use crate::domain_scaling::SHARED_CORES;
 use crate::median::Median;
-use crate::model::Driver;
 use crate::model::Results;
+use crate::model::{Driver, ReassignSizeRow};
 use hw_cli::benchkeys::lookup;
 use serde_json::Value;
 
@@ -67,6 +67,40 @@ fn section<T>(
     match rows {
         Some(rows) if !rows.is_empty() => table(out, rows),
         _ => line(out, NOT_MEASURED),
+    }
+}
+
+/// The reassignment size table, as the report prints it for a profile.
+fn reassign_size_table(out: &mut String, rows: &[ReassignSizeRow]) {
+    header(
+        out,
+        &[
+            "lane",
+            "domain link",
+            "unassign",
+            "evidence, 1",
+            "evidence, 16",
+            "evidence, 256",
+            "assign",
+            "reclaim",
+            "attestation share (ppm)",
+        ],
+    );
+    for r in rows {
+        row(
+            out,
+            &[
+                r.lane.clone(),
+                r.domain_link_bytes.to_string(),
+                r.unassign_bytes.to_string(),
+                r.evidence_1_bytes.to_string(),
+                r.evidence_16_bytes.to_string(),
+                r.evidence_256_bytes.to_string(),
+                r.assign_bytes.to_string(),
+                r.reclaim_bytes.to_string(),
+                r.assign_attestation_share_ppm.to_string(),
+            ],
+        );
     }
 }
 
@@ -154,38 +188,95 @@ pub fn render(results: &Results) -> String {
             "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm. Evidence is of an unassign in a batch of 1, 16 and 256 entries; the assign and the reclaim carry bundles from one-entry batches. The last column is the share of the assign that is the source's ML-DSA-65 attestation.",
         ),
         results.reassign_sizes.as_deref(),
+        reassign_size_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "Sizes in a `cnsa` domain",
+        Some(
+            "Bytes of one `Iou` transfer on the lanes of a `cnsa` domain, and of the `Static` lanes that stand in after the quantum day in the other profiles. The key and signature column is what the authorization reveals: a `Static` lane reveals no key.",
+        ),
+        results.cnsa_sizes.as_deref(),
         |out, rows| {
             header(
                 out,
                 &[
-                    "lane",
-                    "domain link",
-                    "unassign",
-                    "evidence, 1",
-                    "evidence, 16",
-                    "evidence, 256",
-                    "assign",
-                    "reclaim",
-                    "attestation share (ppm)",
+                    "mode",
+                    "authorization bytes",
+                    "key, signature and next commitment bytes",
+                    "envelope bytes",
                 ],
             );
             for r in rows {
                 row(
                     out,
                     &[
-                        r.lane.clone(),
-                        r.domain_link_bytes.to_string(),
-                        r.unassign_bytes.to_string(),
-                        r.evidence_1_bytes.to_string(),
-                        r.evidence_16_bytes.to_string(),
-                        r.evidence_256_bytes.to_string(),
-                        r.assign_bytes.to_string(),
-                        r.reclaim_bytes.to_string(),
-                        r.assign_attestation_share_ppm.to_string(),
+                        format!("{} ({})", r.mode, r.profile),
+                        r.authorization_bytes.to_string(),
+                        r.core_bytes.to_string(),
+                        r.envelope_bytes.to_string(),
+                    ],
+                );
+            }
+            for r in results.static_lane_sizes.as_deref().unwrap_or_default() {
+                row(
+                    out,
+                    &[
+                        r.mode.clone(),
+                        r.authorization_bytes.to_string(),
+                        r.core_bytes.to_string(),
+                        r.envelope_bytes.to_string(),
                     ],
                 );
             }
         },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Records of a `cnsa` domain",
+        Some(
+            "The ordering key's attestation, what sealing adds to an envelope, one evidence bundle and the genesis, in bytes.",
+        ),
+        results.cnsa_totals.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "profile",
+                    "attestation",
+                    "sealing overhead",
+                    "evidence, 1",
+                    "genesis",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.profile.clone(),
+                        r.attestation_bytes.to_string(),
+                        r.sealed2_overhead_bytes.to_string(),
+                        r.evidence_bytes.to_string(),
+                        r.genesis2_bytes.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Reassignment record sizes in a `cnsa` domain",
+        Some(
+            "The records of a reassignment between two `cnsa` domains, per lane algorithm; the columns are those of the table above, and the last is the share of the assign that is the source's attestation.",
+        ),
+        results.cnsa_reassign_sizes.as_deref(),
+        reassign_size_table,
     );
 
     let cores = results.machine.cores;
