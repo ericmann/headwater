@@ -41,7 +41,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [!] P2-12 Scenario S26: a tributary on one profile, a confluence on another
 - [x] P2-13 smoke.sh and recovery.sh on the cnsa domain
 - [x] P2-14 Phase 2 end: preflight green, push
-- [~] P3-01 Re-baseline every threshold on the build host
+- [x] P3-01 Re-baseline every threshold on the build host
 - [ ] P3-02 Sizes for the cnsa profile and the record limit
 - [ ] P3-03 Primitive costs and in-process validation for both profiles
 - [ ] P3-04 End-to-end for both profiles; profile in median, check and evidence
@@ -204,3 +204,7 @@ smoke.sh: after the network check, a project <base>-smoke-cnsa on compose.cnsa.y
 ### P2-14 — 260e0df
 
 Phase 2 end. CHANGELOG [0.4.0] extended (config keys and profiles, genesis2, Sealed2, participant params and root_alg, status/links, --algs/--ordering-alg, compose.cnsa, S22-S25, smoke/recovery). ./scripts/preflight.sh (full, background, out/logs/P2-14-preflight2.log): last line preflight: PASS (test step about 50 minutes; mutants skipped as without --full). First run failed at test: demo_runner single_topology_scenarios_are_unchanged did not know the cnsa topology; fixed in the same task. S1-S21 goldens unchanged (diff vs v0.3.0 adds only S22-S25). Push: done to origin build/2026-12-09. Not done in Phase 2 and left for review: P1-07 (sim v2 worlds; needs P2-04, which now exists) with P1-08/P1-09/P1-11 skipped, and P2-12 (S26 needs per-domain settings in the network environments); NOT_YET_BUILT still holds S26. Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-01 — 4187867
+
+bench.sh passes HW_BENCH_HOST_CPU (sysctl or /proc/cpuinfo) and machine.rs prefers it; cpu_model now "Apple M4 Max". evidence.sh --write-baselines (3 full runs, about 45 min, exit 0) rewrote [full], [sizes], [timings], [machine], RESULTS.md; sizes unchanged. Three quick runs reduced with hw-bench median written to [quick]; hw-bench check PASS. Claims C-19..C-32, C-78, C-79, C-81, C-82 and README C-81 updated; AMD wording removed. Defect found by the first evidence run: participant API refused a classical row for a Static lane (e2e direct-ecdsa); fixed in api.rs with regression test bench_e2e_direct_ecdsa_names_a_classical_static_lane. Manual check: none; covered by ./scripts/preflight.sh
