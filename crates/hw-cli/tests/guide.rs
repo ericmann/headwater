@@ -593,7 +593,7 @@ fn scenario_claim_and_assertion_ids_in_the_guide_exist() {
     assert!(check_ids("S22", &claims, &assertions).is_err());
     assert!(check_ids("S0", &claims, &assertions).is_err());
     assert!(check_ids("S8-E99", &claims, &assertions).is_err());
-    assert!(check_ids("C-99", &claims, &assertions).is_err());
+    assert!(check_ids("C-999", &claims, &assertions).is_err());
     // Words that merely start with S, and the placeholder, are not ids.
     assert!(check_ids("SHA2-128s, SLH-DSA, `C-nn`, S-box", &claims, &assertions).is_ok());
 }

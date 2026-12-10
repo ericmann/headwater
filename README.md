@@ -128,6 +128,24 @@ steps). Its last line is a verdict; the expected one is below.
 - **S24: quantum day on the larger set.** Governance retires the one classical algorithm the domain accepts: a submission before the effective time is accepted, a submission and a new delegation on that algorithm after it are `E_QUANTUM_DAY`, the contract-store digest does not change across it, and a transfer from a post-quantum `Static` lane is accepted, with both authorization sizes printed: `PASS quantum day on the larger set`.
 - **S25: sunsetting one curve and keeping another.** On a domain that accepts two `Chain` algorithms, governance retires one, moves the date later and then earlier, and the status shows one pending retirement; after the date the retired algorithm is `E_QUANTUM_DAY` for a submission and a delegation while the other is accepted, the contract-store digest does not change, retiring it again is `E_DUPLICATE`, and once the other is retired too every classical submission is refused and the status reports the quantum day as effective: `PASS sunsetting one curve and keeping another`.
 
+## Profiles
+
+A domain's genesis states which algorithms it accepts, one set for each role: the party root, the `Chain` lane, the `Static` lane, the ordering key, the governance keys and the sealing set. Two named choices exist, and a genesis may name others.
+
+- The `default` profile: hash-based and `ml-dsa-65` roots, `p256` and `ed25519` `Chain` lanes, an `ml-dsa-44` `Static` lane, `ml-dsa-65` ordering and governance keys, and a sealing set of `x25519` with `ml-kem-768`.
+- The `cnsa` profile: `ml-dsa-87` roots, `p384` `Chain` lanes, `ml-dsa-87` `Static` lanes, `ml-dsa-87` ordering and governance keys, and a sealing set of `p384` with `ml-kem-1024`. It follows the CNSA suites' signature and key-establishment choices, and nothing more: the hash is not one of them.
+
+`H` stays `SHA3-256` with 32-byte outputs under every profile. <!-- claim: C-110 -->
+
+What the larger set costs, on the same machine and driver (each number is a median, and none is a production number; the whole comparison is in `docs/bench/RESULTS.md`):
+
+- One transaction's envelope is 351 bytes on a `p256` lane, 399 bytes on a `p384` lane and 4881 bytes on an `ml-dsa-87` `Static` lane. <!-- claim: C-05, C-113, C-116 -->
+- A batch attestation is 4627 bytes on a `cnsa` domain. <!-- claim: C-128 -->
+- End to end, `p384` lanes sequenced about half as many transactions per second as `p256` lanes. <!-- claim: C-155 -->
+- A reassignment's largest record, a `Reclaim` on an `ml-dsa-87` lane, is 24302 bytes. <!-- claim: C-138 -->
+
+A root algorithm a domain does not accept cannot follow its party there. <!-- claim: C-109 -->
+
 ## Limitations
 
 Stated so nobody reads this as more than it is (the protocol's section 13, in substance):
@@ -140,6 +158,8 @@ Stated so nobody reads this as more than it is (the protocol's section 13, in su
 - No rotation of a domain's ordering key.
 - No pruning of reassignment bookkeeping.
 - No formal security proof.
+- A hash `H` fixed at 256 bits whatever the profile, so identifiers and commitments do not reach the hash strength the CNSA suites name. <!-- claim: C-110 -->
+- An algorithm sunset on a target domain that does not look at which classical algorithm authorized an unassignment elsewhere (the protocol's section 16). <!-- claim: C-111 -->
 
 Two more limits come from what the scenarios show:
 

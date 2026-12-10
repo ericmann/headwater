@@ -244,9 +244,9 @@ fn names_scene(problems: &[Problem], scene: &str) -> bool {
 
 #[test]
 fn check_fails_on_an_unknown_claim() {
-    let problems = run_check(&broken("claims = [\"C-02\"]", "claims = [\"C-99\"]"));
+    let problems = run_check(&broken("claims = [\"C-02\"]", "claims = [\"C-999\"]"));
     assert!(names_scene(&problems, "once"), "{problems:?}");
-    assert!(problems.iter().any(|p| p.message.contains("C-99")));
+    assert!(problems.iter().any(|p| p.message.contains("C-999")));
 }
 
 #[test]
@@ -312,13 +312,13 @@ fn check_fails_on_a_missing_protocol_section_and_a_wrong_length() {
 fn the_command_prints_each_problem_and_fails() {
     let dir = tempfile::tempdir().unwrap();
     let bad = dir.path().join("storyboard.toml");
-    std::fs::write(&bad, broken("claims = [\"C-02\"]", "claims = [\"C-99\"]")).unwrap();
+    std::fs::write(&bad, broken("claims = [\"C-02\"]", "claims = [\"C-999\"]")).unwrap();
     let mut out = Vec::new();
     let result =
         hw_cli::commands::tour_check(&bad, &root().join("docs/CLAIMS.md"), &root(), &mut out);
     let text = String::from_utf8(out).unwrap();
     assert!(result.is_err());
-    assert!(text.contains("once: unknown claim C-99"), "{text}");
+    assert!(text.contains("once: unknown claim C-999"), "{text}");
     let mut out = Vec::new();
     hw_cli::commands::tour_check(
         &root().join("docs/video/storyboard.toml"),

@@ -47,7 +47,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-04 End-to-end for both profiles; profile in median, check and evidence
 - [x] P3-05 The profile comparison tables and their export
 - [x] P3-06 Evidence run and baselines for the 0.4 keys
-- [ ] P3-07 Claims from C-86 and the README Profiles section
+- [~] P3-07 Claims from C-86 and the README Profiles section
 - [ ] P3-08 API reference and guide skeleton for 0.4
 - [ ] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [ ] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
