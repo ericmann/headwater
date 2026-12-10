@@ -8,23 +8,25 @@ mod common;
 
 use common::{first_failure, run_seeds};
 use hw_contracts::iou::IouArgs;
+use hw_crypto::registry::root_scheme;
 use hw_ledger::build::{
-    approve_domain_link, approve_quantum_day, assign_command, new_domain_link, new_quantum_day,
-    unassign_command,
+    DelegationParams, approve_domain_link, approve_quantum_day, assign_command, new_delegation,
+    new_domain_link, new_quantum_day, unassign_command,
 };
 use hw_ledger::hashes::{genesis_id, reassignment_id};
 use hw_ledger::state::State;
 use hw_ledger::{Applier, Canonical};
 use hw_participant::{LaneKind, LaneRequest};
-use hw_sim::invariants::{check_i9, check_i12};
-use hw_sim::{Model, Params, World, run};
+use hw_sim::invariants::{check_i9, check_i12, check_i13, check_i14};
+use hw_sim::runner::Violation;
+use hw_sim::{Model, Params, World, run, v2_algorithms};
 use hw_types::alg::AlgId;
-use hw_types::batch::Evidence;
+use hw_types::batch::{Batch, Evidence};
 use hw_types::canon::to_bytes;
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::ids::{DelegationId, DomainId, PartyId, ReassignmentId};
-use hw_types::records::{Command, DelegationKind, Envelope, Inbound};
+use hw_types::records::{Command, DelegationKind, Envelope, Inbound, Scope};
 use hw_types::reject::{Outcome, Reject};
 use std::sync::Arc;
 
@@ -493,4 +495,246 @@ fn a_ledger_that_reclaims_on_any_rejection_trips_i10() {
     let seen = network_run(34, 150, Arc::new(ReclaimsOnAnyRejection));
     assert_eq!(seen.as_deref(), Some("I10"));
     assert_eq!(network_run(34, 150, Arc::new(Canonical)), None);
+}
+
+// ---- the algorithm set (0.4 SPEC 6.4) ----------------------------------------------------
+
+/// Skips the `E_ALGORITHM` check: a delegation of an unlisted algorithm is reported
+/// `Accepted`.
+struct SkipsAlgorithmCheck;
+
+impl Applier for SkipsAlgorithmCheck {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        let canonical = Canonical.apply(state, t, e);
+        if matches!(e, Envelope::Delegation(_)) && canonical == Outcome::Rejected(Reject::Algorithm)
+        {
+            return Outcome::Accepted;
+        }
+        canonical
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
+/// Treats a sunset of one algorithm as retiring every classical algorithm.
+struct RetiresAllOnASunset;
+
+impl Applier for RetiresAllOnASunset {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        let outcome = Canonical.apply(state, t, e);
+        if let Envelope::QuantumDay(q) = e
+            && outcome == Outcome::Accepted
+        {
+            for alg in state.params.classical_algs() {
+                state.retirement.insert(alg, q.effective_record_time);
+            }
+        }
+        outcome
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
+/// Ignores retirement: everything but a quantum-day record is applied as if no algorithm
+/// had a retirement time.
+struct IgnoresRetirement;
+
+impl Applier for IgnoresRetirement {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        if matches!(e, Envelope::QuantumDay(_)) {
+            return Canonical.apply(state, t, e);
+        }
+        let times = std::mem::take(&mut state.retirement);
+        let outcome = Canonical.apply(state, t, e);
+        state.retirement = times;
+        outcome
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
+/// A targeted workload on one version-2 domain that accepts at least two `Chain`
+/// algorithms: one registered party. Returns the world, the party and those rows.
+fn v2_script(applier: Arc<dyn Applier>) -> (World, PartyId, Vec<AlgId>, tempfile::TempDir) {
+    let seed = (1..)
+        .find(|s| v2_algorithms(*s, 1)[0].chains.len() >= 2)
+        .unwrap();
+    let chosen = v2_algorithms(seed, 1).remove(0);
+    let dir = tempfile::tempdir().unwrap();
+    let mut world =
+        World::with_version(seed, Config::default(), 1, 1, 2, applier, dir.path()).unwrap();
+    let party = world
+        .node(0)
+        .create_party_with("A", Some(chosen.shared_root))
+        .unwrap();
+    settle_one(&mut world);
+    (world, party, chosen.chains, dir)
+}
+
+fn settle_one(world: &mut World) {
+    world.advance_ms(10);
+    world.tick().unwrap();
+    world.sync_all().unwrap();
+}
+
+/// The first violation `check` finds over the batches of a one-domain world, with the
+/// model having observed each batch before it.
+fn first_found(
+    world: &World,
+    check: impl Fn(&Model, &Batch) -> Option<Violation>,
+) -> Option<String> {
+    let genesis = world.genesis();
+    let mut model = Model::for_genesis(genesis.version(), &genesis.canonical_bytes()).unwrap();
+    world.batches().iter().find_map(|batch| {
+        for e in &batch.entries {
+            model.observe(e.record_time, &e.envelope, e.outcome().unwrap());
+        }
+        check(&model, batch).map(|v| v.invariant)
+    })
+}
+
+#[test]
+fn a_ledger_that_skips_e_algorithm_trips_i13() {
+    for (applier, caught) in [
+        (Arc::new(Canonical) as Arc<dyn Applier>, false),
+        (Arc::new(SkipsAlgorithmCheck), true),
+    ] {
+        let (mut world, party, _, _dir) = v2_script(applier);
+        // A `Chain` lane of a root row, which no genesis lists for lanes.
+        let root = world.node(0).keystore().root(&party).unwrap();
+        let scheme = root_scheme(AlgId::from_u8(root.alg).unwrap()).unwrap();
+        let keys = scheme.keygen(&root.seed).unwrap();
+        let domain = world.node(0).state().domain;
+        let delegation = new_delegation(
+            scheme,
+            &keys,
+            DelegationParams {
+                party,
+                domain,
+                kind: DelegationKind::Chain {
+                    alg: AlgId::MlDsa65.to_u8(),
+                    c1: [3; 32],
+                },
+                scope: Scope {
+                    templates: vec![],
+                    max_amount: None,
+                },
+                not_before: 0,
+                not_after: u64::MAX,
+                max_uses: 1,
+                supersedes: None,
+                nonce: [4; 16],
+            },
+        );
+        world
+            .node(0)
+            .submit_envelope(&Envelope::Delegation(delegation))
+            .unwrap();
+        settle_one(&mut world);
+        let params = world.genesis().params().unwrap();
+        let found = first_found(&world, |model, batch| check_i13(&params, model, batch));
+        assert_eq!(found, caught.then(|| "I13".to_string()));
+    }
+}
+
+#[test]
+fn a_ledger_that_retires_all_on_a_sunset_trips_i7() {
+    // Version-2 runs of the fixed list, in order, until one sees the broken ledger.
+    let params = Params {
+        steps: common::TEST_STEPS * 2,
+        parties: 3,
+        fault_rate_ppm: 0,
+        domains: 1,
+        genesis_version: 2,
+    };
+    let mut seen = None;
+    for seed in common::V2_SEEDS {
+        let dir = tempfile::tempdir().unwrap();
+        let r = run(
+            seed,
+            &params,
+            &Config::default(),
+            Arc::new(RetiresAllOnASunset),
+            dir.path(),
+        );
+        if let Some(v) = r.violations.first() {
+            seen = Some((seed, v.invariant.clone()));
+            break;
+        }
+    }
+    let (seed, invariant) = seen.expect("the sabotage was not caught");
+    println!("first failing seed {seed}: {invariant}");
+    assert_eq!(invariant, "I7", "seed {seed}");
+    // The canonical ledger passes that run.
+    let dir = tempfile::tempdir().unwrap();
+    let clean = run(
+        seed,
+        &params,
+        &Config::default(),
+        Arc::new(Canonical),
+        dir.path(),
+    );
+    assert!(clean.violations.is_empty(), "{:?}", clean.violations);
+}
+
+#[test]
+fn a_ledger_that_ignores_retirement_trips_i14() {
+    for (applier, caught) in [
+        (Arc::new(Canonical) as Arc<dyn Applier>, false),
+        (Arc::new(IgnoresRetirement), true),
+    ] {
+        let (mut world, party, chains, _dir) = v2_script(applier);
+        let request = LaneRequest {
+            count: 1,
+            kind: Some(LaneKind::Chain),
+            alg: Some(chains[0]),
+            ..LaneRequest::default()
+        };
+        let lane = world.node(0).create_lanes(party, request).unwrap()[0];
+        settle_one(&mut world);
+        // A sunset of the lane's algorithm alone, so that no quantum day comes of it.
+        let notice = Config::default().quantum_day.min_notice_ms;
+        let domain = world.node(0).state().domain;
+        let effective = world.node(0).now_micros() + notice * 1000 + 100_000;
+        let affected = vec![chains[0].to_u8()];
+        let approvals = (0..2)
+            .zip(world.governance())
+            .map(|(i, keys)| {
+                approve_quantum_day(i, keys, domain, effective, affected.clone(), [9; 16])
+            })
+            .collect();
+        let day = new_quantum_day(domain, effective, affected, [9; 16], approvals);
+        world
+            .sequencer()
+            .lock()
+            .unwrap()
+            .submit_bytes(&to_bytes(&Envelope::QuantumDay(day)), false)
+            .unwrap();
+        settle_one(&mut world);
+        world.advance_ms(notice + 200);
+        let create = Command::Create {
+            template: "Iou".into(),
+            args: IouArgs {
+                issuer: party,
+                owner: party,
+                amount: 5,
+            }
+            .to_bytes(),
+        };
+        world
+            .node(0)
+            .submit_command(party, create, Vec::new(), None, Some(lane))
+            .unwrap();
+        settle_one(&mut world);
+        let found = first_found(&world, |model, batch| {
+            check_i14(model, batch.header.height, &batch.entries)
+        });
+        assert_eq!(found, caught.then(|| "I14".to_string()));
+    }
 }

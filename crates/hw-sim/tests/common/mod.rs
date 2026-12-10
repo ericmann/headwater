@@ -18,6 +18,13 @@ pub const MULTI_DOMAIN_SEEDS: [u64; 32] = [
     197, 199, 211, 223, 227, 229, 239, 241, 251, 257, 263, 269, 271,
 ];
 
+/// The seeds run on version-2 genesis: primes above the multi-domain list.
+#[allow(dead_code)]
+pub const V2_SEEDS: [u64; 32] = [
+    277, 281, 283, 293, 307, 311, 313, 317, 331, 337, 347, 349, 353, 359, 367, 373, 379, 383, 389,
+    397, 401, 409, 419, 421, 431, 433, 439, 443, 449, 457, 461, 463,
+];
+
 /// Steps per seed in the test profile.
 pub const TEST_STEPS: u64 = 120;
 

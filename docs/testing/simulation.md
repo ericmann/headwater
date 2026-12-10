@@ -1,12 +1,13 @@
 # Simulation (`hw-sim`)
 
 `hw-sim` runs the ledger, the sequencer and the participants against a seeded workload
-with injected faults, and checks eight invariants against an independent model. A run is
+with injected faults, and checks invariants I1 to I14 against an independent model (the table
+below, and the sections on several domains and on algorithm sets). A run is
 a pure function of one `u64` seed and its parameters: it reads no clock and no
 operating-system randomness.
 
 ```text
-hw-sim run --seed <u64> [--steps n] [--parties n] [--fault-rate-ppm n] [--domains n]
+hw-sim run --seed <u64> [--steps n] [--parties n] [--fault-rate-ppm n] [--domains n] [--genesis 1|2]
 hw-sim soak [--seeds <n>] [--from <u64>]
 ```
 
@@ -233,3 +234,82 @@ each unassign, assign and reclaim itself. The orchestrator and its journal are t
 No defect in `hw-types`, `hw-contracts`, `hw-ledger`, `hw-sequencer` or `hw-participant`
 was found by the multi-domain simulation while it was built; the corrections made were to
 the simulation's own expectations.
+
+## Algorithm sets (0.4)
+
+### Version-2 worlds
+
+`--genesis 2` builds every domain on a `Genesis2` (`World::with_version`); the participants
+open on it through the calls any participant uses, and the model decodes the genesis bytes
+and reads `DomainParams`. `hw-sim soak` uses version 2 for the seeds where half the index,
+rounded down, is odd, so that all four combinations of one or several domains and either
+version run, and prints how many ran at each. A replay command always names `--genesis`.
+A version-1 run is byte for byte what it was before.
+
+Each domain's algorithms come from a stream of the seed of their own (`v2_algorithms`):
+
+| Role | Rule |
+|---|---|
+| party root | a non-empty subset of `ml-dsa-65` and `ml-dsa-87`, always holding one row every domain of the run shares, with which parties register; SLH-DSA is too slow to simulate |
+| `Chain` lane | any subset of `p256`, `ed25519` and `p384`, possibly empty |
+| `Static` lane | a non-empty subset of `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` |
+| ordering, governance, sealing | either row |
+
+A domain that accepts no `Chain` algorithm is past its quantum day from genesis. The
+workload opens each lane with an algorithm the domain accepts.
+
+### Kinds
+
+Drawn only on a version-2 domain:
+
+| Kind | What it does |
+|---|---|
+| sunset | a quantum-day record naming one accepted classical algorithm; one already retired makes it `E_DUPLICATE` |
+| reschedule | a second record that moves a pending time, earlier or later, at most twice per domain |
+| delegate-each | one delegation for every accepted `Chain` and `Static` algorithm; a retired `Chain` one is `E_QUANTUM_DAY` |
+| unaccepted delegation | a root-signed delegation of a row the genesis does not list, or of a byte naming no row: `E_ALGORITHM` |
+
+The oracle predicts each record and delegation from PROTO sections 4.2 and 9
+(`expect_delegation`, `expect_retirement`), and a wrong outcome is an I7 violation. The
+model keeps one retirement time per classical algorithm. Once a retirement is scheduled the
+workload moves each party off the retiring lanes, as it does before a quantum day.
+
+### Invariants
+
+| Id | Statement | Checked by |
+|---|---|---|
+| I13 | nothing a domain accepts is authorized, rooted or attested under an algorithm its genesis does not list | `invariants::check_i13`, per batch |
+| I14 | after an algorithm's retirement time no accepted entry is authorized on a lane of it, and every entry accepted before stays accepted on replay | `invariants::check_i14` per batch, `check_i14_replay` at the end |
+
+I5 keeps its id and is stated by retirement: after a domain's quantum day is effective,
+which is when every classical algorithm it accepts is retired, no accepted entry is
+authorized by a classical lane. A sunset that leaves one classical algorithm in service is
+not a quantum day. The state digest holds nothing about algorithms, so the second half of
+I14 can only be checked by replaying the log.
+
+`crates/hw-sim/tests/fixed_seeds.rs` runs a third list of 32 seeds at version 2, half on one
+domain and half on `sim.domains`.
+
+### Sabotage
+
+| Test | Behaviour | Caught by |
+|---|---|---|
+| `a_ledger_that_skips_e_algorithm_trips_i13` | reports a delegation of an unlisted algorithm as `Accepted` | I13, in a targeted workload |
+| `a_ledger_that_retires_all_on_a_sunset_trips_i7` | retires every classical algorithm on a sunset of one | I7, in whole runs of the version-2 seed list |
+| `a_ledger_that_ignores_retirement_trips_i14` | applies everything but quantum-day records as if nothing were retired | I14, in a targeted workload with one sunset |
+
+### What is not simulated
+
+Sealing is used (submissions travel as `Sealed` or `Sealed2`, by the domain's genesis) but
+not attacked or checked: the sealing forms and their refusals are tested in
+`crates/hw-sequencer/tests/sealed2.rs` and `crates/hw-participant/tests/params.rs`. The
+participant's choice of a lane after a sunset is not left to chance, since the workload
+moves parties off retiring lanes first.
+
+### Defect found
+
+Writing the sunset kinds showed that the participant, choosing a lane itself, still picked
+one whose algorithm a sunset had retired, and would sign a command refused with
+`E_QUANTUM_DAY` onto the same lane again without end. It now leaves such lanes alone and
+does not re-anchor them:
+`crates/hw-participant/tests/params.rs`, `sim_a_lane_of_a_sunset_algorithm_is_not_picked`.

@@ -6,7 +6,7 @@
 use crate::faults::{AssignFault, Fault, FaultPlan};
 use crate::invariants::{
     DecisionBook, IndexBook, NodeView, check_i1, check_i3, check_i4, check_i5, check_i6_under,
-    check_i7, check_i9, check_i12,
+    check_i7, check_i9, check_i12, check_i13, check_i14, check_i14_replay,
 };
 use crate::model::{LaneKind, Model, ModelContract, reassignment_id, reclaimed_id};
 use crate::oracle::{Expect, expect, expect_delegation};
@@ -2097,7 +2097,11 @@ impl Runner {
             if let Some(v) = net.book.check(&net.model, height, &batch.entries) {
                 return Err(self.violation_at(v));
             }
-            if let Some(v) = check_i5(&self.nets[self.at].model, height, &batch.entries) {
+            let model = &self.nets[self.at].model;
+            if let Some(v) = check_i13(&self.params[self.at], model, &batch)
+                .or_else(|| check_i5(model, height, &batch.entries))
+                .or_else(|| check_i14(model, height, &batch.entries))
+            {
                 return Err(self.violation_at(v));
             }
             if !batch.entries.is_empty() {
@@ -2151,8 +2155,10 @@ impl Runner {
     fn final_checks(&mut self, logs: &[DomainLog]) {
         for (d, log) in logs.iter().enumerate() {
             self.at = d;
-            if let Some(mut v) = check_i4(&log.genesis, &self.config, &*self.applier, &log.batches)
-            {
+            let replayed =
+                check_i14_replay(&log.genesis, &self.config, &*self.applier, &log.batches)
+                    .or_else(|| check_i4(&log.genesis, &self.config, &*self.applier, &log.batches));
+            if let Some(mut v) = replayed {
                 if logs.len() > 1 {
                     v.detail = format!("domain d{d}: {}", v.detail);
                 }
