@@ -13,12 +13,12 @@ use hw_cli::demo::adversary_api::AdversaryApi;
 use hw_cli::demo::env::Who;
 use hw_cli::demo::net_env::{Domain, NetEnv};
 use hw_cli::demo::net_inproc::NetInProcEnv;
-use hw_cli::demo::{registered, run_scenarios_with, settings_of};
+use hw_cli::demo::{registered, run_scenarios_with};
 use hw_crypto::traits::KeyPair;
 use hw_participant::LaneRequest;
 use hw_types::batch::{Batch, Evidence};
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis};
 use hw_types::ids::{ContractId, DelegationId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{Authorization, Command};
 use hw_types::reject::Outcome;
@@ -86,6 +86,13 @@ macro_rules! altered {
 impl ParticipantApi for Proxy {
     fn create_party(&mut self, label: &str) -> Result<PartyId, ApiError> {
         self.with(|p| p.create_party(label))
+    }
+    fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<&str>,
+    ) -> Result<PartyId, ApiError> {
+        self.with(|p| p.create_party_with(label, root_alg))
     }
     fn create_lanes(
         &mut self,
@@ -223,6 +230,9 @@ impl NetEnv for NetTamper {
     fn genesis(&mut self, domain: Domain) -> Genesis {
         self.inner.borrow_mut().genesis(domain)
     }
+    fn domain_genesis(&mut self, domain: Domain) -> DomainGenesis {
+        self.inner.borrow_mut().domain_genesis(domain)
+    }
     fn submit_raw(&mut self, domain: Domain, bytes: &[u8]) -> Result<(), String> {
         self.inner.borrow_mut().submit_raw(domain, bytes)
     }
@@ -263,7 +273,7 @@ pub fn run_net_tampered(id: &str, rules: NetRules) -> super::Tampered {
         Some(dir.path()),
         &mut |sc| Err(format!("{} is not a network scenario", sc.id)),
         &mut |sc| {
-            let inner = NetInProcEnv::new(&settings_of(sc))?;
+            let inner = NetInProcEnv::for_scenario(sc)?;
             let rules = rules.take().ok_or("the environment is built once")?;
             Ok(Box::new(NetTamper::new(inner, rules)))
         },

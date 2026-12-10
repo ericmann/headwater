@@ -23,7 +23,7 @@ inside the image.
 # one ordering service and three participants, running
 docker compose -f deploy/compose.yaml up
 
-# scenarios S1 to S25, each in a fresh environment, with a readable transcript
+# scenarios S1 to S26, each in a fresh environment, with a readable transcript
 ./scripts/demo.sh all
 
 # the benchmarks (about ten minutes); writes docs/bench/RESULTS.md
@@ -127,6 +127,7 @@ steps). Its last line is a verdict; the expected one is below.
 - **S23: a domain accepts only what its genesis names.** On the same domain a hash-based root, a `p256` `Chain` lane and an `ml-dsa-44` `Static` lane are each `E_ALGORITHM`, a sealed submission in the older form is refused before ordering and leaves no entry, and a quantum day naming `p256` is `E_BAD_ARGS`: `PASS a domain accepts only what its genesis names`.
 - **S24: quantum day on the larger set.** Governance retires the one classical algorithm the domain accepts: a submission before the effective time is accepted, a submission and a new delegation on that algorithm after it are `E_QUANTUM_DAY`, the contract-store digest does not change across it, and a transfer from a post-quantum `Static` lane is accepted, with both authorization sizes printed: `PASS quantum day on the larger set`.
 - **S25: sunsetting one curve and keeping another.** On a domain that accepts two `Chain` algorithms, governance retires one, moves the date later and then earlier, and the status shows one pending retirement; after the date the retired algorithm is `E_QUANTUM_DAY` for a submission and a delegation while the other is accepted, the contract-store digest does not change, retiring it again is `E_DUPLICATE`, and once the other is retired too every classical submission is refused and the status reports the quantum day as effective: `PASS sunsetting one curve and keeping another`.
+- **S26: a tributary on one profile, a confluence on another.** Each domain chooses its own algorithms: a contract unassigned on one curve is assigned on another once each domain has linked the other, but a party whose root the confluence does not accept cannot be assigned a contract there, and its registration is `E_ALGORITHM`: `PASS known limitation demonstrated: a root cannot follow its party to a domain that does not accept its algorithm`.
 
 ## Profiles
 

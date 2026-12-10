@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
 
 fn read(rel: &str) -> String {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(rel);
-    std::fs::read_to_string(p).unwrap()
+    std::fs::read_to_string(root().join(rel)).unwrap()
 }
 
 fn changelog() -> String {
@@ -316,19 +318,84 @@ fn cnsa_compose_has_one_domain_and_three_participants() {
     assert!(text.contains("HW_ALGS_PROFILE: ${HW_ALGS_PROFILE:-cnsa}"));
 }
 
-/// Every scenario's `DOMAIN_SETTINGS` equals the sequencer environments of its compose
-/// override. Vacuous until a scenario has either; it says how many it compared.
-#[test]
-fn domain_settings_match_their_compose_override() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/scenarios");
-    let mut compared = 0;
-    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".compose.yaml") {
-            compared += 1;
+/// What a scenario's `DOMAIN_SETTINGS` constant declares, read from its source (this
+/// crate may not depend on the CLI): `label.KEY` to value. A string with `=` is a
+/// setting of the label before it.
+fn declared_domain_settings(id: &str) -> BTreeMap<String, String> {
+    let source = read(&format!("crates/hw-cli/src/demo/{}.rs", id.to_lowercase()));
+    let body = source
+        .split_once("pub const DOMAIN_SETTINGS")
+        .map(|(_, rest)| rest.split_once("= &[").map_or("", |(_, b)| b))
+        .and_then(|b| b.split_once("\n];"))
+        .map_or("", |(body, _)| body);
+    let mut label = String::new();
+    let mut out = BTreeMap::new();
+    for literal in body.split('"').skip(1).step_by(2) {
+        match literal.split_once('=') {
+            Some((key, value)) => {
+                out.insert(format!("{label}.{key}"), value.to_string());
+            }
+            None => label = literal.to_string(),
         }
     }
-    println!("compared {compared} compose overrides");
+    out
+}
+
+/// What a compose override sets for each ordering service: `label.KEY` to value.
+fn overridden_domain_settings(text: &str) -> BTreeMap<String, String> {
+    let mut label = None;
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 2 {
+            label = trimmed
+                .strip_prefix("sequencer-")
+                .and_then(|l| l.strip_suffix(':'));
+        } else if indent >= 6
+            && let Some(label) = label
+            && let Some((key, value)) = trimmed.split_once(": ")
+        {
+            let value = value.trim_matches('"');
+            out.insert(format!("{label}.{key}"), value.to_string());
+        }
+    }
+    out
+}
+
+/// Every scenario's `DOMAIN_SETTINGS` equals the sequencer environments of its compose
+/// override.
+#[test]
+fn domain_settings_match_their_compose_override() {
+    let dir = root().join("deploy/scenarios");
+    let mut compared = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".compose.yaml") else {
+            continue;
+        };
+        let overridden = overridden_domain_settings(&read(&format!("deploy/scenarios/{name}")));
+        assert!(!overridden.is_empty(), "{name} sets nothing for a domain");
+        assert_eq!(declared_domain_settings(id), overridden, "{name}");
+        compared.push(id.to_string());
+    }
+    // And no scenario declares settings that no override carries to compose.
+    let sources = root().join("crates/hw-cli/src/demo");
+    for entry in std::fs::read_dir(&sources).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name.strip_suffix(".rs") else {
+            continue;
+        };
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        if text.contains("pub const DOMAIN_SETTINGS") {
+            let id = stem.to_uppercase();
+            assert!(compared.contains(&id), "{id} has no compose override");
+        }
+    }
+    assert!(!compared.is_empty(), "no compose override was compared");
 }
 
 #[test]

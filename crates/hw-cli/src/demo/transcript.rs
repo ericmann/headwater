@@ -493,6 +493,16 @@ pub fn known_limitation_verdict() -> String {
     format!("PASS {}", known_limitation_title())
 }
 
+/// The title of scenario S26's verdict line, which shows a limitation too.
+pub const fn known_root_limitation_title() -> &'static str {
+    "known limitation demonstrated: a root cannot follow its party to a domain that does not accept its algorithm"
+}
+
+/// The verdict line of scenario S26 after the scenario tag, as scenarios.md gives it.
+pub fn known_root_limitation_verdict() -> String {
+    format!("PASS {}", known_root_limitation_title())
+}
+
 /// The last line `hw demo` prints.
 pub fn summary_line(run: usize, passed: usize) -> String {
     format!("{run} scenarios run, {passed} passed")

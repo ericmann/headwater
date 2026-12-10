@@ -14,7 +14,7 @@ use hw_participant::{DomainSpec, HttpLink, SequencerLink, parse_domains};
 use hw_types::batch::Batch;
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis, Genesis2};
 use hw_types::reject::{Outcome, Reject};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -194,8 +194,23 @@ impl NetEnv for NetHttpEnv {
     }
 
     fn genesis(&mut self, domain: Domain) -> Genesis {
-        let bytes = self.link(domain).genesis().unwrap_or_default();
-        from_bytes(&bytes, u32::MAX).expect("the sequencer's genesis decodes")
+        self.domain_genesis(domain)
+            .v1()
+            .cloned()
+            .expect("a version-2 domain: use domain_genesis()")
+    }
+
+    /// `/v1/genesis2` first, and `/v1/genesis` where that answers 404 (D11).
+    fn domain_genesis(&mut self, domain: Domain) -> DomainGenesis {
+        let (version, bytes) = self
+            .link(domain)
+            .genesis_versioned()
+            .unwrap_or((1, Vec::new()));
+        let decoded = match version {
+            2 => from_bytes::<Genesis2>(&bytes, u32::MAX).map(DomainGenesis::V2),
+            _ => from_bytes::<Genesis>(&bytes, u32::MAX).map(DomainGenesis::V1),
+        };
+        decoded.expect("the sequencer's genesis decodes")
     }
 
     fn submit_raw(&mut self, domain: Domain, bytes: &[u8]) -> Result<(), String> {
@@ -222,7 +237,7 @@ impl NetEnv for NetHttpEnv {
         let unsequenced = Outcome::Rejected(Reject::Malformed);
         let mut nonce = [0u8; 16];
         hw_crypto::random::os_random(&mut nonce);
-        let id = hw_ledger::hashes::domain_id(&self.genesis(domain));
+        let id = hw_ledger::hashes::genesis_id(&self.domain_genesis(domain));
         let keys = self.governance_keys(domain);
         let Ok(record) = governance::quantum_day_record(id, &keys, effective, signers, nonce)
         else {

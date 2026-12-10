@@ -36,6 +36,7 @@ pub mod s22;
 pub mod s23;
 pub mod s24;
 pub mod s25;
+pub mod s26;
 pub mod transcript;
 
 use crate::client::CommandRequest;
@@ -135,7 +136,18 @@ pub fn registered() -> Vec<Scenario> {
         s23::scenario(),
         s24::scenario(),
         s25::scenario(),
+        s26::scenario(),
     ]
+}
+
+/// What a network scenario's domains set for themselves: per domain label, the
+/// `KEY=VALUE` lines its ordering service adds to the scenario's settings. None for a
+/// scenario whose domains are alike.
+pub fn domain_settings(id: &str) -> &'static [(&'static str, &'static [&'static str])] {
+    match id {
+        s26::ID => s26::DOMAIN_SETTINGS,
+        _ => &[],
+    }
 }
 
 /// `KEY=VALUE` lines; blank lines and `#` comments are skipped.
@@ -181,7 +193,7 @@ pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, S
         &here,
         dir,
         &mut |sc| Ok(Box::new(InProcEnv::new(&settings_of(sc))?)),
-        &mut |sc| Ok(Box::new(NetInProcEnv::new(&settings_of(sc))?)),
+        &mut |sc| Ok(Box::new(NetInProcEnv::for_scenario(sc)?)),
     )?;
     summary.skipped = skipped.iter().map(|s| s.id.to_string()).collect();
     Ok(summary)

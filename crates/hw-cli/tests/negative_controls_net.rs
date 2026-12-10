@@ -610,3 +610,55 @@ fn negative_s17_e2() {
     let failed = judged(|o| o.active_on.push("coop".to_string()));
     assert_eq!(failed, ["S17-E2"]);
 }
+
+// ---- S26: a tributary on one profile, a confluence on another -----------------------------
+
+#[test]
+fn negative_s26_e1() {
+    // `main` is reported to have refused M's registration.
+    let rules = rewritten(
+        Domain::Main,
+        |e| matches!(&e.envelope, Envelope::PartyRegistration(r) if r.label == "M"),
+        Outcome::Rejected(Reject::Duplicate),
+    );
+    assert_control("S26", "S26-E1", rules);
+}
+
+#[test]
+fn negative_s26_e2() {
+    let mut rules = NetRules::default();
+    rules.links.push(Box::new(|_, domain, links| {
+        if domain == "main" {
+            for link in links.iter_mut() {
+                link.ordering_alg.push('x');
+            }
+        }
+    }));
+    assert_control("S26", "S26-E2", rules);
+}
+
+#[test]
+fn negative_s26_e3() {
+    // The assignment of M's contract is reported refused.
+    let rules = rewritten(
+        Domain::Main,
+        |e| {
+            e.outcome() == Some(Outcome::Accepted)
+                && matches!(&e.envelope, Envelope::Submission(s)
+                    if matches!(s.command, Command::Assign { .. }))
+        },
+        Outcome::Rejected(Reject::Duplicate),
+    );
+    assert_control("S26", "S26-E3", rules);
+}
+
+#[test]
+fn negative_s26_e4() {
+    // `main` is reported to have taken the root it does not accept.
+    let rules = rewritten(
+        Domain::Main,
+        |e| matches!(e.envelope, Envelope::PartyRegistration(_)) && rejected(e, Reject::Algorithm),
+        Outcome::Accepted,
+    );
+    assert_control("S26", "S26-E4", rules);
+}

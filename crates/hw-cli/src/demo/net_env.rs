@@ -11,7 +11,7 @@ use super::transcript::Transcript;
 use crate::client::{CommandRequest, ParticipantApi};
 use crate::governance::domain_link_record;
 use hw_crypto::traits::KeyPair;
-use hw_ledger::hashes::domain_id;
+use hw_ledger::hashes::{domain_id, genesis_id};
 use hw_participant::{LaneKind, LaneRequest};
 use hw_types::batch::{Batch, Evidence};
 use hw_types::canon::to_bytes;
@@ -281,9 +281,9 @@ pub fn send_bytes(
     Ok(outcome)
 }
 
-/// The domain id of one domain.
+/// The domain id of one domain, of either genesis version.
 pub fn id_of(env: &mut dyn NetEnv, domain: Domain) -> DomainId {
-    domain_id(&env.genesis(domain))
+    genesis_id(&env.domain_genesis(domain))
 }
 
 /// The active contracts `who` sees on `domain`.

@@ -7,6 +7,7 @@ use hw_cli::demo::env::DemoEnv;
 use hw_cli::demo::inproc::InProcEnv;
 use hw_cli::demo::transcript::{
     known_gap_title, known_gap_verdict, known_limitation_title, known_limitation_verdict,
+    known_root_limitation_title, known_root_limitation_verdict,
 };
 use hw_cli::demo::{Mode, run_selected};
 use hw_types::ids::{ContractId, PartyId};
@@ -216,5 +217,25 @@ fn s21_verdict_line_is_the_known_limitation_sentence() {
     assert_eq!(
         lines.last().unwrap(),
         &format!("[S21] {}", known_limitation_verdict())
+    );
+}
+
+#[test]
+fn scenario_s26_in_process() {
+    assert_passes("S26", known_root_limitation_title());
+}
+
+#[test]
+fn s26_verdict_line_is_the_known_limitation_sentence() {
+    let (passed, lines) = run_one("S26");
+    assert!(passed, "{lines:#?}");
+    assert_eq!(
+        lines.last().unwrap(),
+        "[S26] PASS known limitation demonstrated: a root cannot follow its party to a domain \
+         that does not accept its algorithm"
+    );
+    assert_eq!(
+        lines.last().unwrap(),
+        &format!("[S26] {}", known_root_limitation_verdict())
     );
 }
