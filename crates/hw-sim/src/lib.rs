@@ -22,7 +22,7 @@ pub use model::{
 };
 pub use oracle::{
     AssignClaim, Expect, LinkClaim, ReclaimClaim, UnassignClaim, expect, expect_assign,
-    expect_link, expect_reclaim, expect_unassign,
+    expect_delegation, expect_link, expect_reclaim, expect_retirement, expect_unassign,
 };
 pub use rng::SimRng;
 pub use runner::{DomainLog, FaultRecord, Intent, Params, RunResult, Violation, run};

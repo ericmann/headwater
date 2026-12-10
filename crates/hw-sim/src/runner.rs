@@ -9,7 +9,7 @@ use crate::invariants::{
     check_i7, check_i9, check_i12,
 };
 use crate::model::{LaneKind, Model, ModelContract, reassignment_id, reclaimed_id};
-use crate::oracle::{Expect, expect};
+use crate::oracle::{Expect, expect, expect_delegation};
 use crate::rng::SimRng;
 use crate::workload::{Directory, Forgery, Generator, Move, Network, Step, StepKind};
 use crate::world::World;
@@ -17,12 +17,13 @@ use hw_contracts::iou::{IouArgs, TransferArgs};
 use hw_contracts::proposal::{Action, MemberArg, RenewArg};
 use hw_contracts::swap::{ByArg, SwapArgs};
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
+use hw_crypto::registry::root_scheme;
 use hw_ledger::build::{
-    ChainSigner, approve_domain_link, approve_domain_link2, approve_quantum_day, assign_command,
-    commitment_at, new_domain_link, new_domain_link2, new_quantum_day, new_submission,
-    reclaim_command, unassign_command,
+    ChainSigner, DelegationParams, approve_domain_link, approve_domain_link2, approve_quantum_day,
+    assign_command, commitment_at, id_of, new_delegation, new_domain_link, new_domain_link2,
+    new_quantum_day, new_submission, reclaim_command, unassign_command,
 };
-use hw_ledger::hashes::genesis_id;
+use hw_ledger::hashes::{delegation_id, genesis_id};
 use hw_ledger::state::genesis_state_of;
 use hw_ledger::{Applier, State};
 use hw_participant::{LaneKind as PartyLaneKind, LaneRequest, NodeError, SubmitError};
@@ -33,7 +34,7 @@ use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::genesis::{DomainGenesis, DomainParams};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
-use hw_types::records::{Command, Envelope, Inbound};
+use hw_types::records::{Command, DelegationKind, Envelope, Inbound, Scope};
 use hw_types::reject::Outcome;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -42,6 +43,7 @@ use std::sync::Arc;
 
 /// Microseconds per millisecond.
 const MICROS_PER_MS: u64 = 1_000;
+const MICROS_PER_SEC: u64 = 1_000_000;
 /// The streams the runner draws from (the world uses 0 and the participants 1 upward).
 const WORKLOAD_STREAM: u64 = 1_000_000;
 const TIMING_STREAM: u64 = 1_000_001;
@@ -184,6 +186,14 @@ impl From<SubmitError> for Failure {
     }
 }
 
+/// A record other than a submission whose outcome the oracle has predicted.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sent {
+    /// A quantum-day record, by its nonce.
+    Retirement([u8; 16]),
+    Delegation(DelegationId),
+}
+
 struct Retry {
     intent: usize,
     step: Step,
@@ -216,6 +226,9 @@ struct Runner {
     moves: std::collections::BTreeMap<ReassignmentId, Move>,
     /// The expectation of each link record sent, by its nonce.
     links_sent: std::collections::BTreeMap<[u8; 16], (u64, Expect)>,
+    /// The expectation of each retirement record and each workload delegation whose
+    /// outcome the algorithm kinds predict.
+    records_sent: std::collections::BTreeMap<Sent, (u64, Expect)>,
     /// Links held unlinked while a delayed `Assign` is on its way: until which step, on
     /// which domain, for which peer.
     held_links: Vec<(u64, usize, usize)>,
@@ -341,6 +354,7 @@ pub fn run(
         decisions: DecisionBook::new(),
         moves: std::collections::BTreeMap::new(),
         links_sent: std::collections::BTreeMap::new(),
+        records_sent: std::collections::BTreeMap::new(),
         held_links: Vec::new(),
         work,
         timing: SimRng::new(seed, TIMING_STREAM),
@@ -653,7 +667,7 @@ impl Runner {
             }
             AssignFault::QuantumDayBetween => {
                 let model = &self.nets[self.at].model;
-                if model.quantum_day().is_some() || !model.has_classical_algs() {
+                if model.retirement_scheduled() || !model.has_classical_algs() {
                     return Ok(step);
                 }
                 let wait = self
@@ -1263,6 +1277,26 @@ impl Runner {
                 self.schedule_quantum_day(*effective)?;
                 Ok(Vec::new())
             }
+            Step::Sunset {
+                affected,
+                effective,
+                ..
+            }
+            | Step::Reschedule {
+                affected,
+                effective,
+                ..
+            } => {
+                let expected = self.expectation(step);
+                let nonce = self.retire(affected.clone(), *effective)?;
+                self.records_sent
+                    .insert(Sent::Retirement(nonce), (self.step_no(), expected));
+                Ok(Vec::new())
+            }
+            Step::DelegateEach { party } => self.delegate_each(party),
+            Step::UnacceptedDelegation { party, kind, alg } => {
+                self.unaccepted_delegation(party, *kind, *alg)
+            }
             Step::WrongParty { actor, contract } => self.command(
                 actor,
                 Self::exercise(
@@ -1381,16 +1415,23 @@ impl Runner {
         shared.get(at).copied()
     }
 
-    /// On a version-2 domain, one of the lane rows of `kind` it accepts; none (the
-    /// participant's default) on a version-1 domain.
+    /// On a version-2 domain, one of the lane rows of `kind` it accepts, for a `Chain`
+    /// lane one with no retirement time; none (the participant's default) on a version-1
+    /// domain.
     fn choose_lane_alg(&mut self, kind: LaneKind) -> Option<AlgId> {
         let params = &self.params[self.at];
         if params.version == 1 {
             return None;
         }
-        let accepted = match kind {
-            LaneKind::Chain => &params.chain_algs,
-            LaneKind::Static => &params.static_algs,
+        let model = &self.nets[self.at].model;
+        let accepted: Vec<AlgId> = match kind {
+            LaneKind::Chain => params
+                .chain_algs
+                .iter()
+                .copied()
+                .filter(|a| model.retirement_time(a.to_u8()).is_none())
+                .collect(),
+            LaneKind::Static => params.static_algs.clone(),
         };
         let at = self.choices.below(accepted.len() as u64) as usize;
         accepted.get(at).copied()
@@ -1701,15 +1742,21 @@ impl Runner {
         Ok(vec![sid])
     }
 
-    /// A quantum-day record signed by `governance.threshold` of the world's members.
+    /// A whole-domain quantum day: every classical algorithm the domain accepts.
     fn schedule_quantum_day(&mut self, effective: u64) -> Result<(), Failure> {
-        let domain = self.ids[self.at];
-        // A whole-domain quantum day: every classical algorithm the domain accepts.
         let affected: Vec<u8> = self.params[self.at]
             .classical_algs()
             .into_iter()
             .map(AlgId::to_u8)
             .collect();
+        self.retire(affected, effective)?;
+        Ok(())
+    }
+
+    /// A quantum-day record signed by `governance.threshold` of the world's members;
+    /// returns its nonce.
+    fn retire(&mut self, affected: Vec<u8>, effective: u64) -> Result<[u8; 16], Failure> {
+        let domain = self.ids[self.at];
         let mut nonce = [0u8; 16];
         self.signing.fill(&mut nonce);
         let threshold = self.config.governance.threshold as usize;
@@ -1730,7 +1777,113 @@ impl Runner {
             .map_err(|_| Failure::Other("sequencer lock poisoned".into()))?
             .submit_bytes(&to_bytes(&Envelope::QuantumDay(record)), false)
             .map_err(|r| Failure::Other(format!("the sequencer refused the record: {r:?}")))?;
-        Ok(())
+        Ok(nonce)
+    }
+
+    /// The step being carried out.
+    fn step_no(&self) -> u64 {
+        self.current_step.unwrap_or(0)
+    }
+
+    /// Predict a delegation the workload has just had submitted on the current domain.
+    fn predict_delegation(&mut self, id: DelegationId, kind: LaneKind, alg: u8) {
+        let now = self.nets[self.at].dir.now();
+        let expected = expect_delegation(&self.nets[self.at].model, kind, alg, now);
+        self.records_sent
+            .insert(Sent::Delegation(id), (self.step_no(), expected));
+    }
+
+    /// One lane for every `Chain` and `Static` algorithm the domain accepts, a retired one
+    /// among them, through the participant's own API.
+    fn delegate_each(&mut self, party: &PartyId) -> Result<Vec<SubmissionId>, Failure> {
+        let node = self.host(party)?;
+        let params = &self.params[self.at];
+        let rows: Vec<(LaneKind, AlgId)> = params
+            .chain_algs
+            .iter()
+            .map(|a| (LaneKind::Chain, *a))
+            .chain(params.static_algs.iter().map(|a| (LaneKind::Static, *a)))
+            .collect();
+        for (kind, alg) in rows {
+            let request = LaneRequest {
+                count: 1,
+                alg: Some(alg),
+                kind: Some(match kind {
+                    LaneKind::Chain => PartyLaneKind::Chain,
+                    LaneKind::Static => PartyLaneKind::Static,
+                }),
+                ..LaneRequest::default()
+            };
+            let lanes = self
+                .world
+                .node_in(node, self.at)
+                .create_lanes(*party, request)?;
+            for lane in lanes {
+                self.predict_delegation(lane, kind, alg.to_u8());
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    /// A delegation that is right in every way but its algorithm, signed with the party's
+    /// own root and sent by its participant.
+    fn unaccepted_delegation(
+        &mut self,
+        party: &PartyId,
+        kind: LaneKind,
+        alg: u8,
+    ) -> Result<Vec<SubmissionId>, Failure> {
+        let node = self.host(party)?;
+        let root = self
+            .world
+            .node_in(node, self.at)
+            .keystore()
+            .root(party)
+            .ok_or_else(|| Failure::Other("the root is not in the keystore".into()))?;
+        let scheme = AlgId::from_u8(root.alg)
+            .and_then(root_scheme)
+            .ok_or_else(|| Failure::Other("no root scheme".into()))?;
+        let keys = scheme
+            .keygen(&root.seed)
+            .ok_or_else(|| Failure::Other("root key regeneration failed".into()))?;
+        let mut c1 = [0u8; 32];
+        self.signing.fill(&mut c1);
+        let mut nonce = [0u8; 16];
+        self.signing.fill(&mut nonce);
+        let now = self.world.node_in(node, self.at).now_micros();
+        let domain = self.ids[self.at];
+        let delegation = new_delegation(
+            scheme,
+            &keys,
+            DelegationParams {
+                party: *party,
+                domain,
+                kind: match kind {
+                    LaneKind::Chain => DelegationKind::Chain { alg, c1 },
+                    LaneKind::Static => DelegationKind::Static {
+                        alg,
+                        pk: c1.to_vec(),
+                    },
+                },
+                scope: Scope {
+                    templates: Vec::new(),
+                    max_amount: None,
+                },
+                not_before: now,
+                not_after: now
+                    .saturating_add(self.config.lane.ttl_secs.saturating_mul(MICROS_PER_SEC)),
+                max_uses: self.config.lane.max_uses,
+                supersedes: None,
+                nonce,
+            },
+        );
+        let id = id_of(&delegation);
+        self.world
+            .node_in(node, self.at)
+            .submit_envelope(&Envelope::Delegation(delegation))
+            .map_err(|e| Failure::Other(e.to_string()))?;
+        self.predict_delegation(id, kind, alg);
+        Ok(Vec::new())
     }
 
     /// Let a seeded amount of time pass, order what is queued on every domain, let every
@@ -1884,6 +2037,30 @@ impl Runner {
                             height: Some(batch.header.height),
                             detail: format!(
                                 "step {step_no}: the link record got {outcome}, not {expected:?}"
+                            ),
+                        }));
+                    }
+                }
+                let sent = match &entry.envelope {
+                    Envelope::QuantumDay(q) => Some(Sent::Retirement(q.nonce)),
+                    Envelope::Delegation(d) => Some(Sent::Delegation(delegation_id(d))),
+                    _ => None,
+                };
+                if let Some((step_no, expected)) =
+                    sent.and_then(|key| self.records_sent.remove(&key))
+                {
+                    let met = match expected {
+                        Expect::Accepted => outcome == Outcome::Accepted,
+                        Expect::Rejected(r) => outcome == Outcome::Rejected(r),
+                        Expect::RefusedAtIntake => false,
+                    };
+                    if !met {
+                        return Err(self.violation_at(Violation {
+                            invariant: "I7".into(),
+                            step: None,
+                            height: Some(batch.header.height),
+                            detail: format!(
+                                "step {step_no}: the record got {outcome}, not {expected:?}"
                             ),
                         }));
                     }

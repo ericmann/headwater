@@ -4,13 +4,15 @@
 //! it opens on either genesis version, seals in the form of that version and registers
 //! with the root algorithm it is asked for, whatever the domain accepts.
 
+use hw_contracts::iou::IouArgs;
 use hw_crypto::registry::{attestor, seal, seal2};
 use hw_participant::{Entropy, InMemoryLink, LaneKind, LaneRequest, Participant, SequencerLink};
 use hw_sequencer::{SealKeys, Sequencer, TestClock, make_domain_genesis};
 use hw_types::alg::{AlgId, Profile};
 use hw_types::batch::Batch;
 use hw_types::config::Config;
-use hw_types::records::{DelegationKind, Envelope};
+use hw_types::ids::{PartyId, SubmissionId};
+use hw_types::records::{Command, DelegationKind, Envelope};
 use hw_types::reject::{Outcome, Reject};
 use std::sync::{Arc, Mutex};
 
@@ -223,4 +225,51 @@ fn static_lane_named_ml_dsa_65_is_row_11() {
     };
     assert_eq!(*alg, AlgId::StaticMlDsa65.to_u8());
     assert_eq!(n.delegation_outcome(&ids[0]), Some(Outcome::Accepted));
+}
+
+/// Found while writing the simulation's algorithm sunset: after a sunset that leaves one
+/// classical algorithm in service the participant kept choosing a lane of the retired
+/// one, and signed a command refused for it onto the same lane again.
+#[test]
+fn sim_a_lane_of_a_sunset_algorithm_is_not_picked() {
+    let mut config = Config::with_profile(Profile::Default);
+    config.genesis.version = 2;
+    config.genesis.chain_algs = "p256,p384".into();
+    config.algs.root = "ml-dsa-65".into();
+    let seq = sequencer(&config);
+    let mut n = node(&seq, &config);
+    let party = n.create_party("A").unwrap();
+    settle(&seq, &mut n);
+    let lane = |n: &mut Participant, alg: AlgId| {
+        let request = LaneRequest {
+            count: 1,
+            kind: Some(LaneKind::Chain),
+            alg: Some(alg),
+            ..LaneRequest::default()
+        };
+        n.create_lanes(party, request).unwrap()[0]
+    };
+    let retired = lane(&mut n, AlgId::P256);
+    let kept = lane(&mut n, AlgId::P384);
+    settle(&seq, &mut n);
+    // The node holds a retirement in force; the sequencer needs none for the choice.
+    n.state_mut_for_test().retirement.insert(AlgId::P256, 0);
+    for i in 0..4u8 {
+        let id = SubmissionId([i + 1; 16]);
+        let auth = n.authorize(party, id, u64::MAX, &iou(party)).unwrap();
+        assert_eq!(auth.delegation_id, kept, "command {i}");
+        assert_ne!(auth.delegation_id, retired);
+    }
+}
+
+fn iou(party: PartyId) -> Command {
+    Command::Create {
+        template: "Iou".into(),
+        args: IouArgs {
+            issuer: party,
+            owner: party,
+            amount: 1,
+        }
+        .to_bytes(),
+    }
 }

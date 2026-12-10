@@ -193,7 +193,7 @@ fn i5_flags_a_classical_acceptance_after_the_cutover() {
         &Envelope::QuantumDay(QuantumDay {
             domain: DomainId([0; 32]),
             effective_record_time: 1,
-            affected: vec![],
+            affected: vec![2, 3],
             nonce: [0; 16],
             approvals: vec![],
         }),

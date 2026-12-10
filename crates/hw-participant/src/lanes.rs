@@ -364,8 +364,10 @@ impl Participant {
                 l.party == *party
                     && !l.pinned
                     && !l.stopped
-                    // Once the quantum day is effective only Static lanes can authorize.
+                    // Once the quantum day is effective only Static lanes can authorize,
+                    // and no lane of a retired algorithm can (PROTO 6.1 rule 11).
                     && (l.kind == LaneKind::Static || !cutover)
+                    && !self.retired(l.alg)
             })
             .filter(|(id, l)| {
                 let Some(ledger) = self.state.lanes.get(id) else {
@@ -449,6 +451,11 @@ impl Participant {
             l.next_index += 1;
             l.in_flight.insert(sid);
         }
+    }
+
+    /// Whether `alg` is retired at the latest record time this node has verified.
+    fn retired(&self, alg: AlgId) -> bool {
+        hw_ledger::quantum_day::retired_at(&self.state, alg, self.latest_record_time)
     }
 
     /// A quantum day is effective at the latest record time this node has verified.
@@ -698,8 +705,9 @@ impl Participant {
             .lane_book
             .iter()
             .filter(|(_, l)| !l.pinned && !l.stopped)
-            // A classical lane is never re-anchored once the quantum day is effective.
+            // A classical lane is never re-anchored once its algorithm is retired.
             .filter(|(_, l)| l.kind == LaneKind::Static || !cutover)
+            .filter(|(_, l)| !self.retired(l.alg))
             .filter(|(id, l)| {
                 let Some(ledger) = self.state.lanes.get(id) else {
                     return false;
@@ -721,6 +729,7 @@ impl Participant {
             .iter()
             .filter(|(_, l)| l.stopped && !l.reanchored && !l.pinned)
             .filter(|(_, l)| l.kind == LaneKind::Static || !cutover)
+            .filter(|(_, l)| !self.retired(l.alg))
             .map(|(id, _)| *id)
             .collect();
         for id in to_reanchor {

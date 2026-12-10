@@ -10,6 +10,7 @@ use hw_contracts::proposal::{Action, MemberArg, RenewArg};
 use hw_contracts::swap::SwapArgs;
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_crypto::hash::h;
+use hw_types::alg::{self, AlgId};
 use hw_types::batch::Evidence;
 use hw_types::canon::{Decode, Writer, from_bytes};
 use hw_types::contract::Contract;
@@ -127,7 +128,8 @@ pub struct Model {
     parties: BTreeSet<PartyId>,
     lanes: BTreeMap<DelegationId, ModelLane>,
     contracts: BTreeMap<ContractId, ModelContract>,
-    quantum_day: Option<u64>,
+    /// PROTO 9: each classical algorithm's retirement time, by identifier byte.
+    retirement: BTreeMap<u8, u64>,
     issued: BTreeMap<PartyId, u64>,
     redeemed: BTreeMap<PartyId, u64>,
     last_record_time: u64,
@@ -286,9 +288,7 @@ impl Model {
     /// Whether the domain accepts any classical algorithm, so that there are `Chain`
     /// lanes to open and a quantum day to schedule.
     pub fn has_classical_algs(&self) -> bool {
-        self.params
-            .as_ref()
-            .is_none_or(|p| !p.classical_algs().is_empty())
+        !self.classical_algs().is_empty()
     }
 
     /// Apply the state effect PROTO gives one sequenced entry.
@@ -337,7 +337,9 @@ impl Model {
                 }
             }
             Envelope::QuantumDay(q) if accepted => {
-                self.quantum_day = Some(q.effective_record_time);
+                for alg in &q.affected {
+                    self.retirement.insert(*alg, q.effective_record_time);
+                }
             }
             Envelope::DomainLink(l) if accepted => self.observe_link(
                 domain_id(&l.peer_genesis),
@@ -842,21 +844,57 @@ impl Model {
             .collect()
     }
 
-    /// The effective time of the accepted quantum day, whether or not it has come.
+    /// The classical algorithms the domain accepts: what a quantum day retires.
+    pub fn classical_algs(&self) -> Vec<AlgId> {
+        match &self.params {
+            Some(p) => p.classical_algs(),
+            None => alg::V1_CHAIN_ALGS.to_vec(),
+        }
+    }
+
+    /// The retirement time of `alg`, pending or past.
+    pub fn retirement_time(&self, alg: u8) -> Option<u64> {
+        self.retirement.get(&alg).copied()
+    }
+
+    /// Whether `alg` is retired at `t` (PROTO 9).
+    pub fn retired_at(&self, alg: u8, t: u64) -> bool {
+        self.retirement_time(alg).is_some_and(|r| r <= t)
+    }
+
+    /// Whether any algorithm has a retirement time, pending or past.
+    pub fn retirement_scheduled(&self) -> bool {
+        !self.retirement.is_empty()
+    }
+
+    /// Whether some retirement time is within `guard` of `now`, so that a record time
+    /// decides which side of it a command falls.
+    pub fn retirement_near(&self, now: u64, guard: u64) -> bool {
+        self.retirement.values().any(|t| t.abs_diff(now) <= guard)
+    }
+
+    /// The time from which a quantum day is in force, whether or not it has come: the
+    /// latest retirement time, once every accepted classical algorithm has one.
     pub fn quantum_day(&self) -> Option<u64> {
-        self.quantum_day
+        let times: Option<Vec<u64>> = self
+            .classical_algs()
+            .into_iter()
+            .map(|a| self.retirement_time(a.to_u8()))
+            .collect();
+        times?.into_iter().max()
     }
 
-    /// A quantum day is effective at `t` when an accepted record's time is at or before
-    /// it, and always on a domain that accepts no classical algorithm (PROTO 9).
+    /// A quantum day is effective at `t` when every classical algorithm the domain
+    /// accepts is retired at `t`, and always on a domain that accepts none (PROTO 9).
     pub fn quantum_day_effective_at(&self, t: u64) -> bool {
-        !self.has_classical_algs() || self.quantum_day.is_some_and(|day| day <= t)
+        self.classical_algs()
+            .into_iter()
+            .all(|a| self.retired_at(a.to_u8(), t))
     }
 
-    /// An accepted quantum day whose time has not come at the last observed record time.
+    /// An accepted retirement whose time has not come at the last observed record time.
     pub fn quantum_day_pending(&self) -> bool {
-        self.quantum_day
-            .is_some_and(|day| day > self.last_record_time)
+        self.retirement.values().any(|t| *t > self.last_record_time)
     }
 
     pub fn last_record_time(&self) -> u64 {
