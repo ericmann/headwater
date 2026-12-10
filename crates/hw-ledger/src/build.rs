@@ -312,7 +312,7 @@ pub fn seal_for(
         return Some((SealedForm::Sealed, to_bytes(&sealed)));
     }
     let scheme = seal2(params.seal_alg)?;
-    // The ephemeral seed is the scheme's seed without the 64 bytes of ML-KEM randomness.
+    // The ephemeral seed is the scheme's seed without the 64 bytes of KEM randomness.
     let mut eph = vec![0u8; scheme.seed_len().saturating_sub(64)];
     entropy(&mut eph);
     entropy(&mut kem_rnd);

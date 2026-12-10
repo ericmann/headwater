@@ -103,8 +103,9 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         (earlier, "the record that moves it earlier"),
     ] {
         let outcome = env.schedule_quantum_day_for(at, &signers, &p256);
+        let accepted = Outcome::Accepted;
         t.measured_time("effective_record_time", at);
-        t.assert_outcome("S25-E1", &outcome, &Outcome::Accepted, what);
+        t.assert_outcome("S25-E1", &outcome, &accepted, what);
     }
     env.settle();
     let pending = retirements(env)?;

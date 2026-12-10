@@ -250,7 +250,8 @@ fn lane_request(m: &Map<String, Value>) -> Result<LaneRequest, Fail> {
     let alg = match m.get("alg").and_then(Value::as_str) {
         None => None,
         Some(name) => {
-            // A name is resolved in the lane's role: `ml-dsa-65` is row 11 for a `Static` lane.
+            // A name is resolved in the lane's role: one name can be two rows,
+            // one of them for a `Static` lane.
             let role = match kind {
                 LaneKind::Chain => Role::ChainLane,
                 LaneKind::Static => Role::StaticLane,

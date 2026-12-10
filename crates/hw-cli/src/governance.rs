@@ -227,7 +227,8 @@ pub fn parse_algs(list: &str) -> Result<Vec<u8>, CliError> {
 }
 
 /// The identifiers a quantum day names when `--algs` is not given: every classical
-/// algorithm the domain's genesis accepts (`p256` and `ed25519` on a version-1 genesis).
+/// algorithm the domain's genesis accepts (on a version-1 genesis, its two
+/// classical lane algorithms).
 pub fn default_affected(genesis: &DomainGenesis) -> Result<Vec<u8>, CliError> {
     let params = genesis
         .params()
@@ -317,7 +318,7 @@ pub fn quantum_day_envelope(
 }
 
 /// `quantum_day_envelope` naming `affected`; `None` names every classical algorithm the
-/// environment's domain accepts, which is `p256` and `ed25519` on a version-1 genesis.
+/// environment's domain accepts (on a version-1 genesis, its two classical lane algorithms).
 pub fn quantum_day_envelope_for(
     env: &mut dyn DemoEnv,
     keys: &[KeyPair],

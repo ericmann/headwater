@@ -20,6 +20,15 @@ Breaking: no
 - `deploy/compose.cnsa.yaml` and the `cnsa` topology of `scripts/demo.sh`, with `deploy/scenarios/<id>.compose.yaml` overrides.
 - Scenarios S22 to S25 (S26 is not built; see the review notes), each with assertions, negative controls and a golden transcript.
 - `scripts/smoke.sh` and `scripts/recovery.sh` also run on the cnsa domain.
+- Measurements of the `cnsa` profile: signature, key-establishment and key-derivation primitives, record and reassignment sizes (gated exactly), in-process validation and end-to-end runs under `inprocess.cnsa.*`, `e2e.cnsa.*` and `sizes.cnsa.*`; two comparison tables (the profiles side by side, and each lane after the quantum day), printed by `hw-bench profiles` and exported by `scripts/evidence.sh`.
+- Re-baseline on the host of this flight (`docs/bench/thresholds.toml`, `docs/bench/RESULTS.md`): three full and three quick runs; the processor name now comes from the host.
+- A `Static` lane asked for by a classical algorithm name resolves again in the participant API (found by the benchmark's classical baseline).
+- Claims C-86 to C-155 cover the 0.4 properties, limitations, sizes and timings; the README gains a Profiles section.
+- API reference and guide: both sealed content types and the `E_ALGORITHM` refusal; a new page on profiles and the algorithm sunset with its flow diagram; the cryptography, identity, quantum-day, limitations, running, verification, code map, paper map and rationale pages and the glossary updated, with confluence and watershed.
+- No new standalone figure: the algorithm-sunset figure is not built (see the review notes).
+- The explainer site under `walkthrough/` catches up with 0.3 and covers 0.4.
+- Mutation pass over the 0.4 ledger and type code (`MUTANTS_SCOPE=algorithms`, `docs/testing/mutants.md`).
+- Not in this release: the simulation has no version-2 worlds.
 
 ## [0.3.0]
 
