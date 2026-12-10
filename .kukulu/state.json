@@ -81,6 +81,10 @@
     "guide": {
       "branch": "build/2026-12-09--guide",
       "preexistingUntracked": []
+    },
+    "figures": {
+      "branch": "build/2026-12-09--figures",
+      "preexistingUntracked": []
     }
   }
 }
