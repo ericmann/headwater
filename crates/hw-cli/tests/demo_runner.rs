@@ -267,7 +267,9 @@ fn naming_a_compose_only_scenario_in_process_is_a_usage_error() {
 fn single_topology_scenarios_are_unchanged() {
     for sc in registered() {
         let single = matches!(sc.run, Run::Single(_));
-        assert_eq!(single, sc.topology == Topology::Single, "{}", sc.id);
+        // A cnsa scenario takes the single-domain environment too.
+        let wants_single = matches!(sc.topology, Topology::Single | Topology::Cnsa);
+        assert_eq!(single, wants_single, "{}", sc.id);
     }
     let ids: Vec<&str> = registered()
         .iter()
