@@ -255,8 +255,15 @@ fn lane_request(m: &Map<String, Value>) -> Result<LaneRequest, Fail> {
                 LaneKind::Chain => Role::ChainLane,
                 LaneKind::Static => Role::StaticLane,
             };
+            // A classical row can name a `Static` lane under `bench.allow_classical_static`;
+            // whether the domain accepts it is the ledger's decision, not the API's.
             Some(
                 AlgId::by_role(role, name)
+                    .or_else(|| {
+                        (kind == LaneKind::Static)
+                            .then(|| AlgId::by_role(Role::ChainLane, name))
+                            .flatten()
+                    })
                     .ok_or_else(|| bad(format!("{name} is not a lane algorithm of that kind")))?,
             )
         }

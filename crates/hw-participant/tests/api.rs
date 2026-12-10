@@ -1000,3 +1000,36 @@ async fn create_party_takes_an_optional_root_alg() {
         .await;
     assert_eq!(s, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn bench_e2e_direct_ecdsa_names_a_classical_static_lane() {
+    // Found by evidence.sh: the e2e mode `direct-ecdsa` asks for a `Static` lane with a
+    // classical row, which the name lookup of 0.4 refused with a 400. Whether the domain
+    // accepts it is the ledger's decision.
+    let mut config = Config::default();
+    config.bench.allow_classical_static = true;
+    let r = rig_with(config, false);
+    let (s, v) = r
+        .json("POST", "/v1/parties", Some(json!({"label": "A"})))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let party = v["party_id"].as_str().unwrap().to_string();
+    let uri = format!("/v1/parties/{party}/lanes");
+    let (s, v) = r
+        .json(
+            "POST",
+            &uri,
+            Some(json!({"kind": "static", "alg": "p256", "count": 1})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // A name that is no row of any lane role is still a 400.
+    let (s, _) = r
+        .json(
+            "POST",
+            &uri,
+            Some(json!({"kind": "static", "alg": "ml-dsa-65-root", "count": 1})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
