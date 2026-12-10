@@ -22,6 +22,13 @@
 "lane_sweep.headwater-p256.4.tps_per_party" = 175.54444444444445
 "lane_sweep.headwater-p256.8.tps_per_party" = 97.85555555555555
 "reassign.coop-main.round_trips_per_second" = 15.97005132888643
+"inprocess.cnsa.headwater-p384.apply_per_second" = 2266.8122975391357
+"inprocess.cnsa.headwater-static-ml-dsa-87.apply_per_second" = 6376.683610466208
+"inprocess.direct-mldsa87.apply_per_second" = 6377.943449004529
+"inprocess.direct-falcon512.apply_per_second" = 66603.88318222377
+"e2e.cnsa.headwater-p384.tps" = 513.5333333333333
+"e2e.cnsa.headwater-static-ml-dsa-87.tps" = 651.6
+"derivation.p384.keys_per_second" = 8366.844861832049
 
 [machine]
 commit = "4f3154e"
@@ -49,6 +56,13 @@ memory_bytes = 24632393728
 "lane_sweep.headwater-p256.1.tps_per_party" = 160.0
 "lane_sweep.headwater-p256.2.tps_per_party" = 320.0
 "reassign.coop-main.round_trips_per_second" = 16.0408774942594
+"inprocess.cnsa.headwater-p384.apply_per_second" = 2254.0163754289674
+"inprocess.cnsa.headwater-static-ml-dsa-87.apply_per_second" = 6362.183183159302
+"inprocess.direct-mldsa87.apply_per_second" = 6306.9432223428
+"inprocess.direct-falcon512.apply_per_second" = 66551.13389821936
+"e2e.cnsa.headwater-p384.tps" = 562.0
+"e2e.cnsa.headwater-static-ml-dsa-87.tps" = 768.3333333333334
+"derivation.p384.keys_per_second" = 8974.847988512194
 
 [sizes]
 "accumulating.2-of-3.create_bytes" = 1059
@@ -171,3 +185,15 @@ memory_bytes = 24632393728
 "primitives.slh-dsa-sha2-128s.verify.p99_ns" = 165042
 "reassign.coop-main.p50_ms" = 294.209458
 "reassign.coop-main.p99_ms" = 556.689042
+"primitives.p384.sign.median_ns" = 233833
+"primitives.p384.sign.p99_ns" = 269416
+"primitives.p384.verify.median_ns" = 435125
+"primitives.p384.verify.p99_ns" = 523834
+"primitives.ml-dsa-87.sign.median_ns" = 631041
+"primitives.ml-dsa-87.sign.p99_ns" = 2303959
+"primitives.ml-dsa-87.verify.median_ns" = 151000
+"primitives.ml-dsa-87.verify.p99_ns" = 172250
+"primitives.kem.p384-ml-kem-1024.decapsulate_us" = 507.5
+"primitives.kem.p384-ml-kem-1024.encapsulate_us" = 580.334
+"primitives.kem.x25519-ml-kem-768.decapsulate_us" = 82.958
+"primitives.kem.x25519-ml-kem-768.encapsulate_us" = 60.375
