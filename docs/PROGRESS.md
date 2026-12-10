@@ -47,7 +47,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-04 End-to-end for both profiles; profile in median, check and evidence
 - [x] P3-05 The profile comparison tables and their export
 - [x] P3-06 Evidence run and baselines for the 0.4 keys
-- [~] P3-07 Claims from C-86 and the README Profiles section
+- [x] P3-07 Claims from C-86 and the README Profiles section
 - [ ] P3-08 API reference and guide skeleton for 0.4
 - [ ] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
 - [ ] P3-10 Guide: quantum day, limitations, running, verification {stream: guide}
@@ -228,3 +228,7 @@ report::profile_tables builds the six-row profile comparison table (envelope, re
 ### P3-06 — 2688791
 
 evidence.sh (no --write-baselines) ran in the background: wall 3188 s, exit 0, last line "evidence: wrote out/evidence"; docs/bench/RESULTS.md regenerated with the profile comparison and after-quantum-day tables. thresholds --only added the 0.4 keys only: [full]/[timings] from the evidence median (inprocess.cnsa p384 2267/s, static ml-dsa-87 6377/s, direct-mldsa87 6378/s, direct-falcon512 66604/s signature check only, e2e.cnsa p384 513.5 tps, static ml-dsa-87 651.6 tps, derivation.p384 8367/s, p384 and ml-dsa-87 sign/verify, KEM seal/open times) and [quick] from three bench.sh --quick runs (e2e.cnsa 562.0 and 768.3 tps); the diff only adds lines. hw-bench check PASS on full run 1 and quick runs 1-3. claims.rs passes after its every-scheme timing test skips p384, ml-dsa-87 and kem until P3-07 claims them (P3-07 must remove that filter). Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-07 — 8f2ab19
+
+Claims C-86..C-155 added (properties by S22-S25 assertion and ledger tests, three limitations plus D3, 27 sizes, 15 timings and rates by bench key, one ratio). README gains ## Profiles (default and cnsa in words, "follows the CNSA suites' signature and key-establishment choices", H stays SHA3-256 sentence, headline numbers each with a claim id) and the two new limitations; PENDING_LIMITATIONS deleted. claims.rs: every_0_4_scenario_has_a_claim, sign/verify test now covers p384 and ml-dsa-87 (filter removed except kem), phrases for the new limitations; readme.rs: readme_has_a_profiles_section_with_the_h_sentence. Unknown-claim fixtures moved to C-999. storyboard limits scene cites C-109..C-112 (tour_check requires it). NOT claimed (no evidence in this build): I13/I14 (sim v2 worlds blocked: P1-07..P1-11) and S26 mixed-profile scenario (P2-12 blocked); mixed-profile property cites links_v2.rs::assign_verifies_evidence_attested_with_ml_dsa_87. claims/readme/guide/tour tests, clippy green. Manual check: none; covered by ./scripts/preflight.sh
