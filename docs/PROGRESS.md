@@ -42,7 +42,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P2-13 smoke.sh and recovery.sh on the cnsa domain
 - [x] P2-14 Phase 2 end: preflight green, push
 - [x] P3-01 Re-baseline every threshold on the build host
-- [ ] P3-02 Sizes for the cnsa profile and the record limit
+- [x] P3-02 Sizes for the cnsa profile and the record limit
 - [ ] P3-03 Primitive costs and in-process validation for both profiles
 - [ ] P3-04 End-to-end for both profiles; profile in median, check and evidence
 - [ ] P3-05 The profile comparison tables and their export
@@ -208,3 +208,7 @@ Phase 2 end. CHANGELOG [0.4.0] extended (config keys and profiles, genesis2, Sea
 ### P3-01 — 4187867
 
 bench.sh passes HW_BENCH_HOST_CPU (sysctl or /proc/cpuinfo) and machine.rs prefers it; cpu_model now "Apple M4 Max". evidence.sh --write-baselines (3 full runs, about 45 min, exit 0) rewrote [full], [sizes], [timings], [machine], RESULTS.md; sizes unchanged. Three quick runs reduced with hw-bench median written to [quick]; hw-bench check PASS. Claims C-19..C-32, C-78, C-79, C-81, C-82 and README C-81 updated; AMD wording removed. Defect found by the first evidence run: participant API refused a classical row for a Static lane (e2e direct-ecdsa); fixed in api.rs with regression test bench_e2e_direct_ecdsa_names_a_classical_static_lane. Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-02 — 567bb13
+
+cnsa sizes measured and gated: sizes.cnsa.{headwater-p384 (core 177), headwater-static-ml-dsa-87, attestation 4627, sealed2_overhead 1658, evidence 4946, genesis2 12051}, sizes.headwater-static-ml-dsa-44/65, delegations.ml-dsa-87 4775, schemes.p384 and ml-dsa-87, reassign_sizes.cnsa.{p384,ml-dsa-87}.* (largest: reclaim 24302 = 37% of 65536; default unchanged, written in docs/tuning/record-bytes.md). Results gain four optional sections; benchkeys and tour/check grammars accept the profile segment; report has three new tables. Defect found on the way: P-384 lane keys need 48-byte candidates (infinite loop in measure_schemes with keypair_from_bytes); fixed with keypair_from_candidate. Two release runs gave identical sizes; bench.sh --quick plus hw-bench check PASS. Ran hw-bench and hw-cli test suites (fixed report, claims, tour_check, static_measurements expectations). Full kukulu_verify not run (40-minute cap on this host). Manual check: none; covered by ./scripts/preflight.sh
