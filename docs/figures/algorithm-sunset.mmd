@@ -1,0 +1,15 @@
+%% One domain retires p256 and keeps p384 (PROTO 9).
+sequenceDiagram
+  participant G as Governance members
+  participant S as Sequencer
+  participant A as Party on p256
+  participant B as Party on p384
+  G->>S: QuantumDay naming p256 only
+  S-->>G: accepted, p256 date pending
+  A->>S: Submission before the date
+  S-->>A: accepted
+  Note over S: record time passes date
+  A->>S: Submission after the date
+  S-->>A: E_QUANTUM_DAY
+  B->>S: Submission after the date
+  S-->>B: accepted
