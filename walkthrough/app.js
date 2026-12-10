@@ -58,7 +58,7 @@
     },
     ordering: {
       name: "The ordering service",
-      what: "The post office. It puts payments in order and postmarks each with the time. This experiment has exactly one.",
+      what: "The post office. It puts payments in order and postmarks each with the time. Each domain has exactly one.",
       holds: "A big quantum-safe key of its own, and the keys that open sealed messages.",
       signs: "Each batch, once. That one signature covers every payment in it.",
       breaks: "It can stall you or ignore you. It can also peek at a payment before putting it in line, and that is the hole described further down. What it can't do is fake a result, because everybody re-checks its batches.",
@@ -72,10 +72,10 @@
     },
     governance: {
       name: "Governance members",
-      what: "Three key holders named on the day the ledger is created. They have one job, which is to set the date the small keys retire.",
+      what: "Three key holders named on the day the ledger is created. They set the date the small keys retire, and they approve links to other domains.",
       holds: "One big quantum-safe key each.",
-      signs: "A date. Nothing else.",
-      breaks: "One alone can do nothing. Two together can set the date, with a minimum notice period. They can't alter a single contract.",
+      signs: "Dates and links. Nothing about anybody's contracts.",
+      breaks: "One alone can do nothing. Two together can set a date, with a minimum notice period, or link another domain. They can't alter a single contract.",
     },
     verifier: {
       name: "An evidence verifier",

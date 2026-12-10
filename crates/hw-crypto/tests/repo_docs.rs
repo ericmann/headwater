@@ -364,3 +364,171 @@ fn network_compose_has_the_three_domains_and_three_participants() {
     assert!(text.contains("  restart: on-failure"));
     assert!(!text.contains("HW_DEBUG_REASSIGN_PAUSE: \"1\""));
 }
+
+/// The three files of the explainer site.
+const WALKTHROUGH: [&str; 3] = [
+    "walkthrough/index.html",
+    "walkthrough/app.js",
+    "walkthrough/style.css",
+];
+
+/// Names of networks, companies and production ledgers the explainer site never uses.
+const OUTSIDE_NAMES: [&str; 39] = [
+    "algorand",
+    "avalanche",
+    "besu",
+    "bitcoin",
+    "broadridge",
+    "canton",
+    "cardano",
+    "chainlink",
+    "chips",
+    "clearstream",
+    "corda",
+    "cosmos",
+    "digital asset",
+    "dtcc",
+    "ethereum",
+    "euroclear",
+    "fedwire",
+    "fireblocks",
+    "fnality",
+    "goldman",
+    "hedera",
+    "hyperledger",
+    "jpmorgan",
+    "kinexys",
+    "mastercard",
+    "onyx",
+    "partior",
+    "polkadot",
+    "polygon",
+    "quorum",
+    "ripple",
+    "solana",
+    "stellar",
+    "swift",
+    "target2",
+    "tezos",
+    "visa",
+    "xrp",
+    "zcash",
+];
+
+/// Each live claim of `docs/CLAIMS.md`: id, then its claim text and value cells.
+fn claim_rows() -> Vec<(String, String)> {
+    read("docs/CLAIMS.md")
+        .lines()
+        .filter(|l| l.starts_with("| C-"))
+        .filter_map(|l| {
+            let cells: Vec<&str> = l.split('|').map(str::trim).collect();
+            if cells[3].starts_with("superseded") {
+                return None;
+            }
+            Some((cells[1].to_string(), format!("{} {}", cells[2], cells[4])))
+        })
+        .collect()
+}
+
+/// The numbers of a text as written: digit runs with their inner commas and points.
+fn numbers(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+        .map(|t| t.trim_matches(|c| c == ',' || c == '.'))
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// `(claim id, visible text)` of every element of `page` that carries `data-claim`.
+fn data_claim_elements(page: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(found) = page[from..].find("data-claim=\"") {
+        let at = from + found;
+        let id_start = at + "data-claim=\"".len();
+        let id_end = id_start + page[id_start..].find('"').expect("a closing quote");
+        let open = page[..at].rfind('<').expect("a tag before data-claim");
+        let tag: String = page[open + 1..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        let body_start = id_end + page[id_end..].find('>').expect("an end of tag") + 1;
+        let close = format!("</{tag}>");
+        let body_end = body_start
+            + page[body_start..]
+                .find(&close)
+                .unwrap_or_else(|| panic!("no {close} after data-claim"));
+        let mut text = String::new();
+        let mut in_tag = false;
+        for c in page[body_start..body_end].chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => text.push(c),
+                _ => {}
+            }
+        }
+        out.push((page[id_start..id_end].to_string(), text));
+        from = body_end;
+    }
+    out
+}
+
+#[test]
+fn walkthrough_data_claims_exist_and_show_their_number() {
+    let claims = claim_rows();
+    assert!(!claims.is_empty(), "docs/CLAIMS.md holds no claims");
+    for file in WALKTHROUGH {
+        for (id, shown) in data_claim_elements(&read(file)) {
+            let (_, text) = claims
+                .iter()
+                .find(|(c, _)| *c == id)
+                .unwrap_or_else(|| panic!("{file}: {id} is not a live claim"));
+            let wanted = numbers(&shown);
+            assert!(
+                !wanted.is_empty(),
+                "{file}: {id} shows no number: {shown:?}"
+            );
+            let known = numbers(text);
+            for n in wanted {
+                assert!(known.contains(&n), "{file}: {id} does not state {n}");
+            }
+        }
+    }
+}
+
+#[test]
+fn walkthrough_has_no_retired_title_or_contemporary() {
+    for file in WALKTHROUGH {
+        let text = read(file).to_lowercase();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for banned in ["post-quantum financial ledgers", "contemporary"] {
+            assert!(!text.contains(banned), "{file} holds {banned:?}");
+        }
+    }
+}
+
+#[test]
+fn walkthrough_names_no_network_company_or_production_ledger() {
+    for file in WALKTHROUGH {
+        let text = read(file).to_lowercase();
+        let words: Vec<&str> = text
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        assert!(!words.is_empty(), "{file} is empty");
+        let joined = format!(" {} ", words.join(" "));
+        for name in OUTSIDE_NAMES {
+            assert!(
+                !joined.contains(&format!(" {name} ")),
+                "{file} names {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn walkthrough_has_at_least_one_data_claim() {
+    let found = data_claim_elements(&read("walkthrough/index.html"));
+    assert!(!found.is_empty(), "the explainer site cites no claim");
+}
