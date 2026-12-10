@@ -46,7 +46,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-03 Primitive costs and in-process validation for both profiles
 - [x] P3-04 End-to-end for both profiles; profile in median, check and evidence
 - [x] P3-05 The profile comparison tables and their export
-- [~] P3-06 Evidence run and baselines for the 0.4 keys
+- [x] P3-06 Evidence run and baselines for the 0.4 keys
 - [ ] P3-07 Claims from C-86 and the README Profiles section
 - [ ] P3-08 API reference and guide skeleton for 0.4
 - [ ] P3-09 Guide: profiles and algorithm sunset, cryptography, identity and lanes {stream: guide}
@@ -224,3 +224,7 @@ cnsa e2e: new results section cnsa_e2e (E2eRow.profile) so keys read e2e.cnsa.<m
 ### P3-05 — d0d8de1
 
 report::profile_tables builds the six-row profile comparison table (envelope, relative to default, storage per day at COMPARISON_TPS=10000, in-process validations per second, lane sign and verify median ns) and the three-lane after-quantum-day table, from the median only; both appear in the side-by-side RESULTS.md and are exported by a new `hw-bench profiles` command that evidence.sh calls, as out/evidence/{profiles,after-quantum-day}.{md,csv}. Notes state machine, commit, "median of three runs" and, when it applied, halved cnsa e2e duration. Direct ML-DSA-87 envelope is the cnsa Static ml-dsa-87 lane's (same bytes). Tests: 4 in report.rs, 1 in evidence_script.rs; fixture gained missing primitive and in-process rows; hw-bench suite and clippy green. Full kukulu_verify not run (40-minute cap). Manual check: none; covered by ./scripts/preflight.sh
+
+### P3-06 — 2688791
+
+evidence.sh (no --write-baselines) ran in the background: wall 3188 s, exit 0, last line "evidence: wrote out/evidence"; docs/bench/RESULTS.md regenerated with the profile comparison and after-quantum-day tables. thresholds --only added the 0.4 keys only: [full]/[timings] from the evidence median (inprocess.cnsa p384 2267/s, static ml-dsa-87 6377/s, direct-mldsa87 6378/s, direct-falcon512 66604/s signature check only, e2e.cnsa p384 513.5 tps, static ml-dsa-87 651.6 tps, derivation.p384 8367/s, p384 and ml-dsa-87 sign/verify, KEM seal/open times) and [quick] from three bench.sh --quick runs (e2e.cnsa 562.0 and 768.3 tps); the diff only adds lines. hw-bench check PASS on full run 1 and quick runs 1-3. claims.rs passes after its every-scheme timing test skips p384, ml-dsa-87 and kem until P3-07 claims them (P3-07 must remove that filter). Manual check: none; covered by ./scripts/preflight.sh
