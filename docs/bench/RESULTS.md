@@ -6,20 +6,20 @@ Generated from the results files of the runs and `median.json` by `hw-bench repo
 
 | field | value |
 | --- | --- |
-| CPU model | unknown |
+| CPU model | Apple M4 Max |
 | cores | 8 |
 | memory (bytes) | 24632393728 |
 | kernel | 7.0.14-linuxkit |
 | container CPU limit | unlimited |
 | container memory limit | unlimited |
-| commit | c2cc050 |
+| commit | 4f3154e |
 | Docker server version | 29.8.2 |
 | runs | 3 |
 | counts | full |
 
 ## Measurement 1: bytes per transaction
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the key and signature bytes of each scheme.
 
@@ -55,7 +55,7 @@ Bytes on the wire and in the batch log for one `Iou` transfer, per mode, and the
 
 ## Reassignment record sizes
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Canonical bytes of the records that link domains and move a contract between them, per lane algorithm, and the share of the assign that is the source's attestation in parts per million.
 
@@ -80,7 +80,7 @@ Canonical bytes of the records that link domains and move a contract between the
 
 ## Accumulating authorization
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Envelope bytes and wall time of one complete k-of-n round, and the bytes of the create that precedes the rounds.
 
@@ -88,105 +88,105 @@ Envelope bytes and wall time of one complete k-of-n round, and the bytes of the 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | accumulating.2-of-3.create_bytes | 1059 | 1059 | 1059 | 1059 | 1059 | 1059 |  |
 | accumulating.2-of-3.envelope_bytes | 1449 | 1449 | 1449 | 1449 | 1449 | 1449 |  |
-| accumulating.2-of-3.wall_ms | 1.443333 | 1.4255419999999999 | 1.4486670000000001 | 1.443333 | 1.4255419999999999 | 1.4486670000000001 |  |
+| accumulating.2-of-3.wall_ms | 1.4827919999999999 | 1.502292 | 1.510125 | 1.502292 | 1.4827919999999999 | 1.510125 |  |
 | accumulating.5-of-7.create_bytes | 2023 | 2023 | 2023 | 2023 | 2023 | 2023 |  |
 | accumulating.5-of-7.envelope_bytes | 2499 | 2499 | 2499 | 2499 | 2499 | 2499 |  |
-| accumulating.5-of-7.wall_ms | 2.54925 | 2.501042 | 2.5244590000000002 | 2.5244590000000002 | 2.501042 | 2.54925 |  |
+| accumulating.5-of-7.wall_ms | 2.546042 | 2.560584 | 2.570667 | 2.560584 | 2.546042 | 2.570667 |  |
 
 ## Domain scaling
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Accepted transactions per second added over independent domains on one host. Domains on one host share its cores, so the number is a floor on what separate hosts would give, not a prediction.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| domains.1.tps | 1045.9333333333334 | 1045.3333333333333 | 1038.9333333333334 | 1045.3333333333333 | 1038.9333333333334 | 1045.9333333333334 |  |
-| domains.2.tps | 2050.866666666667 | 2051.166666666667 | 2062.5 | 2051.166666666667 | 2050.866666666667 | 2062.5 |  |
-| domains.3.tps | 2718.3 | 2626.9333333333334 | 2719.4333333333334 | 2718.3 | 2626.9333333333334 | 2719.4333333333334 |  |
+| domains.1.tps | 1050.8666666666666 | 1049.6 | 1054.4333333333334 | 1050.8666666666666 | 1049.6 | 1054.4333333333334 |  |
+| domains.2.tps | 2053.3999999999996 | 2046.3666666666666 | 2049.633333333333 | 2049.633333333333 | 2046.3666666666666 | 2053.3999999999996 |  |
+| domains.3.tps | 2676.3 | 2722.6666666666665 | 2733.5 | 2722.6666666666665 | 2676.3 | 2733.5 |  |
 
 ## Reassignment round trips
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Moves from `coop` to `main` per second, and the wall-clock latency from unassign submitted to assign accepted.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| reassign.coop-main.p50_ms | 286.22004200000003 | 293.18 | 294.896416 | 293.18 | 286.22004200000003 | 294.896416 |  |
-| reassign.coop-main.p99_ms | 560.252167 | 561.576042 | 563.071375 | 561.576042 | 560.252167 | 563.071375 |  |
-| reassign.coop-main.round_trips_per_second | 16.271785152794035 | 16.02464694090533 | 15.820942598417423 | 16.02464694090533 | 15.820942598417423 | 16.271785152794035 |  |
+| reassign.coop-main.p50_ms | 294.209458 | 293.08779200000004 | 328.6715 | 294.209458 | 293.08779200000004 | 328.6715 | yes |
+| reassign.coop-main.p99_ms | 556.689042 | 541.987042 | 561.1318749999999 | 556.689042 | 541.987042 | 561.1318749999999 |  |
+| reassign.coop-main.round_trips_per_second | 15.97005132888643 | 15.96751233334445 | 16.060257032761292 | 15.97005132888643 | 15.96751233334445 | 16.060257032761292 |  |
 
 ## Measurement 2: sign and verify time per scheme
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Single thread, nanoseconds per operation.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| primitives.ed25519.sign.median_ns | 16625 | 16667 | 16667 | 16667 | 16625 | 16667 |  |
-| primitives.ed25519.sign.p99_ns | 20375 | 20500 | 21375 | 20500 | 20375 | 21375 |  |
-| primitives.ed25519.verify.median_ns | 26708 | 25250 | 24541 | 25250 | 24541 | 26708 |  |
-| primitives.ed25519.verify.p99_ns | 33833 | 31458 | 28750 | 31458 | 28750 | 33833 | yes |
-| primitives.falcon-512.sign.median_ns | 152375 | 153583 | 153209 | 153209 | 152375 | 153583 |  |
-| primitives.falcon-512.sign.p99_ns | 174667 | 176167 | 175209 | 175209 | 174667 | 176167 |  |
-| primitives.falcon-512.verify.median_ns | 14083 | 15125 | 14083 | 14083 | 14083 | 15125 |  |
-| primitives.falcon-512.verify.p99_ns | 17917 | 18792 | 17667 | 17917 | 17667 | 18792 |  |
-| primitives.ml-dsa-44.sign.median_ns | 292584 | 294500 | 297667 | 294500 | 292584 | 297667 |  |
-| primitives.ml-dsa-44.sign.p99_ns | 1210250 | 1231375 | 1244458 | 1231375 | 1210250 | 1244458 |  |
-| primitives.ml-dsa-44.verify.median_ns | 62292 | 63458 | 62500 | 62500 | 62292 | 63458 |  |
-| primitives.ml-dsa-44.verify.p99_ns | 72000 | 69833 | 71542 | 71542 | 69833 | 72000 |  |
-| primitives.ml-dsa-65.sign.median_ns | 498250 | 503334 | 512417 | 503334 | 498250 | 512417 |  |
-| primitives.ml-dsa-65.sign.p99_ns | 1980791 | 2039250 | 2069750 | 2039250 | 1980791 | 2069750 |  |
-| primitives.ml-dsa-65.verify.median_ns | 97875 | 96291 | 98709 | 97875 | 96291 | 98709 |  |
-| primitives.ml-dsa-65.verify.p99_ns | 114292 | 109417 | 111708 | 111708 | 109417 | 114292 |  |
-| primitives.p256.sign.median_ns | 92417 | 94000 | 91167 | 92417 | 91167 | 94000 |  |
-| primitives.p256.sign.p99_ns | 109917 | 120750 | 112000 | 112000 | 109917 | 120750 |  |
-| primitives.p256.verify.median_ns | 144042 | 144167 | 152125 | 144167 | 144042 | 152125 |  |
-| primitives.p256.verify.p99_ns | 175417 | 181041 | 182459 | 181041 | 175417 | 182459 |  |
-| primitives.slh-dsa-sha2-128s.sign.median_ns | 138164333 | 139797667 | 143651667 | 139797667 | 138164333 | 143651667 |  |
-| primitives.slh-dsa-sha2-128s.sign.p99_ns | 147173208 | 148299167 | 150786375 | 148299167 | 147173208 | 150786375 |  |
-| primitives.slh-dsa-sha2-128s.verify.median_ns | 128833 | 128500 | 128625 | 128625 | 128500 | 128833 |  |
-| primitives.slh-dsa-sha2-128s.verify.p99_ns | 155500 | 154834 | 155334 | 155334 | 154834 | 155500 |  |
+| primitives.ed25519.sign.median_ns | 16791 | 16792 | 16833 | 16792 | 16791 | 16833 |  |
+| primitives.ed25519.sign.p99_ns | 21334 | 23166 | 21417 | 21417 | 21334 | 23166 |  |
+| primitives.ed25519.verify.median_ns | 24542 | 24541 | 24500 | 24541 | 24500 | 24542 |  |
+| primitives.ed25519.verify.p99_ns | 32958 | 31250 | 31209 | 31250 | 31209 | 32958 |  |
+| primitives.falcon-512.sign.median_ns | 152916 | 150458 | 149917 | 150458 | 149917 | 152916 |  |
+| primitives.falcon-512.sign.p99_ns | 173834 | 171083 | 173208 | 173208 | 171083 | 173834 |  |
+| primitives.falcon-512.verify.median_ns | 13834 | 14125 | 14125 | 14125 | 13834 | 14125 |  |
+| primitives.falcon-512.verify.p99_ns | 17584 | 18041 | 19750 | 18041 | 17584 | 19750 | yes |
+| primitives.ml-dsa-44.sign.median_ns | 296000 | 295708 | 297500 | 296000 | 295708 | 297500 |  |
+| primitives.ml-dsa-44.sign.p99_ns | 1244458 | 1234334 | 1234250 | 1234334 | 1234250 | 1244458 |  |
+| primitives.ml-dsa-44.verify.median_ns | 62625 | 63125 | 62416 | 62625 | 62416 | 63125 |  |
+| primitives.ml-dsa-44.verify.p99_ns | 74667 | 77250 | 75500 | 75500 | 74667 | 77250 |  |
+| primitives.ml-dsa-65.sign.median_ns | 525250 | 515250 | 506708 | 515250 | 506708 | 525250 |  |
+| primitives.ml-dsa-65.sign.p99_ns | 2115458 | 2082875 | 2000417 | 2082875 | 2000417 | 2115458 |  |
+| primitives.ml-dsa-65.verify.median_ns | 96750 | 98542 | 96875 | 96875 | 96750 | 98542 |  |
+| primitives.ml-dsa-65.verify.p99_ns | 113916 | 115250 | 110917 | 113916 | 110917 | 115250 |  |
+| primitives.p256.sign.median_ns | 97375 | 91750 | 98792 | 97375 | 91750 | 98792 |  |
+| primitives.p256.sign.p99_ns | 112125 | 114041 | 124000 | 114041 | 112125 | 124000 | yes |
+| primitives.p256.verify.median_ns | 151209 | 147500 | 144875 | 147500 | 144875 | 151209 |  |
+| primitives.p256.verify.p99_ns | 176667 | 179166 | 183625 | 179166 | 176667 | 183625 |  |
+| primitives.slh-dsa-sha2-128s.sign.median_ns | 133073792 | 133537416 | 130603250 | 133073792 | 130603250 | 133537416 |  |
+| primitives.slh-dsa-sha2-128s.sign.p99_ns | 147916875 | 148080166 | 145116500 | 147916875 | 145116500 | 148080166 |  |
+| primitives.slh-dsa-sha2-128s.verify.median_ns | 127167 | 129292 | 126875 | 127167 | 126875 | 129292 |  |
+| primitives.slh-dsa-sha2-128s.verify.p99_ns | 165042 | 170917 | 158292 | 165042 | 158292 | 170917 |  |
 
 ## Measurement 3: in-process throughput
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 `apply` calls per second through `build_batch`, single thread, submissions pre-signed.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| inprocess.direct-ecdsa.apply_per_second | 6533.183291984522 | 6339.891904804984 | 6328.478322529237 | 6339.891904804984 | 6328.478322529237 | 6533.183291984522 |  |
-| inprocess.direct-mldsa44.apply_per_second | 14683.947299712545 | 14661.880991567587 | 14574.410804648505 | 14661.880991567587 | 14574.410804648505 | 14683.947299712545 |  |
-| inprocess.headwater-ed25519.apply_per_second | 35267.239508793726 | 34987.745926854324 | 34656.281606907876 | 34987.745926854324 | 34656.281606907876 | 35267.239508793726 |  |
-| inprocess.headwater-p256.apply_per_second | 6530.6612019330205 | 6350.916394938687 | 6336.483009153909 | 6350.916394938687 | 6336.483009153909 | 6530.6612019330205 |  |
+| inprocess.direct-ecdsa.apply_per_second | 6280.654903080425 | 6427.096639431845 | 6232.170067203575 | 6280.654903080425 | 6232.170067203575 | 6427.096639431845 |  |
+| inprocess.direct-mldsa44.apply_per_second | 14463.73662151189 | 14560.708407119482 | 14626.738865020046 | 14560.708407119482 | 14463.73662151189 | 14626.738865020046 |  |
+| inprocess.headwater-ed25519.apply_per_second | 34095.15165136475 | 34797.180483985314 | 34703.253881540724 | 34703.253881540724 | 34095.15165136475 | 34797.180483985314 |  |
+| inprocess.headwater-p256.apply_per_second | 6264.262123553325 | 6448.26483307909 | 6264.051457589149 | 6264.262123553325 | 6264.051457589149 | 6448.26483307909 |  |
 
 ## Measurement 4: end-to-end throughput and latency
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Accepted transactions per second through compose, and submit-to-batch latency percentiles.
 
 | key | driver | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| e2e.direct-ecdsa.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 53.644 | 53.54 | 53.778 | 53.644 | 53.54 | 53.778 |  |
-| e2e.direct-ecdsa.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 99.017 | 99.051 | 98.961 | 99.017 | 98.961 | 99.051 |  |
-| e2e.direct-ecdsa.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1052.4 | 1054.6666666666667 | 1051.6 | 1052.4 | 1051.6 | 1054.6666666666667 |  |
-| e2e.direct-mldsa44.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 26.523 | 26.615 | 26.687 | 26.615 | 26.523 | 26.687 |  |
-| e2e.direct-mldsa44.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 66.07 | 66.217 | 66.196 | 66.196 | 66.07 | 66.217 |  |
-| e2e.direct-mldsa44.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1273.7666666666667 | 1272.7 | 1266.8 | 1272.7 | 1266.8 | 1273.7666666666667 |  |
-| e2e.headwater-ed25519.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 28.426 | 28.478 | 28.271 | 28.426 | 28.271 | 28.478 |  |
-| e2e.headwater-ed25519.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 66.634 | 66.726 | 66.768 | 66.726 | 66.634 | 66.768 |  |
-| e2e.headwater-ed25519.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1733.3333333333333 | 1733.5 | 1727.7 | 1733.3333333333333 | 1727.7 | 1733.5 |  |
-| e2e.headwater-p256.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 52.008 | 51.748 | 51.931 | 51.931 | 51.748 | 52.008 |  |
-| e2e.headwater-p256.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 98.801 | 98.891 | 98.839 | 98.839 | 98.801 | 98.891 |  |
-| e2e.headwater-p256.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1046.0333333333333 | 1046.3333333333333 | 1047.3333333333333 | 1046.3333333333333 | 1046.0333333333333 | 1047.3333333333333 |  |
+| e2e.direct-ecdsa.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 51.897 | 50.346 | 51.12 | 51.12 | 50.346 | 51.897 |  |
+| e2e.direct-ecdsa.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 98.911 | 98.586 | 98.775 | 98.775 | 98.586 | 98.911 |  |
+| e2e.direct-ecdsa.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1060.1666666666667 | 1070.3 | 1065.6 | 1065.6 | 1060.1666666666667 | 1070.3 |  |
+| e2e.direct-mldsa44.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 26.801 | 26.817 | 26.803 | 26.803 | 26.801 | 26.817 |  |
+| e2e.direct-mldsa44.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 66.344 | 66.504 | 66.376 | 66.376 | 66.344 | 66.504 |  |
+| e2e.direct-mldsa44.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1251.6666666666667 | 1254.1333333333334 | 1255.0 | 1254.1333333333334 | 1251.6666666666667 | 1255.0 |  |
+| e2e.headwater-ed25519.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 28.318 | 28.412 | 28.334 | 28.334 | 28.318 | 28.412 |  |
+| e2e.headwater-ed25519.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 66.888 | 66.93 | 66.8 | 66.888 | 66.8 | 66.93 |  |
+| e2e.headwater-ed25519.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1709.8666666666666 | 1707.0333333333333 | 1710.6 | 1709.8666666666666 | 1707.0333333333333 | 1710.6 |  |
+| e2e.headwater-p256.p50_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 49.784 | 49.406 | 48.933 | 49.406 | 48.933 | 49.784 |  |
+| e2e.headwater-p256.p99_ms | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 98.931 | 98.993 | 98.696 | 98.931 | 98.696 | 98.993 |  |
+| e2e.headwater-p256.tps | 3 client tasks, 3 parties, 4 lanes and 32 in flight per party, closed loop, back to back, a short pause when busy | 1047.7 | 1055.1333333333334 | 1057.4666666666667 | 1055.1333333333334 | 1047.7 | 1057.4666666666667 |  |
 
 ## Measurement 5: lane sweep
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 End-to-end throughput per party against the number of lanes, with the re-anchors observed during it.
 
@@ -195,43 +195,43 @@ End-to-end throughput per party against the number of lanes, with the re-anchors
 | lane_sweep.headwater-p256.1.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
 | lane_sweep.headwater-p256.1.tps_per_party | 160.0 | 160.0 | 160.0 | 160.0 | 160.0 | 160.0 |  |
 | lane_sweep.headwater-p256.16.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.16.tps_per_party | 54.1 | 54.577777777777776 | 53.74444444444444 | 54.1 | 53.74444444444444 | 54.577777777777776 |  |
+| lane_sweep.headwater-p256.16.tps_per_party | 54.75555555555556 | 53.34444444444444 | 52.23333333333333 | 53.34444444444444 | 52.23333333333333 | 54.75555555555556 |  |
 | lane_sweep.headwater-p256.2.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.2.tps_per_party | 286.9111111111111 | 284.1666666666667 | 284.6666666666667 | 284.6666666666667 | 284.1666666666667 | 286.9111111111111 |  |
+| lane_sweep.headwater-p256.2.tps_per_party | 278.0444444444444 | 282.22222222222223 | 283.9222222222222 | 282.22222222222223 | 278.0444444444444 | 283.9222222222222 |  |
 | lane_sweep.headwater-p256.4.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.4.tps_per_party | 180.55555555555554 | 180.82222222222222 | 180.79999999999998 | 180.79999999999998 | 180.55555555555554 | 180.82222222222222 |  |
+| lane_sweep.headwater-p256.4.tps_per_party | 176.91111111111113 | 175.54444444444445 | 172.66666666666666 | 175.54444444444445 | 172.66666666666666 | 176.91111111111113 |  |
 | lane_sweep.headwater-p256.8.reanchors | 0 | 0 | 0 | 0 | 0 | 0 |  |
-| lane_sweep.headwater-p256.8.tps_per_party | 99.34444444444445 | 99.85555555555555 | 98.77777777777777 | 99.34444444444445 | 98.77777777777777 | 99.85555555555555 |  |
+| lane_sweep.headwater-p256.8.tps_per_party | 98.98888888888888 | 97.35555555555555 | 97.85555555555555 | 97.85555555555555 | 97.35555555555555 | 98.98888888888888 |  |
 
 ## Measurement 6: single-use key derivation
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Keys derived per second, per lane algorithm.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| derivation.ed25519.keys_per_second | 125902.36586283252 | 123440.15313392885 | 123878.63971392854 | 123878.63971392854 | 123440.15313392885 | 125902.36586283252 |  |
-| derivation.p256.keys_per_second | 22834.8342940127 | 22628.19507229326 | 21547.571725816793 | 22628.19507229326 | 21547.571725816793 | 22834.8342940127 |  |
+| derivation.ed25519.keys_per_second | 120628.23231641682 | 122575.05779475263 | 123463.39465295101 | 122575.05779475263 | 120628.23231641682 | 123463.39465295101 |  |
+| derivation.p256.keys_per_second | 21842.915957810346 | 22173.162031731892 | 21238.323472400985 | 21842.915957810346 | 21238.323472400985 | 22173.162031731892 |  |
 
 ## Measurement 7: delegation cost
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Bytes and verify time of one delegation, per root algorithm.
 
 | key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | delegations.ml-dsa-65.delegation_bytes | 3457 | 3457 | 3457 | 3457 | 3457 | 3457 |  |
-| delegations.ml-dsa-65.verify_median_ns | 98333 | 96083 | 97375 | 97375 | 96083 | 98333 |  |
-| delegations.ml-dsa-65.verify_p99_ns | 114125 | 109959 | 114708 | 114125 | 109959 | 114708 |  |
+| delegations.ml-dsa-65.verify_median_ns | 96750 | 98708 | 96750 | 96750 | 96750 | 98708 |  |
+| delegations.ml-dsa-65.verify_p99_ns | 112583 | 114500 | 111083 | 112583 | 111083 | 114500 |  |
 | delegations.slh-dsa-sha2-128s.delegation_bytes | 8004 | 8004 | 8004 | 8004 | 8004 | 8004 |  |
-| delegations.slh-dsa-sha2-128s.verify_median_ns | 133333 | 132625 | 132875 | 132875 | 132625 | 133333 |  |
-| delegations.slh-dsa-sha2-128s.verify_p99_ns | 160250 | 166375 | 165792 | 165792 | 160250 | 166375 |  |
+| delegations.slh-dsa-sha2-128s.verify_median_ns | 162292 | 130625 | 131041 | 131041 | 130625 | 162292 | yes |
+| delegations.slh-dsa-sha2-128s.verify_p99_ns | 203708 | 164083 | 163416 | 164083 | 163416 | 203708 | yes |
 
 ## Measurement 8: storage arithmetic
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Bytes per day at the target rate, computed from measurement 1; arithmetic, not measured.
 
@@ -245,7 +245,7 @@ Bytes per day at the target rate, computed from measurement 1; arithmetic, not m
 
 ## Measurement 9: Merkle-variant arithmetic
 
-*Machine: unknown; 8 cores; commit c2cc050.*
+*Machine: Apple M4 Max; 8 cores; commit 4f3154e.*
 
 Extra bytes per delegation for a Merkle variant, one hash per level of the tree; arithmetic, the variant is not built.
 
