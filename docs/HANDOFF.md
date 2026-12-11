@@ -5,6 +5,47 @@ Base: `c287a90282ab039045e073b078383d706e708e74` (`main`)
 Head: `ceadadc081fff3cf0e1eb4846cfeb209a4cd9439` (before the commit that adds this file)
 Tasks: 50 in total: 44 done, 3 blocked, 3 skipped, 0 open
 
+## Round 1
+
+Read this section first. It supersedes the task counts and head above, and the sections "What is not built", "Blocked and skipped tasks" and the P0-08 interpretation below, which describe the end of round 0.
+
+Branch `build/2026-12-09`, base `c287a90282ab`, head `9a4dd25` (before the commit that adds this section). Tasks: 54, all done; 0 blocked, 0 skipped, 0 open.
+
+### Built since round 0
+
+- Version-2 simulation worlds with I13, I14, I5 by retirement and three sabotage tests (P1-07, P1-08, P1-09, P1-11).
+- Scenario S26, with per-domain settings in both network environments and `deploy/scenarios/S26.compose.yaml` (P2-12).
+- `docs/figures/algorithm-sunset.mmd` and the "confluence" label (P3-12).
+- R1-01: the ML-DSA-87 signing known-answer test now regenerates each signature byte for byte.
+- R1-02: the participant API test fails if `root_alg` is ignored.
+- R1-03: `CHANGELOG.md` 0.4.0 says `Breaking: yes` and states the `E_MALFORMED` to `E_ALGORITHM` change.
+- R1-04: claim C-157, and the guide and changelog describe S26, the version-2 simulation and the figure.
+
+### Interpretation choices
+
+- P1-07: all domains of a simulation run share one accepted root row; version-2 step choices use RNG stream 1000004; files beyond the task's list changed.
+- R1-01: the expanded key is read with `ml_dsa::ExpandedSigningKey::from_expanded` under a local `allow(deprecated)`.
+- R1-03: the "unchanged" clause was reworded, not deleted.
+- R1-04: one line of `docs/guide/README.md`, outside Files touched, said S1 to S25 are automated and was corrected.
+
+### Defect fixed
+
+P1-08: the participant, choosing a lane itself, still picked or re-anchored one whose algorithm a sunset had retired (`sim_a_lane_of_a_sunset_algorithm_is_not_picked`).
+
+### Verification and manual checks
+
+- `kukulu_verify` with no files at `9a4dd25`: constraints, check, fmt, clippy, headers, deps and workspace tests green.
+- `demo.sh all` over compose: 26 of 26 passed in R1-02 and R1-04. `smoke.sh` and `recovery.sh` passed in R1-02.
+- `preflight.sh`, `soak.sh` and the CI workflow were not run again for the R1 tasks.
+- Human checks: none.
+
+### Codebase notes
+
+- A debug `cargo test --workspace --locked` takes about 30 minutes on this host. `kukulu_verify` hit its 40 minute cap once in R1-02 when a rebuild preceded the tests, and passed unchanged on re-run. Raise `timeoutMs` in `docs/kukulu.json`.
+- `SimLink` must forward `genesis_versioned` and `submit_form` (P1-07).
+- `sim.steps` is 2000, so a soak beyond about 30 seeds is slow (P1-08).
+- The scripts' `sed` is GNU on this host: `sed -i ''` fails, use `sed -i`.
+
 ## What is not built
 
 Read this first. The release is missing three things the plan asked for.
