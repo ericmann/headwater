@@ -17,7 +17,7 @@
   },
   "usage": {
     "source": "usage.jsonl",
-    "records": 18,
+    "records": 19,
     "superseded": 22,
     "unread": {
       "unparsed": 0,
@@ -42,13 +42,13 @@
   },
   "wall": {
     "startedAt": "2026-12-09T05:52:03.885Z",
-    "endedAt": "2026-12-11T11:19:49.781Z",
-    "seconds": 192466,
+    "endedAt": "2026-12-11T11:20:07.359Z",
+    "seconds": 192483,
     "stageSeconds": {
       "plan": 1529,
       "implement": 155245,
       "review": 35600,
-      "summarize": 93
+      "summarize": 110
     },
     "activateSeconds": {},
     "idleSeconds": -1
@@ -175,24 +175,25 @@
       "runner": "anthropic",
       "locality": "remote",
       "family": "claude",
-      "usage": null,
-      "reported": null,
-      "requests": null,
-      "input": null,
-      "output": null,
-      "cacheRead": null,
-      "cacheWrite": null,
-      "activeSeconds": null,
-      "outputPerActiveSecond": null,
-      "stageSeconds": null,
-      "toolSeconds": null,
-      "longestToolSeconds": null,
-      "otherSeconds": null,
-      "toolCalls": null,
-      "toolErrors": null,
-      "apiErrors": null,
-      "cost": null,
-      "costSource": null
+      "reported": [
+        "claude-opus-5-5"
+      ],
+      "requests": 9,
+      "input": 18,
+      "output": 11428,
+      "cacheRead": 440218,
+      "cacheWrite": 73887,
+      "activeSeconds": 87,
+      "outputPerActiveSecond": 131.8,
+      "stageSeconds": 110,
+      "toolSeconds": 18,
+      "longestToolSeconds": 8,
+      "otherSeconds": 5,
+      "toolCalls": 23,
+      "toolErrors": 1,
+      "apiErrors": 0,
+      "cost": 0.907772,
+      "costSource": "rates"
     },
     "controller": {
       "model": null,
@@ -221,15 +222,13 @@
     }
   },
   "totals": {
-    "requests": 1616,
-    "input": 3294,
-    "cacheRead": 475630034,
-    "cacheWrite": 27351955,
-    "output": 1320600,
-    "cost": 191.756905,
-    "missing": [
-      "summarizer"
-    ]
+    "requests": 1625,
+    "input": 3312,
+    "cacheRead": 476070252,
+    "cacheWrite": 27425842,
+    "output": 1332028,
+    "cost": 192.664677,
+    "missing": []
   },
   "tasks": {
     "total": 56,
@@ -261,9 +260,9 @@
     "repeatRefusals": 0
   },
   "tree": {
-    "commits": 170,
-    "filesChanged": 284,
-    "insertions": 20032,
+    "commits": 171,
+    "filesChanged": 285,
+    "insertions": 20301,
     "deletions": 1549
   }
 }

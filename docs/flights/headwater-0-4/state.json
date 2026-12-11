@@ -155,6 +155,12 @@
       "stage": "summarize",
       "round": 2,
       "at": "2026-12-11T11:18:17.239Z"
+    },
+    {
+      "event": "end",
+      "stage": "summarize",
+      "round": 2,
+      "at": "2026-12-11T11:20:07.359Z"
     }
   ],
   "harness": [
