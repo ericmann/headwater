@@ -6,7 +6,10 @@
 
 use hw_contracts::iou::IouArgs;
 use hw_crypto::registry::{attestor, seal, seal2};
-use hw_participant::{Entropy, InMemoryLink, LaneKind, LaneRequest, Participant, SequencerLink};
+use hw_participant::{
+    DebugHooks, Entropy, InMemoryLink, LaneKind, LaneRequest, LaneSelector, Participant,
+    SequencerLink,
+};
 use hw_sequencer::{SealKeys, Sequencer, TestClock, make_domain_genesis};
 use hw_types::alg::{AlgId, Profile};
 use hw_types::batch::Batch;
@@ -14,6 +17,7 @@ use hw_types::config::Config;
 use hw_types::ids::{PartyId, SubmissionId};
 use hw_types::records::{Command, DelegationKind, Envelope};
 use hw_types::reject::{Outcome, Reject};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 const START: u64 = 2_000_000;
@@ -30,6 +34,11 @@ fn entropy(start: u8) -> Entropy {
 
 /// A sequencer for a domain whose genesis `config` describes.
 fn sequencer(config: &Config) -> Arc<Mutex<Sequencer>> {
+    sequencer_on(config, Arc::new(TestClock::new(START)))
+}
+
+/// `sequencer`, on a clock the test holds.
+fn sequencer_on(config: &Config, clock: Arc<TestClock>) -> Arc<Mutex<Sequencer>> {
     let (ordering, seal_row) = hw_sequencer::key_rows(config).unwrap();
     let att = attestor(ordering, &[5; 32]).unwrap();
     let keys: SealKeys = if hw_sequencer::genesis_version(config).unwrap() == 1 {
@@ -45,7 +54,7 @@ fn sequencer(config: &Config) -> Arc<Mutex<Sequencer>> {
             config.clone(),
             att,
             keys,
-            Arc::new(TestClock::new(START)),
+            clock,
             Arc::new(hw_ledger::Canonical),
         )
         .unwrap(),
@@ -61,6 +70,18 @@ fn node(seq: &Arc<Mutex<Sequencer>>, config: &Config) -> Participant {
         entropy(3),
     )
     .unwrap()
+}
+
+/// Draws that never repeat: `entropy` cycles within a few calls, which gives two
+/// submissions one id.
+fn counted_entropy() -> Entropy {
+    let mut draws = 0u64;
+    Box::new(move |buf: &mut [u8]| {
+        draws += 1;
+        for (b, n) in buf.iter_mut().zip(draws.to_le_bytes().into_iter().cycle()) {
+            *b = n;
+        }
+    })
 }
 
 fn settle(seq: &Arc<Mutex<Sequencer>>, node: &mut Participant) {
@@ -260,6 +281,77 @@ fn sim_a_lane_of_a_sunset_algorithm_is_not_picked() {
         assert_eq!(auth.delegation_id, kept, "command {i}");
         assert_ne!(auth.delegation_id, retired);
     }
+}
+
+/// Found by the same sunset, in the participant's two re-anchor filters: a lane of the
+/// retired algorithm is not stopped for being used up, and one the holder rule stopped is
+/// not re-anchored.
+#[test]
+fn sim_a_lane_of_a_sunset_algorithm_is_not_reanchored() {
+    let mut config = Config::with_profile(Profile::Default);
+    config.genesis.version = 2;
+    config.genesis.chain_algs = "p256,p384".into();
+    config.algs.root = "ml-dsa-65".into();
+    config.lane.max_uses = 1;
+    let clock = Arc::new(TestClock::new(START));
+    let seq = sequencer_on(&config, clock.clone());
+    let mut n = Participant::new(
+        Box::new(InMemoryLink::new(seq.clone())),
+        config.clone(),
+        None,
+        Arc::new(TestClock::new(START)),
+        counted_entropy(),
+    )
+    .unwrap();
+    let party = n.create_party("A").unwrap();
+    settle(&seq, &mut n);
+    let lane = |n: &mut Participant, alg: AlgId| {
+        let request = LaneRequest {
+            count: 1,
+            kind: Some(LaneKind::Chain),
+            alg: Some(alg),
+            ..LaneRequest::default()
+        };
+        n.create_lanes(party, request).unwrap()[0]
+    };
+    let used_up = lane(&mut n, AlgId::P256);
+    let held = lane(&mut n, AlgId::P256);
+    let kept = lane(&mut n, AlgId::P384);
+    settle(&seq, &mut n);
+
+    // `used_up` and `kept` reach `max_uses`; the submission on `held` is never sent.
+    n.set_debug_hooks(DebugHooks {
+        drop: Some((LaneSelector::Lane(held), 1)),
+    });
+    for id in [used_up, held, kept] {
+        n.submit_command(party, iou(party), vec![], None, Some(id))
+            .unwrap();
+    }
+    seq.lock().unwrap().tick();
+    // A later batch, past the held submission's deadline and the retirement below.
+    clock.advance(config.submit.max_sequencing_ms * 1_000 + 1_000_000);
+    n.create_party("B").unwrap();
+    seq.lock().unwrap().tick();
+    n.state_mut_for_test()
+        .retirement
+        .insert(AlgId::P256, START + 1_000_000);
+    n.sync(0).unwrap();
+
+    let reanchored = |n: &Participant| -> BTreeSet<_> {
+        n.reanchor_events().iter().map(|e| e.old_lane).collect()
+    };
+    assert_eq!(n.state().lanes[&used_up].state.uses, 1);
+    assert_eq!(n.state().lanes[&kept].state.uses, 1);
+    assert_eq!(reanchored(&n), BTreeSet::from([kept]));
+
+    // Put P256 back and give `used_up` room. Only the holder rule left a mark, on `held`:
+    // being used up under a retired algorithm did not stop `used_up`. No batch is new, so
+    // the edited state is never compared with a header.
+    let state = n.state_mut_for_test();
+    state.retirement.remove(&AlgId::P256);
+    state.lanes.get_mut(&used_up).unwrap().delegation.max_uses = 2;
+    n.sync(0).unwrap();
+    assert_eq!(reanchored(&n), BTreeSet::from([kept, held]));
 }
 
 fn iou(party: PartyId) -> Command {
