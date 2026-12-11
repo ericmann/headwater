@@ -24,5 +24,6 @@
     "slug": "headwater-0-4",
     "dir": "docs/flights/headwater-0-4",
     "at": "2026-12-11T11:19:44.418Z"
-  }
+  },
+  "breaking": true
 }
