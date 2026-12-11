@@ -55,7 +55,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-12 Figures: algorithm sunset and the confluence {stream: figures}
 - [x] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
 - [x] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
-- [ ] R1-01 ML-DSA-87 signing known-answer test
+- [x] R1-01 ML-DSA-87 signing known-answer test
 - [ ] R1-02 Participant API test that root_alg is honored, not defaulted
 - [ ] R1-03 CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
 - [ ] R1-04 Claims, guide and changelog catch up with S26, the version-2 simulation and the sunset figure
@@ -324,4 +324,9 @@ S26 built; claim C-156 (S26-E4). NetInProcEnv::for_scenario / with_domain_settin
 Added docs/figures/algorithm-sunset.mmd and its README row; network-topology.mmd labels main a confluence; FIGURES in check_docs_script.rs is now 7 names.
 Checked: figure_sources_respect_the_print_rules, check-docs.sh on both .mmd files, kukulu_verify in the stream on the three docs/figures files (all green, constraints green).
 The stream verify refuses when check_docs_script.rs is listed (hw-cli prefix triggers exclusive demo.sh all), so that extra verify was left to a main-checkout run after the stream merge.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### R1-01 — 41d0ea3
+
+Tests: mldsa87_kat.rs::mldsa87_siggen_vectors now signs with the vector's expanded sk (ml_dsa::ExpandedSigningKey::from_expanded, local allow(deprecated)) and compares bytes; verification and tampered-bit checks kept. Checked once that a flipped expected sig fails it, then reverted. No source or vector change.
 Manual check: none; covered by ./scripts/preflight.sh
