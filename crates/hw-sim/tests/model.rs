@@ -11,11 +11,13 @@ use hw_ledger::build::{
 };
 use hw_sim::{
     AssignClaim, Decision, Expect, LaneKind, LinkClaim, Model, ModelContract, ReclaimClaim,
-    UnassignClaim, contract_id, expect_assign, expect_link, expect_reclaim, expect_unassign,
+    UnassignClaim, contract_id, expect_assign, expect_delegation, expect_link, expect_reclaim,
+    expect_retirement, expect_unassign,
 };
 use hw_types::alg::AlgId;
 use hw_types::batch::{BatchHeader, Entry, Evidence};
-use hw_types::genesis::Genesis;
+use hw_types::canon::to_bytes;
+use hw_types::genesis::{Genesis, Genesis2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{
     Authorization, Command, DelegationKind, Envelope, Inbound, LaneStatus, QuantumDay, Scope,
@@ -550,8 +552,8 @@ fn peer_genesis(label: &str) -> Genesis {
         domain_label: label.into(),
         ordering_alg: 5,
         ordering_pk: label.as_bytes().to_vec(),
-        seal_x25519_pk: [4; 32],
-        seal_mlkem_pk: vec![5],
+        seal_classical_pk: [4; 32],
+        seal_kem_pk: vec![5],
         governance: vec![vec![6]],
         threshold: 1,
         created_at: 7,
@@ -785,6 +787,7 @@ fn assign_claim(n: &Net) -> AssignClaim {
         actor: n.owner.id,
         bad_evidence: false,
         post_quantum: false,
+        on_retired_lane: false,
     }
 }
 
@@ -930,4 +933,136 @@ fn oracle_predicts_each_reclaim_step() {
         change(&mut changed);
         assert_eq!(expect_unassign(&n.m, &changed), Expect::Rejected(code));
     }
+}
+
+// ---- per-algorithm retirement and the algorithm kinds (PROTO 4.2, 9) ----------------------
+
+fn ids(rows: &[AlgId]) -> Vec<u8> {
+    rows.iter().map(|a| a.to_u8()).collect()
+}
+
+/// The model of a version-2 domain accepting `chains`, from its genesis bytes.
+fn v2_model(chains: &[AlgId]) -> Model {
+    let genesis = Genesis2 {
+        domain_label: "v2".into(),
+        ordering_alg: AlgId::OrderingMlDsa65.to_u8(),
+        ordering_pk: vec![1; 4],
+        seal_alg: AlgId::HybridSeal.to_u8(),
+        seal_classical_pk: vec![2; 4],
+        seal_kem_pk: vec![3; 4],
+        governance_alg: AlgId::GovernanceMlDsa65.to_u8(),
+        governance: vec![],
+        threshold: 2,
+        root_algs: ids(&[AlgId::MlDsa65]),
+        chain_algs: ids(chains),
+        static_algs: ids(&[AlgId::MlDsa44]),
+        created_at: 1,
+    };
+    Model::for_genesis(2, &to_bytes(&genesis)).unwrap()
+}
+
+fn record(m: &mut Model, t: u64, affected: &[AlgId], effective: u64) {
+    let q = QuantumDay {
+        domain: DOMAIN,
+        effective_record_time: effective,
+        affected: ids(affected),
+        nonce: [t as u8; 16],
+        approvals: vec![],
+    };
+    m.observe(t, &Envelope::QuantumDay(q), accepted());
+}
+
+#[test]
+fn model_retires_one_algorithm_and_keeps_another() {
+    let (p256, p384) = (AlgId::P256, AlgId::P384);
+    let mut m = v2_model(&[p256, p384]);
+    assert!(!m.retirement_scheduled());
+    record(&mut m, 10, &[p256], 100);
+    assert_eq!(m.retirement_time(p256.to_u8()), Some(100));
+    assert_eq!(m.retirement_time(p384.to_u8()), None);
+    assert!(!m.retired_at(p256.to_u8(), 99) && m.retired_at(p256.to_u8(), 100));
+    assert!(!m.retired_at(p384.to_u8(), u64::MAX));
+    // A sunset is not a quantum day.
+    assert!(!m.quantum_day_effective_at(u64::MAX));
+    assert_eq!(m.quantum_day(), None);
+    // A pending time moves, and the day comes once every classical algorithm is retired.
+    record(&mut m, 11, &[p256], 80);
+    assert!(m.retired_at(p256.to_u8(), 80));
+    record(&mut m, 12, &[p384], 200);
+    assert_eq!(m.quantum_day(), Some(200));
+    assert!(!m.quantum_day_effective_at(199) && m.quantum_day_effective_at(200));
+    // A domain with no classical algorithm is past its quantum day from the start.
+    assert!(v2_model(&[]).quantum_day_effective_at(0));
+    assert!(!v2_model(&[]).has_classical_algs());
+}
+
+#[test]
+fn oracle_predicts_e_algorithm_for_an_unlisted_alg() {
+    let m = v2_model(&[AlgId::P384]);
+    let rejected = Expect::Rejected(Reject::Algorithm);
+    let chain = |alg: u8| expect_delegation(&m, LaneKind::Chain, alg, 5);
+    let fixed = |alg: u8| expect_delegation(&m, LaneKind::Static, alg, 5);
+    assert_eq!(chain(AlgId::P384.to_u8()), Expect::Accepted);
+    assert_eq!(chain(AlgId::P256.to_u8()), rejected);
+    assert_eq!(chain(AlgId::Ed25519.to_u8()), rejected);
+    assert_eq!(chain(AlgId::MlDsa44.to_u8()), rejected);
+    assert_eq!(chain(u8::MAX), rejected);
+    assert_eq!(fixed(AlgId::MlDsa44.to_u8()), Expect::Accepted);
+    assert_eq!(fixed(AlgId::StaticMlDsa87.to_u8()), rejected);
+    assert_eq!(fixed(AlgId::P384.to_u8()), rejected);
+    assert_eq!(fixed(u8::MAX), rejected);
+}
+
+#[test]
+fn oracle_predicts_each_retirement_condition() {
+    let (p256, p384, ed) = (AlgId::P256, AlgId::P384, AlgId::Ed25519);
+    let mut m = v2_model(&[p256, p384]);
+    let ask = |m: &Model, affected: &[AlgId], effective: u64, at: u64| {
+        expect_retirement(m, &ids(affected), effective, at, 100)
+    };
+    let bad = Expect::Rejected(Reject::BadArgs);
+    assert_eq!(ask(&m, &[p256], 200, 10), Expect::Accepted);
+    assert_eq!(ask(&m, &[], 200, 10), bad);
+    assert_eq!(ask(&m, &[p256, p256], 200, 10), bad);
+    assert_eq!(ask(&m, &[ed], 200, 10), bad);
+    assert_eq!(ask(&m, &[AlgId::MlDsa44], 200, 10), bad);
+    assert_eq!(
+        ask(&m, &[p256], 109, 10),
+        Expect::Rejected(Reject::Governance)
+    );
+    assert_eq!(ask(&m, &[p256], 110, 10), Expect::Accepted);
+    record(&mut m, 10, &[p256], 200);
+    // Pending: it may move either way.
+    assert_eq!(ask(&m, &[p256], 150, 20), Expect::Accepted);
+    assert_eq!(ask(&m, &[p256], 900, 20), Expect::Accepted);
+    // Retired: a duplicate, and one retired algorithm rejects the whole record.
+    assert_eq!(
+        ask(&m, &[p256], 900, 200),
+        Expect::Rejected(Reject::Duplicate)
+    );
+    assert_eq!(
+        ask(&m, &[p384, p256], 900, 200),
+        Expect::Rejected(Reject::Duplicate)
+    );
+    assert_eq!(ask(&m, &[p384], 900, 200), Expect::Accepted);
+    // A retired `Chain` algorithm takes no new delegation; the other still does.
+    let chain = |alg: AlgId, at: u64| expect_delegation(&m, LaneKind::Chain, alg.to_u8(), at);
+    assert_eq!(chain(p256, 199), Expect::Accepted);
+    assert_eq!(chain(p256, 200), Expect::Rejected(Reject::QuantumDay));
+    assert_eq!(chain(p384, 200), Expect::Accepted);
+
+    // A version-1 domain keeps 0.3's checks: both algorithms or nothing.
+    let mut v1 = Model::new();
+    let both = [p256, ed];
+    assert_eq!(
+        ask(&v1, &[p256], 200, 10),
+        Expect::Rejected(Reject::Malformed)
+    );
+    assert_eq!(ask(&v1, &both, 200, 10), Expect::Accepted);
+    record(&mut v1, 10, &both, 200);
+    assert_eq!(ask(&v1, &both, 400, 20), Expect::Accepted);
+    assert_eq!(
+        ask(&v1, &both, 400, 200),
+        Expect::Rejected(Reject::Duplicate)
+    );
 }

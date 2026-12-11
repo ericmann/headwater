@@ -3,7 +3,7 @@
 use hw_crypto::registry::root_scheme;
 use hw_crypto::traits::KeyPair;
 use hw_ledger::build::{approve_quantum_day, new_quantum_day};
-use hw_ledger::quantum_day::effective_at;
+use hw_ledger::quantum_day::{quantum_day_effective, quantum_day_time};
 use hw_ledger::state::genesis_state;
 use hw_ledger::{State, apply, state_digest};
 use hw_types::alg::AlgId;
@@ -32,8 +32,8 @@ fn setup(threshold: u32, members: u8) -> (State, Vec<KeyPair>) {
         domain_label: "test".into(),
         ordering_alg: 5,
         ordering_pk: vec![1],
-        seal_x25519_pk: [4; 32],
-        seal_mlkem_pk: vec![5],
+        seal_classical_pk: [4; 32],
+        seal_kem_pk: vec![5],
         governance: ks.iter().map(|k| k.pk.clone()).collect(),
         threshold,
         created_at: 0,
@@ -72,7 +72,7 @@ fn rule_9_threshold_of_distinct_valid_members() {
     let eff = 10 + notice(&st) + 5;
     let q = record(&st, &ks, &[0, 2], eff, classical());
     assert_eq!(run(&mut st, 10, q), Outcome::Accepted);
-    assert_eq!(st.quantum_day, Some(eff));
+    assert_eq!(quantum_day_time(&st), Some(eff));
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn rule_9_one_member_alone_is_governance_failure() {
     let eff = 10 + notice(&st);
     let q = record(&st, &ks, &[1], eff, classical());
     assert_eq!(run(&mut st, 10, q), Outcome::Rejected(Reject::Governance));
-    assert_eq!(st.quantum_day, None);
+    assert!(st.retirement.is_empty());
 }
 
 #[test]
@@ -141,12 +141,12 @@ fn rule_9_pending_day_can_move_earlier_and_later() {
     assert_eq!(run(&mut st, 10, q), Outcome::Accepted);
     let q = record(&st, &ks, &[0], base + 10, classical());
     assert_eq!(run(&mut st, 11, q), Outcome::Accepted);
-    assert_eq!(st.quantum_day, Some(base + 10));
+    assert_eq!(quantum_day_time(&st), Some(base + 10));
     let q = record(&st, &ks, &[0], base + 5000, classical());
     assert_eq!(run(&mut st, 12, q), Outcome::Accepted);
-    assert_eq!(st.quantum_day, Some(base + 5000));
-    assert!(!effective_at(&st, base + 4999));
-    assert!(effective_at(&st, base + 5000));
+    assert_eq!(quantum_day_time(&st), Some(base + 5000));
+    assert!(!quantum_day_effective(&st, base + 4999));
+    assert!(quantum_day_effective(&st, base + 5000));
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn rule_9_effective_day_is_permanent_duplicate() {
     let t = eff + 1;
     let q = record(&st, &ks, &[0], t + notice(&st) + 100, classical());
     assert_eq!(run(&mut st, t, q), Outcome::Rejected(Reject::Duplicate));
-    assert_eq!(st.quantum_day, Some(eff));
+    assert_eq!(quantum_day_time(&st), Some(eff));
 }
 
 #[test]

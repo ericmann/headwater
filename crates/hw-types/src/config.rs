@@ -4,6 +4,7 @@
 //! the only place those numbers may appear as literals. The crate is pure: callers read
 //! files and the environment and hand strings in.
 
+use crate::alg::{AlgId, Profile, Role};
 use serde::Deserialize;
 use std::str::FromStr;
 
@@ -38,6 +39,12 @@ pub struct Algs {
     pub root: String,
     pub lane: String,
     pub static_lane: String,
+    /// `default` or `cnsa`: which profile the other `algs.*` and `genesis.*` defaults
+    /// come from. Applied by `Config::with_profile`, never on its own.
+    pub profile: String,
+    pub ordering: String,
+    pub governance: String,
+    pub seal: String,
 }
 
 impl Default for Algs {
@@ -46,6 +53,32 @@ impl Default for Algs {
             root: "slh-dsa-sha2-128s".into(),
             lane: "p256".into(),
             static_lane: "ml-dsa-44".into(),
+            profile: "default".into(),
+            ordering: "ml-dsa-65".into(),
+            governance: "ml-dsa-65".into(),
+            seal: "x25519+ml-kem-768".into(),
+        }
+    }
+}
+
+/// What a sequencer writes into its genesis (PROTO 12): the version and, for version 2,
+/// the accepted algorithms as comma-separated names.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GenesisCfg {
+    pub version: u8,
+    pub root_algs: String,
+    pub chain_algs: String,
+    pub static_algs: String,
+}
+
+impl Default for GenesisCfg {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            root_algs: "slh-dsa-sha2-128s,ml-dsa-65".into(),
+            chain_algs: "p256,ed25519".into(),
+            static_algs: "ml-dsa-44".into(),
         }
     }
 }
@@ -314,6 +347,7 @@ impl Default for Reassign {
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub algs: Algs,
+    pub genesis: GenesisCfg,
     pub batch: Batch,
     pub lane: Lane,
     pub submit: Submit,
@@ -346,6 +380,22 @@ fn join(list: &[u32]) -> String {
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",")
+}
+
+/// Every comma-separated name of `value` is a row of `role`; an empty value is an empty list.
+fn check_names(key: &str, value: &str, role: Role) -> Result<(), ConfigError> {
+    if value.trim().is_empty() {
+        return Ok(());
+    }
+    for name in value.split(',') {
+        if AlgId::by_role(role, name.trim()).is_none() {
+            return Err(ConfigError::BadValue {
+                key: key.to_string(),
+                value: value.to_string(),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn parse_bool(key: &str, value: &str) -> Result<bool, ConfigError> {
@@ -399,6 +449,14 @@ impl Config {
         "bench.domain_sweep",
         "bench.reassign_count",
         "sim.domains",
+        "algs.profile",
+        "algs.ordering",
+        "algs.governance",
+        "algs.seal",
+        "genesis.version",
+        "genesis.root_algs",
+        "genesis.chain_algs",
+        "genesis.static_algs",
     ];
 
     /// Parse a TOML document. Missing keys keep their defaults; unknown keys are an error.
@@ -446,6 +504,14 @@ impl Config {
             "bench.domain_sweep" => join(&self.bench.domain_sweep),
             "bench.reassign_count" => self.bench.reassign_count.to_string(),
             "sim.domains" => self.sim.domains.to_string(),
+            "algs.profile" => self.algs.profile.clone(),
+            "algs.ordering" => self.algs.ordering.clone(),
+            "algs.governance" => self.algs.governance.clone(),
+            "algs.seal" => self.algs.seal.clone(),
+            "genesis.version" => self.genesis.version.to_string(),
+            "genesis.root_algs" => self.genesis.root_algs.clone(),
+            "genesis.chain_algs" => self.genesis.chain_algs.clone(),
+            "genesis.static_algs" => self.genesis.static_algs.clone(),
             _ => return None,
         };
         Some(v)
@@ -459,6 +525,15 @@ impl Config {
         if value.is_empty() {
             return Ok(());
         }
+        self.set_value(key, value)
+    }
+
+    /// `set` for a value that may be empty: a list key then names no algorithm at all.
+    fn set_value(&mut self, key: &str, value: &str) -> Result<(), ConfigError> {
+        let bad = || ConfigError::BadValue {
+            key: key.to_string(),
+            value: value.to_string(),
+        };
         match key {
             "algs.root" => self.algs.root = value.to_string(),
             "algs.lane" => self.algs.lane = value.to_string(),
@@ -507,9 +582,127 @@ impl Config {
             "bench.domain_sweep" => self.bench.domain_sweep = parse_list(key, value)?,
             "bench.reassign_count" => self.bench.reassign_count = parse(key, value)?,
             "sim.domains" => self.sim.domains = parse(key, value)?,
+            "algs.profile" => {
+                Profile::from_name(value).ok_or_else(bad)?;
+                self.algs.profile = value.to_string();
+            }
+            "algs.ordering" => {
+                AlgId::by_role(Role::Ordering, value).ok_or_else(bad)?;
+                self.algs.ordering = value.to_string();
+            }
+            "algs.governance" => {
+                AlgId::by_role(Role::Governance, value).ok_or_else(bad)?;
+                self.algs.governance = value.to_string();
+            }
+            "algs.seal" => {
+                AlgId::by_role(Role::Seal, value).ok_or_else(bad)?;
+                self.algs.seal = value.to_string();
+            }
+            "genesis.version" => {
+                let v: u8 = parse(key, value)?;
+                if v != 1 && v != 2 {
+                    return Err(bad());
+                }
+                self.genesis.version = v;
+            }
+            "genesis.root_algs" => {
+                check_names(key, value, Role::Root)?;
+                self.genesis.root_algs = value.to_string();
+            }
+            "genesis.chain_algs" => {
+                check_names(key, value, Role::ChainLane)?;
+                self.genesis.chain_algs = value.to_string();
+            }
+            "genesis.static_algs" => {
+                check_names(key, value, Role::StaticLane)?;
+                self.genesis.static_algs = value.to_string();
+            }
             _ => return Err(ConfigError::UnknownKey(key.to_string())),
         }
         Ok(())
+    }
+
+    /// The defaults of `profile`: every algorithm key and the genesis version and lists
+    /// take the profile's PROTO 3 row (`cnsa`: version 2 and the `ml-dsa-87`, `p384` and
+    /// `ml-dsa-87` lists; `default`: version 1 and the PROTO 12 version-1 lists).
+    pub fn with_profile(profile: Profile) -> Config {
+        let name = |role: Role| profile.row(role).bare_name().to_string();
+        let mut c = Config::default();
+        c.algs.profile = profile.name().to_string();
+        c.algs.root = name(Role::Root);
+        c.algs.lane = name(Role::ChainLane);
+        c.algs.static_lane = name(Role::StaticLane);
+        c.algs.ordering = name(Role::Ordering);
+        c.algs.governance = name(Role::Governance);
+        c.algs.seal = name(Role::Seal);
+        match profile {
+            Profile::Default => {}
+            Profile::Cnsa => {
+                c.genesis.version = 2;
+                c.genesis.root_algs = name(Role::Root);
+                c.genesis.chain_algs = name(Role::ChainLane);
+                c.genesis.static_algs = name(Role::StaticLane);
+            }
+        }
+        c
+    }
+
+    /// The one layering every binary and the in-process environments use: the profile
+    /// (`HW_ALGS_PROFILE`, else the file's `algs.profile`, else `default`) applied to the
+    /// defaults, then the keys the file sets explicitly, then the `HW_*` variables. A key
+    /// set explicitly always wins over the profile.
+    pub fn layered(
+        file: Option<&str>,
+        vars: impl Iterator<Item = (String, String)>,
+    ) -> Result<Config, ConfigError> {
+        let vars: Vec<(String, String)> = vars.collect();
+        let mut explicit: Vec<(String, String)> = Vec::new();
+        if let Some(text) = file {
+            // A document that does not parse, or has an unknown or mistyped key, is an error.
+            Config::from_toml_str(text)?;
+            let table: toml::Table =
+                toml::from_str(text).map_err(|e| ConfigError::Toml(e.to_string()))?;
+            for (section, body) in &table {
+                if let toml::Value::Table(keys) = body {
+                    for (name, value) in keys {
+                        let rendered = match value {
+                            toml::Value::String(v) => v.clone(),
+                            toml::Value::Array(items) => items
+                                .iter()
+                                .map(|i| match i {
+                                    toml::Value::String(v) => v.clone(),
+                                    other => other.to_string(),
+                                })
+                                .collect::<Vec<_>>()
+                                .join(","),
+                            other => other.to_string(),
+                        };
+                        explicit.push((format!("{section}.{name}"), rendered));
+                    }
+                }
+            }
+        }
+        let env_profile = vars
+            .iter()
+            .find(|(k, v)| k == &Self::env_name("algs.profile") && !v.is_empty())
+            .map(|(_, v)| v.clone());
+        let file_profile = explicit
+            .iter()
+            .find(|(k, _)| k == "algs.profile")
+            .map(|(_, v)| v.clone());
+        let name = env_profile
+            .or(file_profile)
+            .unwrap_or_else(|| "default".to_string());
+        let profile = Profile::from_name(&name).ok_or(ConfigError::BadValue {
+            key: "algs.profile".to_string(),
+            value: name.clone(),
+        })?;
+        let mut config = Config::with_profile(profile);
+        for (key, value) in &explicit {
+            config.set_value(key, value)?;
+        }
+        config.apply_overrides(vars.into_iter())?;
+        Ok(config)
     }
 
     /// `HW_` plus the upper-case key with `.` as `_`.

@@ -7,21 +7,20 @@
 
 use crate::faults::{Fault, FeedHold, Held, LinkControl, SharedControl};
 use crate::rng::SimRng;
-use hw_crypto::mldsa::MlDsa65Attestor;
-use hw_crypto::registry::{root_scheme, seal};
+use hw_crypto::registry::{attestor, governance_scheme, seal, seal2};
 use hw_crypto::traits::{Attestor, KeyPair};
 use hw_ledger::Applier;
-use hw_ledger::hashes::{batch_hash, domain_id, leaf_hash};
+use hw_ledger::hashes::{batch_hash, genesis_id, leaf_hash};
 use hw_ledger::merkle::merkle_root;
 use hw_participant::{
     Entropy, InMemoryLink, Keystore, NodeError, NodeParts, Participant, SequencerLink,
 };
 use hw_sequencer::log::{BatchLog, read_batches};
-use hw_sequencer::{Clock, Sequencer, TestClock, make_genesis};
-use hw_types::alg::AlgId;
+use hw_sequencer::{Clock, SealKeys, Sequencer, TestClock, make_domain_genesis, make_genesis};
+use hw_types::alg::{self, AlgId, Role};
 use hw_types::batch::{Batch, BatchHeader, Entry, Evidence};
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, SealedForm};
 use hw_types::records::Envelope;
 use hw_types::reject::Outcome;
 use std::path::{Path, PathBuf};
@@ -44,6 +43,81 @@ const RESTART_STREAM_BASE: u64 = 2_000_000;
 const WORLD_STREAM: u64 = 0;
 /// Participant `i` draws from stream `NODE_STREAM_BASE + i`.
 pub const NODE_STREAM_BASE: u64 = 1;
+/// The stream a version-2 world's algorithm choices come from: this one for the choice the
+/// whole run shares, this one plus `k + 1` for domain `k`.
+const ALGS_STREAM: u64 = 4_000_000;
+/// Chance, in parts per million, that a version-2 domain takes an optional row.
+const OPTIONAL_ROW_PPM: u32 = 500_000;
+
+/// What a version-2 domain of a simulated world accepts. The rules: roots are a non-empty
+/// subset of the root rows that are quick to sign, always holding the run's `shared_root`
+/// (a party registers with it on every domain); `Chain` lanes any subset of their rows,
+/// possibly none; `Static` lanes a non-empty subset of theirs; ordering, governance and
+/// sealing either row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SimAlgs {
+    pub shared_root: AlgId,
+    pub roots: Vec<AlgId>,
+    pub chains: Vec<AlgId>,
+    pub statics: Vec<AlgId>,
+    pub ordering: AlgId,
+    pub governance: AlgId,
+    pub seal: AlgId,
+}
+
+/// The rows of one role, in identifier order.
+fn rows(role: Role) -> Vec<AlgId> {
+    AlgId::ALL
+        .into_iter()
+        .filter(|a| a.role() == role)
+        .collect()
+}
+
+/// A non-empty list's member, chosen by `rng`.
+fn pick(rng: &mut SimRng, from: &[AlgId]) -> AlgId {
+    from[rng.below(from.len() as u64) as usize]
+}
+
+/// Each of `from` with an even chance.
+fn some_of(rng: &mut SimRng, from: &[AlgId]) -> Vec<AlgId> {
+    from.iter()
+        .copied()
+        .filter(|_| rng.chance_ppm(OPTIONAL_ROW_PPM))
+        .collect()
+}
+
+/// The algorithm choices of the version-2 world of `seed` with `domains` domains.
+pub fn v2_algorithms(seed: u64, domains: usize) -> Vec<SimAlgs> {
+    let quick: Vec<AlgId> = rows(Role::Root)
+        .into_iter()
+        .filter(|a| !a.is_slow_to_sign())
+        .collect();
+    let shared_root = pick(&mut SimRng::new(seed, ALGS_STREAM), &quick);
+    (0..domains.max(1))
+        .map(|k| {
+            let mut rng = SimRng::new(seed, ALGS_STREAM + 1 + k as u64);
+            let roots = quick
+                .iter()
+                .copied()
+                .filter(|a| rng.chance_ppm(OPTIONAL_ROW_PPM) || *a == shared_root)
+                .collect();
+            let chains = some_of(&mut rng, &rows(Role::ChainLane));
+            let mut statics = some_of(&mut rng, &rows(Role::StaticLane));
+            if statics.is_empty() {
+                statics.push(pick(&mut rng, &rows(Role::StaticLane)));
+            }
+            SimAlgs {
+                shared_root,
+                roots,
+                chains,
+                statics,
+                ordering: pick(&mut rng, &rows(Role::Ordering)),
+                governance: pick(&mut rng, &rows(Role::Governance)),
+                seal: pick(&mut rng, &rows(Role::Seal)),
+            }
+        })
+        .collect()
+}
 
 /// A participant's link to the sequencer. It passes traffic through unless its
 /// control says otherwise: that is how the network faults are carried out.
@@ -69,13 +143,26 @@ impl SequencerLink for SimLink {
         self.inner.genesis()
     }
 
+    fn genesis_versioned(&mut self) -> Result<(u8, Vec<u8>), String> {
+        self.inner.genesis_versioned()
+    }
+
     fn submit(&mut self, body: &[u8], sealed: bool) -> Result<[u8; 16], String> {
+        let form = if sealed {
+            SealedForm::Sealed
+        } else {
+            SealedForm::Plain
+        };
+        self.submit_form(body, form)
+    }
+
+    fn submit_form(&mut self, body: &[u8], form: SealedForm) -> Result<[u8; 16], String> {
         let fault = {
             let mut c = self.locked()?;
             if c.gate { c.armed.pop_front() } else { None }
         };
         let Some(fault) = fault else {
-            return self.inner.submit(body, sealed);
+            return self.inner.submit_form(body, form);
         };
         let mut c = self.locked()?;
         c.applied.push(fault);
@@ -83,9 +170,9 @@ impl SequencerLink for SimLink {
             Fault::Drop => Ok([0; 16]),
             Fault::Duplicate => {
                 drop(c);
-                let first = self.inner.submit(body, sealed)?;
+                let first = self.inner.submit_form(body, form)?;
                 // The second delivery may be refused outright; that is the point.
-                let _ = self.inner.submit(body, sealed);
+                let _ = self.inner.submit_form(body, form);
                 Ok(first)
             }
             Fault::HoldLate { steps } => {
@@ -93,14 +180,14 @@ impl SequencerLink for SimLink {
                 c.held.push(Held {
                     release_at,
                     body: body.to_vec(),
-                    sealed,
+                    form,
                 });
                 Ok([0; 16])
             }
             // Not link faults: they are never armed here.
             Fault::FeedDelay { .. } | Fault::RestartParticipant | Fault::RestartSequencer => {
                 drop(c);
-                self.inner.submit(body, sealed)
+                self.inner.submit_form(body, form)
             }
         }
     }
@@ -118,9 +205,13 @@ struct DomainWorld {
     log: BatchLog,
     log_path: PathBuf,
     governance: Vec<KeyPair>,
-    genesis: Genesis,
+    genesis: DomainGenesis,
+    ordering_alg: AlgId,
     ordering_seed: [u8; 32],
-    seal_seed: [u8; 96],
+    seal_alg: AlgId,
+    seal_seed: Vec<u8>,
+    /// What the participants on this domain are configured with.
+    participant_config: Config,
 }
 
 pub struct World {
@@ -135,21 +226,75 @@ pub struct World {
     restarts: u64,
 }
 
+/// The ordering key signer of a domain, from its row and seed.
+fn ordering_attestor(row: AlgId, seed: &[u8; 32]) -> Result<Box<dyn Attestor + Send>, String> {
+    attestor(row, seed).ok_or_else(|| "no scheme for the ordering row".to_string())
+}
+
+/// The sealing keys of a domain of genesis `version` from its seed.
+fn seal_keys(version: u8, row: AlgId, seed: &[u8]) -> Result<SealKeys, String> {
+    if version == 1 {
+        let seed: &[u8; 96] = seed.try_into().map_err(|_| "bad seal seed")?;
+        return Ok(SealKeys::V1(seal().keygen(seed)));
+    }
+    let scheme = seal2(row).ok_or("no scheme for the sealing row")?;
+    Ok(SealKeys::V2(
+        scheme.keygen(seed).ok_or("sealing keygen failed")?,
+    ))
+}
+
+/// Rows as the comma-separated list a `genesis.*_algs` key holds.
+fn names(rows: &[AlgId]) -> String {
+    rows.iter().map(|a| a.name()).collect::<Vec<_>>().join(",")
+}
+
+/// The root row the simulation uses: the first version-1 row that is not slow to sign.
+fn sim_root_alg() -> AlgId {
+    alg::V1_ROOT_ALGS
+        .iter()
+        .copied()
+        .find(|a| !a.is_slow_to_sign())
+        .unwrap_or(alg::V1_ROOT_ALGS[0])
+}
+
 fn node_error(e: NodeError) -> String {
     e.to_string()
 }
 
-/// Build domain `k` of `count`. A one-domain world keeps the configured label and log
-/// directory; in a larger one domain `k` is `d<k>`.
+/// Build domain `k` of `count`, with a version-2 genesis when `algs` is given. A
+/// one-domain world keeps the configured label and log directory; in a larger one domain
+/// `k` is `d<k>`.
 fn domain(
     seed: u64,
     config: &Config,
     k: usize,
     count: usize,
+    algs: Option<&SimAlgs>,
     applier: Arc<dyn Applier>,
     dir: &Path,
 ) -> Result<DomainWorld, String> {
+    let mut participant_config = config.clone();
     let mut config = config.clone();
+    if let Some(a) = algs {
+        // A participant chooses, by default, among what the domain accepts. A domain
+        // that accepts no `Chain` row is never asked for such a lane.
+        participant_config.algs.root = a.shared_root.name().to_string();
+        participant_config.algs.static_lane = a.statics[0].name().to_string();
+        if let Some(chain) = a.chains.first() {
+            participant_config.algs.lane = chain.name().to_string();
+        }
+        config.genesis.version = 2;
+        config.algs.ordering = a.ordering.name().to_string();
+        config.algs.governance = a.governance.name().to_string();
+        config.algs.seal = a.seal.name().to_string();
+        config.genesis.root_algs = names(&a.roots);
+        config.genesis.chain_algs = names(&a.chains);
+        config.genesis.static_algs = names(&a.statics);
+    }
+    let version = if algs.is_some() { 2 } else { 1 };
+    let ordering_alg = algs.map_or(alg::V1_ORDERING, |a| a.ordering);
+    let governance_alg = algs.map_or(alg::V1_GOVERNANCE, |a| a.governance);
+    let seal_alg = algs.map_or(alg::V1_SEAL, |a| a.seal);
     if count > 1 {
         config.domain.label = format!("d{k}");
     }
@@ -161,11 +306,17 @@ fn domain(
     let mut keys = SimRng::new(seed, stream);
     let mut ordering_seed = [0u8; 32];
     keys.fill(&mut ordering_seed);
-    let attestor = MlDsa65Attestor::from_seed(&ordering_seed);
-    let mut seal_seed = [0u8; 96];
+    let attestor = ordering_attestor(ordering_alg, &ordering_seed)?;
+    let seal_len = match version {
+        1 => 96,
+        _ => seal2(seal_alg)
+            .ok_or("no scheme for the sealing row")?
+            .seed_len(),
+    };
+    let mut seal_seed = vec![0u8; seal_len];
     keys.fill(&mut seal_seed);
-    let seal_keys = seal().keygen(&seal_seed);
-    let scheme = root_scheme(AlgId::MlDsa65).ok_or("no ML-DSA-65 scheme")?;
+    let sealing = seal_keys(version, seal_alg, &seal_seed)?;
+    let scheme = governance_scheme(governance_alg).ok_or("no governance scheme")?;
     let mut governance = Vec::new();
     for _ in 0..config.governance.members {
         let mut member_seed = vec![0u8; scheme.seed_len()];
@@ -177,22 +328,37 @@ fn domain(
         );
     }
     let start = START_MICROS + k as u64 * YEAR_MICROS;
-    let genesis = make_genesis(
-        &config,
-        &attestor.public_key(),
-        &seal_keys,
-        governance.iter().map(|k| k.pk.clone()).collect(),
-        start,
-    );
+    let members: Vec<Vec<u8>> = governance.iter().map(|k| k.pk.clone()).collect();
     let clock = Arc::new(TestClock::new(start));
-    let seq = Arc::new(Mutex::new(Sequencer::with_applier(
-        genesis.clone(),
-        config.clone(),
-        Box::new(MlDsa65Attestor::from_seed(&ordering_seed)),
-        seal_keys,
-        clock.clone(),
-        applier,
-    )));
+    let signer = ordering_attestor(ordering_alg, &ordering_seed)?;
+    let (genesis, sequencer) = match sealing {
+        SealKeys::V1(v1_keys) => {
+            let genesis = make_genesis(&config, &attestor.public_key(), &v1_keys, members, start);
+            let sequencer = Sequencer::with_applier(
+                genesis.clone(),
+                config.clone(),
+                signer,
+                v1_keys,
+                clock.clone(),
+                applier,
+            );
+            (DomainGenesis::V1(genesis), sequencer)
+        }
+        sealing @ SealKeys::V2(_) => {
+            let genesis =
+                make_domain_genesis(&config, &attestor.public_key(), &sealing, members, start)?;
+            let sequencer = Sequencer::with_domain(
+                genesis.clone(),
+                config.clone(),
+                signer,
+                sealing,
+                clock.clone(),
+                applier,
+            )?;
+            (genesis, sequencer)
+        }
+    };
+    let seq = Arc::new(Mutex::new(sequencer));
     let log_dir = if k == 0 {
         dir.join("sequencer")
     } else {
@@ -208,8 +374,11 @@ fn domain(
         log_path,
         governance,
         genesis,
+        ordering_alg,
         ordering_seed,
+        seal_alg,
         seal_seed,
+        participant_config,
     })
 }
 
@@ -229,7 +398,7 @@ impl World {
     /// keys, the genesis, a clock and a sequencer that logs every batch under `dir`;
     /// and `parties` nodes with data directories `dir/p<i>`, each with one participant
     /// per domain over one keystore. The world runs its own copy of `config` with
-    /// `ML-DSA-65` roots, because SLH-DSA is too slow to simulate.
+    /// roots of the first version-1 row that is quick to sign (the hash-based row is too slow to simulate).
     pub fn with_domains(
         seed: u64,
         config: Config,
@@ -238,11 +407,34 @@ impl World {
         applier: Arc<dyn Applier>,
         dir: &Path,
     ) -> Result<World, String> {
+        World::with_version(seed, config, parties, domains, 1, applier, dir)
+    }
+
+    /// `with_domains` at a genesis version: 1, or 2 with each domain's algorithms chosen
+    /// by `v2_algorithms`. The participants open on a genesis of either version through
+    /// the same calls any participant uses.
+    pub fn with_version(
+        seed: u64,
+        config: Config,
+        parties: usize,
+        domains: usize,
+        genesis_version: u8,
+        applier: Arc<dyn Applier>,
+        dir: &Path,
+    ) -> Result<World, String> {
         let mut config = config;
-        config.algs.root = AlgId::MlDsa65.name().to_string();
+        config.algs.root = sim_root_alg().name().to_string();
         let count = domains.max(1);
+        let algs = match genesis_version {
+            1 => None,
+            2 => Some(v2_algorithms(seed, count)),
+            v => return Err(format!("unknown genesis version {v}")),
+        };
         let domains = (0..count)
-            .map(|k| domain(seed, &config, k, count, applier.clone(), dir))
+            .map(|k| {
+                let algs = algs.as_ref().map(|a| &a[k]);
+                domain(seed, &config, k, count, algs, applier.clone(), dir)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let mut world = World {
             config,
@@ -285,7 +477,7 @@ impl World {
             );
             let participant = Participant::open_with_applier(
                 Box::new(link),
-                self.config.clone(),
+                domain.participant_config.clone(),
                 NodeParts {
                     keystore: keystore.clone(),
                     domain_dir: Some(domain_dir),
@@ -310,11 +502,11 @@ impl World {
         &self.config
     }
 
-    pub fn genesis(&self) -> &Genesis {
+    pub fn genesis(&self) -> &DomainGenesis {
         self.genesis_of(0)
     }
 
-    pub fn genesis_of(&self, d: usize) -> &Genesis {
+    pub fn genesis_of(&self, d: usize) -> &DomainGenesis {
         &self.domains[d].genesis
     }
 
@@ -445,7 +637,7 @@ impl World {
                 };
                 let mut link = InMemoryLink::new(domain.seq.clone());
                 for h in due {
-                    let _ = link.submit(&h.body, h.sealed);
+                    let _ = link.submit_form(&h.body, h.form);
                     sent += 1;
                 }
             }
@@ -487,14 +679,14 @@ impl World {
     pub fn restart_sequencer_of(&mut self, d: usize) -> Result<usize, String> {
         let domain = &self.domains[d];
         let batches = read_batches(&domain.log_path)?;
-        let attestor = MlDsa65Attestor::from_seed(&domain.ordering_seed);
+        let attestor = ordering_attestor(domain.ordering_alg, &domain.ordering_seed)?;
         let mut config = self.config.clone();
-        config.domain.label = domain.genesis.domain_label.clone();
-        let restored = Sequencer::restore_with_applier(
+        config.domain.label = domain.genesis.label().to_string();
+        let restored = Sequencer::restore_domain(
             domain.genesis.clone(),
             config,
-            Box::new(attestor),
-            seal().keygen(&domain.seal_seed),
+            attestor,
+            seal_keys(domain.genesis.version(), domain.seal_alg, &domain.seal_seed)?,
             domain.clock.clone(),
             batches,
             self.applier.clone(),
@@ -566,7 +758,7 @@ impl World {
             outcome: Outcome::Accepted.to_u8(),
         };
         let header = BatchHeader {
-            domain: domain_id(&domain.genesis),
+            domain: genesis_id(&domain.genesis),
             height: 1,
             prev_hash: [0; 32],
             first_time: record_time,
@@ -575,7 +767,8 @@ impl World {
             state_digest: [0; 32],
             count: 1,
         };
-        let attestor = MlDsa65Attestor::from_seed(&domain.ordering_seed);
+        let attestor = ordering_attestor(domain.ordering_alg, &domain.ordering_seed)
+            .expect("the ordering row has a scheme");
         let attestation = attestor.attest(&batch_hash(&header));
         Evidence {
             entry,

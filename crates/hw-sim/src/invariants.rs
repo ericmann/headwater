@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Invariants I1 to I7 of SPEC 6.3 and I9 to I12 of SPEC 6.6. Each check takes an
+//! Invariants I1 to I7 of SPEC 6.3, I9 to I12 of SPEC 6.6 and I13 and I14 of 0.4
+//! SPEC 6.4. Each check takes an
 //! observation and returns the violation it finds. I8 (no step panics) lives in the
 //! runner. I9 to I11 look across domains, at states replayed from their logs.
 
@@ -10,18 +11,19 @@ use crate::runner::{FaultRecord, Intent, Violation};
 use crate::workload::{Step, StepKind};
 use hw_contracts::iou::{IouArgs, decode_args};
 use hw_crypto::hash::h;
+use hw_crypto::registry::verify_attestation;
 use hw_ledger::evidence::{try_evidence, verify_evidence};
-use hw_ledger::hashes::reassignment_id;
-use hw_ledger::state::genesis_state;
+use hw_ledger::hashes::{batch_hash, reassignment_id};
+use hw_ledger::state::genesis_state_of;
 use hw_ledger::{Applier, InboundDecision, State};
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::batch::{Batch, Entry, Evidence};
 use hw_types::canon::{Writer, from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, DomainParams};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
-use hw_types::records::{Command, Envelope};
+use hw_types::records::{Command, DelegationKind, Envelope};
 use hw_types::reject::{Outcome, Reject};
 use hw_types::tags;
 use std::collections::{BTreeMap, BTreeSet};
@@ -203,7 +205,8 @@ impl IndexBook {
     }
 }
 
-/// I5: after an effective quantum day no accepted entry is authorised by a classical lane.
+/// I5: after a domain's quantum day is effective, which is when every classical algorithm
+/// it accepts is retired (PROTO 9), no accepted entry is authorized by a classical lane.
 pub fn check_i5(model: &Model, height: u64, entries: &[Entry]) -> Option<Violation> {
     for e in entries {
         let Envelope::Submission(s) = &e.envelope else {
@@ -222,8 +225,132 @@ pub fn check_i5(model: &Model, height: u64, entries: &[Entry]) -> Option<Violati
                 return Some(violation(
                     "I5",
                     Some(height),
-                    "a classical lane authorised an accepted entry after the quantum day"
+                    "a classical lane authorized an accepted entry after the quantum day"
                         .to_string(),
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// I13: nothing a domain accepts is authorized, rooted or attested under an algorithm its
+/// genesis does not list. `model` has observed `batch`.
+pub fn check_i13(params: &DomainParams, model: &Model, batch: &Batch) -> Option<Violation> {
+    let height = batch.header.height;
+    let fail = |detail: &str| Some(violation("I13", Some(height), detail.to_string()));
+    let listed = |role: Role, id: u8| AlgId::from_u8(id).is_some_and(|a| params.accepts(role, a));
+    if !verify_attestation(
+        params.ordering_alg,
+        &params.ordering_pk,
+        &batch_hash(&batch.header),
+        &batch.attestation,
+    ) {
+        return fail("a batch is not attested under the ordering algorithm of the genesis");
+    }
+    for e in &batch.entries {
+        if e.outcome() != Some(Outcome::Accepted) {
+            continue;
+        }
+        match &e.envelope {
+            Envelope::PartyRegistration(r) if !listed(Role::Root, r.root_alg) => {
+                return fail("a party was registered under an unlisted root algorithm");
+            }
+            Envelope::Delegation(d) => {
+                let ok = match &d.kind {
+                    DelegationKind::Chain { alg, .. } => listed(Role::ChainLane, *alg),
+                    DelegationKind::Static { alg, .. } => listed(Role::StaticLane, *alg),
+                };
+                if !ok {
+                    return fail("a lane of an unlisted algorithm was delegated");
+                }
+            }
+            Envelope::Submission(s) => {
+                for a in &s.authorizations {
+                    let ok = model.lane(&a.delegation_id).is_none_or(|l| match l.kind {
+                        LaneKind::Chain => listed(Role::ChainLane, l.alg),
+                        LaneKind::Static => listed(Role::StaticLane, l.alg),
+                    });
+                    if !ok {
+                        return fail("a lane of an unlisted algorithm authorized an entry");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// I14, first half: no accepted entry is authorized on a lane of an algorithm retired at
+/// its record time.
+pub fn check_i14(model: &Model, height: u64, entries: &[Entry]) -> Option<Violation> {
+    for e in entries {
+        let Envelope::Submission(s) = &e.envelope else {
+            continue;
+        };
+        if e.outcome() != Some(Outcome::Accepted) {
+            continue;
+        }
+        for a in &s.authorizations {
+            let retired = model
+                .lane(&a.delegation_id)
+                .is_some_and(|l| model.retired_at(l.alg, e.record_time));
+            if retired {
+                return Some(violation(
+                    "I14",
+                    Some(height),
+                    "a lane of a retired algorithm authorized an accepted entry".to_string(),
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// I14, second half: every entry accepted on a lane before that lane's algorithm was
+/// retired stays accepted when the log is replayed from genesis. The state digest holds
+/// nothing about algorithms (D11), so only a replay can say so.
+pub fn check_i14_replay(
+    genesis: &DomainGenesis,
+    config: &Config,
+    applier: &dyn Applier,
+    batches: &[Batch],
+) -> Option<Violation> {
+    let unusable = |e: String| Some(violation("I14", None, format!("the genesis: {e}")));
+    let mut model = match Model::for_genesis(genesis.version(), &genesis.canonical_bytes()) {
+        Ok(model) => model,
+        Err(e) => return unusable(e),
+    };
+    let mut state = match genesis_state_of(genesis, config) {
+        Ok(state) => state,
+        Err(e) => return unusable(e.to_string()),
+    };
+    for e in batches.iter().flat_map(|b| &b.entries) {
+        if let Some(outcome) = e.outcome() {
+            model.observe(e.record_time, &e.envelope, outcome);
+        }
+    }
+    for b in batches {
+        for e in &b.entries {
+            let got = applier.apply(&mut state, e.record_time, &e.envelope);
+            let Envelope::Submission(s) = &e.envelope else {
+                continue;
+            };
+            let before_a_retirement = s.authorizations.iter().any(|a| {
+                model
+                    .lane(&a.delegation_id)
+                    .and_then(|l| model.retirement_time(l.alg))
+                    .is_some_and(|t| e.record_time < t)
+            });
+            if before_a_retirement
+                && e.outcome() == Some(Outcome::Accepted)
+                && got != Outcome::Accepted
+            {
+                return Some(violation(
+                    "I14",
+                    Some(b.header.height),
+                    format!("an entry accepted before a retirement replays as {got}"),
                 ));
             }
         }
@@ -268,11 +395,22 @@ pub fn check_i6_with(
     None
 }
 
-/// I6: the bundle decodes and verifies under the ordering key.
+/// I6: the bundle decodes and verifies under the ordering key of a version-1 domain.
 pub fn check_i6(batch: &Batch, index: u32, flip: u64, ordering_pk: &[u8]) -> Option<Violation> {
+    check_i6_under(batch, index, flip, hw_types::alg::V1_ORDERING, ordering_pk)
+}
+
+/// `check_i6` under the ordering row the domain's genesis names.
+pub fn check_i6_under(
+    batch: &Batch,
+    index: u32,
+    flip: u64,
+    ordering_alg: AlgId,
+    ordering_pk: &[u8],
+) -> Option<Violation> {
     check_i6_with(batch, index, flip, &|bytes| {
         from_bytes::<Evidence>(bytes, u32::MAX)
-            .map(|e| verify_evidence(&e, ordering_pk).is_ok())
+            .map(|e| verify_evidence(&e, ordering_alg, ordering_pk).is_ok())
             .unwrap_or(false)
     })
 }
@@ -280,12 +418,21 @@ pub fn check_i6(batch: &Batch, index: u32, flip: u64, ordering_pk: &[u8]) -> Opt
 /// I4: replay the whole log from genesis through `applier`; every recorded outcome must
 /// be the one the replay gives.
 pub fn check_i4(
-    genesis: &Genesis,
+    genesis: &DomainGenesis,
     config: &Config,
     applier: &dyn Applier,
     batches: &[Batch],
 ) -> Option<Violation> {
-    let mut state = genesis_state(genesis, config);
+    let mut state = match genesis_state_of(genesis, config) {
+        Ok(state) => state,
+        Err(e) => {
+            return Some(violation(
+                "I4",
+                None,
+                format!("the genesis is not usable: {e}"),
+            ));
+        }
+    };
     for b in batches {
         for (i, e) in b.entries.iter().enumerate() {
             let got = applier.apply(&mut state, e.record_time, &e.envelope);

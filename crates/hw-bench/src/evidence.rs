@@ -5,6 +5,7 @@
 //! `EVIDENCE.md`. The Markdown is rendered from the two JSON files and never edited.
 
 use crate::median::Median;
+use crate::report::ProfileTables;
 use crate::slots::{SLOTS, Slot, Source, selects, unit_of};
 use hw_cli::demo::blocks::{assertion_held, block_lines};
 use serde_json::{Map, Value, json};
@@ -229,6 +230,28 @@ pub fn render_markdown(machine: &Value, slots: &Value) -> String {
         }
     }
     out
+}
+
+/// The files of the two profile tables, in the evidence directory.
+pub const PROFILES_MD: &str = "profiles.md";
+pub const PROFILES_CSV: &str = "profiles.csv";
+pub const AFTER_QUANTUM_DAY_MD: &str = "after-quantum-day.md";
+pub const AFTER_QUANTUM_DAY_CSV: &str = "after-quantum-day.csv";
+
+/// Write the comparison table and the after-quantum-day table into `dir`, each as Markdown
+/// and as CSV.
+pub fn write_profile_tables(dir: &Path, tables: &ProfileTables) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    for (name, text) in [
+        (PROFILES_MD, &tables.comparison_md),
+        (PROFILES_CSV, &tables.comparison_csv),
+        (AFTER_QUANTUM_DAY_MD, &tables.after_quantum_day_md),
+        (AFTER_QUANTUM_DAY_CSV, &tables.after_quantum_day_csv),
+    ] {
+        let path = dir.join(name);
+        std::fs::write(&path, text).map_err(|e| format!("write {}: {e}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// Write the three files into `dir`.

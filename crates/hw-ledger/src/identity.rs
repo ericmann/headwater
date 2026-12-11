@@ -3,10 +3,10 @@
 //! Party registration, delegation and revocation.
 
 use crate::hashes::{delegation_id, party_id, party_reg_hash, revocation_hash};
-use crate::quantum_day::effective_at;
+use crate::quantum_day::retired_at;
 use crate::state::{Lane, PartyRecord, State};
 use hw_crypto::registry::{lane_scheme, root_scheme};
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::records::{
     Delegation, DelegationKind, LaneState, LaneStatus, PartyRegistration, Revocation,
 };
@@ -21,16 +21,15 @@ pub fn apply_registration(
     _record_time: u64,
     reg: &PartyRegistration,
 ) -> Outcome {
-    let scheme = match AlgId::from_u8(reg.root_alg)
-        .filter(|a| a.is_root())
-        .and_then(root_scheme)
-    {
-        Some(s) => s,
-        None => return Outcome::Rejected(Reject::Malformed),
-    };
     if reg.label.len() > MAX_LABEL_BYTES {
         return Outcome::Rejected(Reject::Malformed);
     }
+    let Some(scheme) = AlgId::from_u8(reg.root_alg)
+        .filter(|a| state.params.accepts(Role::Root, *a))
+        .and_then(root_scheme)
+    else {
+        return Outcome::Rejected(Reject::Algorithm);
+    };
     if !scheme.verify(&reg.root_pk, &party_reg_hash(reg), &reg.self_sig) {
         return Outcome::Rejected(Reject::BadRootSignature);
     }
@@ -55,7 +54,10 @@ pub fn apply_delegation(state: &mut State, record_time: u64, d: &Delegation) -> 
     if d.domain != state.domain {
         return Outcome::Rejected(Reject::WrongDomain);
     }
-    if !delegation_shape_ok(state, d) {
+    if !delegation_alg_ok(state, d) {
+        return Outcome::Rejected(Reject::Algorithm);
+    }
+    if !delegation_shape_ok(d) {
         return Outcome::Rejected(Reject::Malformed);
     }
     let id = delegation_id(d);
@@ -65,7 +67,9 @@ pub fn apply_delegation(state: &mut State, record_time: u64, d: &Delegation) -> 
     if !root_ok {
         return Outcome::Rejected(Reject::BadRootSignature);
     }
-    if matches!(d.kind, DelegationKind::Chain { .. }) && effective_at(state, record_time) {
+    if let DelegationKind::Chain { alg, .. } = &d.kind
+        && AlgId::from_u8(*alg).is_some_and(|a| retired_at(state, a, record_time))
+    {
         return Outcome::Rejected(Reject::QuantumDay);
     }
     if state.lanes.contains_key(&id) {
@@ -96,23 +100,28 @@ pub fn apply_delegation(state: &mut State, record_time: u64, d: &Delegation) -> 
     Outcome::Accepted
 }
 
-fn delegation_shape_ok(state: &State, d: &Delegation) -> bool {
+/// The delegation's `alg` is a row the genesis accepts for its kind (PROTO 4.2).
+fn delegation_alg_ok(state: &State, d: &Delegation) -> bool {
+    match &d.kind {
+        DelegationKind::Chain { alg, .. } => {
+            AlgId::from_u8(*alg).is_some_and(|a| state.params.accepts(Role::ChainLane, a))
+        }
+        DelegationKind::Static { alg, .. } => AlgId::from_u8(*alg).is_some_and(|a| {
+            state.params.accepts(Role::StaticLane, a)
+                || (state.rules.allow_classical_static && state.params.accepts(Role::ChainLane, a))
+        }),
+    }
+}
+
+fn delegation_shape_ok(d: &Delegation) -> bool {
     if d.not_before > d.not_after || d.max_uses < 1 {
         return false;
     }
     match &d.kind {
-        DelegationKind::Chain { alg, .. } => {
-            matches!(AlgId::from_u8(*alg), Some(AlgId::P256 | AlgId::Ed25519))
-        }
-        DelegationKind::Static { alg, pk } => {
-            let Some(a) = AlgId::from_u8(*alg) else {
-                return false;
-            };
-            let allowed = a.to_u8() == state.rules.static_lane_alg
-                || (state.rules.allow_classical_static
-                    && matches!(a, AlgId::P256 | AlgId::Ed25519));
-            allowed && lane_scheme(a).is_some_and(|s| s.pk_len() == pk.len())
-        }
+        DelegationKind::Chain { .. } => true,
+        DelegationKind::Static { alg, pk } => AlgId::from_u8(*alg)
+            .and_then(lane_scheme)
+            .is_some_and(|s| s.pk_len() == pk.len()),
     }
 }
 

@@ -11,6 +11,10 @@
 #   MUTANTS_SCOPE=reassign     mutate only the 0.3 ledger and contract code: links.rs,
 #                              reassign.rs, swap.rs and the reassigners, Renew and fetch
 #                              functions
+#   MUTANTS_SCOPE=algorithms   mutate only the 0.4 ledger code: quantum_day.rs, identity.rs
+#                              and links.rs, the rule-11 and step-6 functions of
+#                              submission.rs and reassign.rs, genesis_state_params in
+#                              state.rs, and the DomainParams conversions of hw-types
 # Installs cargo-mutants at the pinned version when it is absent. Not a verify command.
 set -euo pipefail
 
@@ -51,6 +55,14 @@ if [ "${MUTANTS_SCOPE:-}" = "reassign" ]; then
   )
   # Whole files for links, reassign and swap; by function in the others.
   re_args=(--re '(links|reassign|swap)\.rs:|reassigners|Renew|fetch')
+elif [ "${MUTANTS_SCOPE:-}" = "algorithms" ]; then
+  names=(hw-ledger hw-types)
+  globs=(
+    "crates/hw-ledger/src/{quantum_day,identity,links,submission,reassign,state}.rs"
+    "crates/hw-types/src/genesis.rs"
+  )
+  # Whole files for three, and by function in the rest.
+  re_args=(--re '(quantum_day|identity|links)\.rs:|(submission|reassign)\.rs:.*(quantum_day_check|lane_retired|assign)|state\.rs:.*genesis_state_params|genesis\.rs:.*(DomainParams|ParamsError|row_of|rows_of)')
 elif [ "${MUTANTS_SCOPE:-}" = "restricted" ]; then
   names=(hw-ledger hw-types)
   globs=("crates/hw-ledger/src/**/*.rs" "crates/hw-types/src/canon.rs")

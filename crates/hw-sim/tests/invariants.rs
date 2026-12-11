@@ -4,21 +4,26 @@ use hw_contracts::iou::IouArgs;
 use hw_ledger::build::new_submission;
 use hw_ledger::hashes::reassignment_id;
 use hw_ledger::state::genesis_state;
-use hw_ledger::{Canonical, InboundDecision, State};
+use hw_ledger::{Applier, Canonical, InboundDecision, State};
 use hw_sim::invariants::{
     DecisionBook, IndexBook, check_i1, check_i3, check_i4, check_i5, check_i6, check_i6_with,
-    check_i7, check_i9, check_i12, recompute_digest,
+    check_i7, check_i9, check_i12, check_i13, check_i14, check_i14_replay, recompute_digest,
 };
 use hw_sim::{
     Expect, FaultRecord, Intent, LaneKind, Model, NodeView, Params, RunResult, Step, StepKind, run,
 };
+use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, BatchHeader, Entry, Evidence};
+use hw_types::canon::to_bytes;
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainParams, Genesis, Genesis2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
-use hw_types::records::{Authorization, Command, Envelope, QuantumDay, Submission};
+use hw_types::records::{
+    Authorization, Command, Delegation, DelegationKind, Envelope, QuantumDay, Scope, Submission,
+};
 use hw_types::reject::{Outcome, Reject};
+use hw_types::tags;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -31,6 +36,7 @@ fn go(seed: u64, steps: u64) -> RunResult {
             parties: 4,
             fault_rate_ppm: 0,
             domains: 1,
+            genesis_version: 1,
         },
         &Config::default(),
         Arc::new(Canonical),
@@ -192,7 +198,7 @@ fn i5_flags_a_classical_acceptance_after_the_cutover() {
         &Envelope::QuantumDay(QuantumDay {
             domain: DomainId([0; 32]),
             effective_record_time: 1,
-            affected: vec![],
+            affected: vec![2, 3],
             nonce: [0; 16],
             approvals: vec![],
         }),
@@ -205,7 +211,7 @@ fn i5_flags_a_classical_acceptance_after_the_cutover() {
 #[test]
 fn i6_flags_evidence_that_survives_a_flipped_bit() {
     let (r, _) = busy_run();
-    let pk = r.genesis.clone().unwrap().ordering_pk;
+    let pk = r.genesis.clone().unwrap().ordering_pk().to_vec();
     let batch = &r.batches[0];
     for flip in [0u64, 1, 977, 123_456, u64::MAX] {
         assert!(check_i6(batch, 0, flip, &pk).is_none(), "flip {flip}");
@@ -413,8 +419,8 @@ fn empty(domain: DomainId) -> State {
         domain_label: "i".into(),
         ordering_alg: 5,
         ordering_pk: vec![1],
-        seal_x25519_pk: [4; 32],
-        seal_mlkem_pk: vec![5],
+        seal_classical_pk: [4; 32],
+        seal_kem_pk: vec![5],
         governance: vec![vec![6]],
         threshold: 1,
         created_at: 0,
@@ -622,4 +628,260 @@ fn i12_flags_a_quantum_day_rejection_without_refused() {
     let (_, id) = unassigned(1);
     there.inbound.insert(id, InboundDecision::Refused);
     assert!(check_i12(&model, &there, 1, &[entry]).is_none());
+}
+
+// ---- I13, I14 and I5 by retirement (0.4 SPEC 6.4) -----------------------------------------
+
+/// A version-2 run on one domain, found among the first seeds: its domain accepts a
+/// `Chain` algorithm, so that lanes of both kinds are delegated and used.
+fn v2_run() -> RunResult {
+    let seed = (1..)
+        .find(|s| !hw_sim::v2_algorithms(*s, 1)[0].chains.is_empty())
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let r = run(
+        seed,
+        &Params {
+            steps: 60,
+            parties: 4,
+            fault_rate_ppm: 0,
+            domains: 1,
+            genesis_version: 2,
+        },
+        &Config::default(),
+        Arc::new(Canonical),
+        dir.path(),
+    );
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    r
+}
+
+#[test]
+fn i13_flags_an_unlisted_algorithm() {
+    let r = v2_run();
+    let genesis = r.genesis.clone().unwrap();
+    let listed = genesis.params().unwrap();
+    let mut model = Model::for_genesis(2, &genesis.canonical_bytes()).unwrap();
+    for b in &r.batches {
+        for e in &b.entries {
+            model.observe(e.record_time, &e.envelope, e.outcome().unwrap());
+        }
+    }
+    let found = |params: &DomainParams| {
+        r.batches
+            .iter()
+            .find_map(|b| check_i13(params, &model, b))
+            .map(|v| (v.invariant, v.detail))
+    };
+    assert_eq!(found(&listed), None);
+    // Each of the four places: take the rows the run used off the genesis's list.
+    type Take = fn(&mut DomainParams);
+    let takes: [(Take, &str); 4] = [
+        (|p| p.root_algs.clear(), "registered"),
+        (|p| p.static_algs.clear(), "delegated"),
+        (|p| p.chain_algs.clear(), "delegated"),
+        (
+            |p| {
+                p.ordering_alg = match p.ordering_alg {
+                    AlgId::OrderingMlDsa65 => AlgId::OrderingMlDsa87,
+                    _ => AlgId::OrderingMlDsa65,
+                }
+            },
+            "attested",
+        ),
+    ];
+    for (take, what) in takes {
+        let mut params = listed.clone();
+        take(&mut params);
+        let (invariant, detail) = found(&params).expect(what);
+        assert_eq!(invariant, "I13");
+        assert!(detail.contains(what), "{detail}");
+    }
+    // An entry authorized on a lane of an unlisted algorithm, delegated before.
+    let mut params = listed.clone();
+    params.chain_algs.clear();
+    params.static_algs.clear();
+    let used = r.batches.iter().filter(|b| {
+        b.entries
+            .iter()
+            .all(|e| matches!(e.envelope, Envelope::Submission(_)))
+    });
+    let v = used
+        .filter_map(|b| check_i13(&params, &model, b))
+        .next()
+        .expect("a batch of submissions");
+    assert!(v.detail.contains("authorized"), "{v:?}");
+}
+
+/// A record the ledger is said to have accepted, retiring `affected` from `effective`.
+fn retirement(affected: Vec<u8>, effective: u64) -> Envelope {
+    Envelope::QuantumDay(QuantumDay {
+        domain: DomainId([0; 32]),
+        effective_record_time: effective,
+        affected,
+        nonce: [0; 16],
+        approvals: vec![],
+    })
+}
+
+#[test]
+fn i14_flags_an_authorization_after_retirement() {
+    let (r, mut m) = busy_run();
+    let entries = accepted_chain_entries(&r, &m);
+    assert!(check_i14(&m, 1, &entries).is_none());
+    // A retirement still to come flags nothing; one already past flags the lane.
+    m.observe(
+        0,
+        &retirement(vec![AlgId::P256.to_u8()], u64::MAX),
+        Outcome::Accepted,
+    );
+    assert!(check_i14(&m, 1, &entries).is_none());
+    m.observe(
+        0,
+        &retirement(vec![AlgId::P256.to_u8()], 1),
+        Outcome::Accepted,
+    );
+    let v = check_i14(&m, 1, &entries).unwrap();
+    assert_eq!(v.invariant, "I14");
+}
+
+/// A ledger that applies the retirement to the past too.
+struct RetiresThePast;
+
+impl Applier for RetiresThePast {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        state.retirement.insert(AlgId::P256, 0);
+        state.retirement.insert(AlgId::Ed25519, 0);
+        Canonical.apply(state, t, e)
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
+#[test]
+fn i14_flags_a_changed_outcome_on_replay() {
+    let (r, _) = busy_run();
+    let genesis = r.genesis.clone().unwrap();
+    let mut batches = r.batches.clone();
+    // The log ends with a record that retires the lanes' algorithm after every entry.
+    let mut last = batches.last().unwrap().clone();
+    let day = retirement(vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()], u64::MAX);
+    last.entries = vec![Entry {
+        record_time: last.header.last_time + 1,
+        envelope: day,
+        outcome: Outcome::Accepted.to_u8(),
+    }];
+    batches.push(last);
+    assert!(check_i14_replay(&genesis, &r.config, &Canonical, &batches).is_none());
+    let v = check_i14_replay(&genesis, &r.config, &RetiresThePast, &batches).unwrap();
+    assert_eq!(v.invariant, "I14");
+    // Without the retirement there is nothing for I14 to hold the replay to.
+    batches.pop();
+    assert!(check_i14_replay(&genesis, &r.config, &RetiresThePast, &batches).is_none());
+}
+
+/// The model of a version-2 domain accepting `chains`, with one accepted `Chain` lane of
+/// each of `P256` and `P384`, and an accepted entry authorized on the lane of `alg`.
+fn model_with_lanes(chains: &[AlgId]) -> (Model, impl Fn(AlgId, u64) -> Entry) {
+    let genesis = Genesis2 {
+        domain_label: "v2".into(),
+        ordering_alg: AlgId::OrderingMlDsa65.to_u8(),
+        ordering_pk: vec![1; 4],
+        seal_alg: AlgId::HybridSeal.to_u8(),
+        seal_classical_pk: vec![2; 4],
+        seal_kem_pk: vec![3; 4],
+        governance_alg: AlgId::GovernanceMlDsa65.to_u8(),
+        governance: vec![],
+        threshold: 2,
+        root_algs: vec![AlgId::MlDsa65.to_u8()],
+        chain_algs: chains.iter().map(|a| a.to_u8()).collect(),
+        static_algs: vec![AlgId::MlDsa44.to_u8()],
+        created_at: 1,
+    };
+    let mut model = Model::for_genesis(2, &to_bytes(&genesis)).unwrap();
+    let delegation = |alg: AlgId| Delegation {
+        party: PartyId([1; 32]),
+        domain: DomainId([0; 32]),
+        kind: DelegationKind::Chain {
+            alg: alg.to_u8(),
+            c1: [alg.to_u8(); 32],
+        },
+        scope: Scope {
+            templates: vec![],
+            max_amount: None,
+        },
+        not_before: 0,
+        not_after: u64::MAX,
+        max_uses: 10,
+        supersedes: None,
+        nonce: [alg.to_u8(); 16],
+        root_sig: vec![],
+    };
+    let mut lanes = BTreeMap::new();
+    for alg in [AlgId::P256, AlgId::P384] {
+        let d = delegation(alg);
+        lanes.insert(
+            alg,
+            DelegationId(hw_crypto::hash::h(tags::DELEGATION, &d.signing_preimage())),
+        );
+        model.observe(1, &Envelope::Delegation(d), Outcome::Accepted);
+    }
+    let entry = move |alg: AlgId, record_time: u64| Entry {
+        record_time,
+        envelope: Envelope::Submission(new_submission(
+            DomainId([0; 32]),
+            SubmissionId([record_time as u8; 16]),
+            u64::MAX,
+            Command::Create {
+                template: "Iou".into(),
+                args: vec![],
+            },
+            vec![Authorization {
+                party: PartyId([1; 32]),
+                delegation_id: lanes[&alg],
+                index: 1,
+                pk: vec![1],
+                c_next: [0; 32],
+                sig: vec![],
+            }],
+        )),
+        outcome: Outcome::Accepted.to_u8(),
+    };
+    (model, entry)
+}
+
+#[test]
+fn i5_uses_retirement() {
+    let both = [AlgId::P256, AlgId::P384];
+    let (mut m, entry) = model_with_lanes(&both);
+    let late = [entry(AlgId::P384, 100)];
+    // A sunset of one algorithm is not a quantum day: the other's lane is fine.
+    m.observe(
+        2,
+        &retirement(vec![AlgId::P256.to_u8()], 50),
+        Outcome::Accepted,
+    );
+    assert!(check_i5(&m, 1, &late).is_none());
+    assert_eq!(
+        check_i14(&m, 1, &[entry(AlgId::P256, 100)])
+            .unwrap()
+            .invariant,
+        "I14"
+    );
+    // Once every accepted classical algorithm is retired it is.
+    m.observe(
+        3,
+        &retirement(vec![AlgId::P384.to_u8()], 80),
+        Outcome::Accepted,
+    );
+    assert!(check_i5(&m, 1, &[entry(AlgId::P384, 79)]).is_none());
+    assert_eq!(check_i5(&m, 1, &late).unwrap().invariant, "I5");
+    // A domain that accepts no classical algorithm is past its quantum day from genesis.
+    let (m, entry) = model_with_lanes(&[]);
+    assert_eq!(
+        check_i5(&m, 1, &[entry(AlgId::P256, 2)]).unwrap().invariant,
+        "I5"
+    );
 }

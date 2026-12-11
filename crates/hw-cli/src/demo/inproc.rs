@@ -8,15 +8,17 @@ use super::env::{DemoEnv, Who};
 use crate::client::{LocalParticipant, ParticipantApi};
 use crate::governance;
 use hw_adversary::{EscrowReader, Observed, Source};
-use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::random::os_random;
-use hw_crypto::registry::seal;
-use hw_crypto::traits::{Attestor, KeyPair};
+use hw_crypto::registry::{attestor as make_attestor, seal, seal2};
+use hw_crypto::traits::KeyPair;
 use hw_participant::{DebugHooks, EscrowSink, InMemoryLink, Participant, SequencerLink};
-use hw_sequencer::{Clock, Sequencer, TestClock, make_genesis};
+use hw_sequencer::{
+    Clock, SealKeys, Sequencer, TestClock, genesis_version, key_rows, make_domain_genesis,
+};
+use hw_types::alg::{AlgId, Role};
 use hw_types::batch::Batch;
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis, SealedForm};
 use hw_types::reject::Outcome;
 use std::sync::{Arc, Mutex};
 
@@ -115,35 +117,56 @@ impl InProcEnv {
     /// Build from `HW_*` pairs: configuration overrides go through
     /// `Config::apply_overrides`; the debug variables go to the hooks.
     pub fn new(settings: &[(String, String)]) -> Result<InProcEnv, String> {
-        let mut config = Config::default();
-        config
-            .apply_overrides(settings.iter().cloned())
-            .map_err(|e| e.to_string())?;
-        let attestor = MlDsa65Attestor::from_seed(&seed(1));
-        let seal_keys = seal().keygen(&seed96(2));
-        let governance: Vec<KeyPair> =
-            governance::generate_members(config.governance.members, &mut |b: &mut [u8]| {
-                os_random(b)
-            })
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|(_, keys)| keys)
-            .collect();
-        let genesis = make_genesis(
+        // The profile (`HW_ALGS_PROFILE`) first, then the settings: the same layering every
+        // binary uses.
+        let config = Config::layered(None, settings.iter().cloned()).map_err(|e| e.to_string())?;
+        let version = genesis_version(&config)?;
+        let (ordering_row, seal_row) = key_rows(&config)?;
+        let governance_row =
+            AlgId::by_role(Role::Governance, &config.algs.governance).ok_or_else(|| {
+                format!(
+                    "algs.governance: {:?} is not a governance algorithm",
+                    config.algs.governance
+                )
+            })?;
+        let attestor = make_attestor(ordering_row, &seed(1))
+            .ok_or("algs.ordering names no ordering scheme")?;
+        let seal_keys = if version == 1 {
+            SealKeys::V1(seal().keygen(&seed96(2)))
+        } else {
+            let scheme = seal2(seal_row).ok_or("algs.seal names no sealing scheme")?;
+            SealKeys::V2(
+                scheme
+                    .keygen(&vec![2; scheme.seed_len()])
+                    .ok_or("the sealing keys cannot be made from the seed")?,
+            )
+        };
+        let governance: Vec<KeyPair> = governance::generate_members_for(
+            governance_row,
+            config.governance.members,
+            &mut |b: &mut [u8]| os_random(b),
+        )
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(_, keys)| keys)
+        .collect();
+        let genesis = make_domain_genesis(
             &config,
             &attestor.public_key(),
             &seal_keys,
             governance.iter().map(|k| k.pk.clone()).collect(),
             START_MICROS,
-        );
+        )?;
         let clock = Arc::new(TestClock::new(START_MICROS));
-        let seq = Arc::new(Mutex::new(Sequencer::new(
+        let seq = Arc::new(Mutex::new(Sequencer::with_domain(
             genesis,
             config.clone(),
-            Box::new(MlDsa65Attestor::from_seed(&seed(1))),
+            make_attestor(ordering_row, &seed(1))
+                .ok_or("algs.ordering names no ordering scheme")?,
             seal_keys,
             clock.clone(),
-        )));
+            Arc::new(hw_ledger::Canonical),
+        )?));
         let pacer = Arc::new(Pacer {
             seq: seq.clone(),
             clock: clock.clone(),
@@ -229,6 +252,29 @@ impl InProcEnv {
         })
     }
 
+    fn schedule_quantum_day_with(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: Option<Vec<u8>>,
+    ) -> Outcome {
+        let mut nonce = [0u8; 16];
+        os_random(&mut nonce);
+        let keys = self.governance.clone();
+        // The sequencer only orders on a tick: settle ticks it and syncs the nodes.
+        governance::schedule_for(
+            self,
+            &keys,
+            effective,
+            signers,
+            nonce,
+            affected,
+            &mut |env| {
+                env.settle();
+            },
+        )
+    }
+
     pub fn sequencer(&self) -> Arc<Mutex<Sequencer>> {
         self.seq.clone()
     }
@@ -308,8 +354,27 @@ impl DemoEnv for InProcEnv {
     fn genesis(&mut self) -> Genesis {
         self.seq
             .lock()
-            .map(|s| s.genesis().clone())
+            .map(|s| s.domain_genesis().v1().cloned())
             .expect("sequencer lock")
+            // The scenarios S1 to S21 run on version-1 domains; a version-2 one is read
+            // with `domain_genesis()`.
+            .expect("version-2 domain: use domain_genesis()")
+    }
+
+    fn domain_genesis(&mut self) -> DomainGenesis {
+        self.seq
+            .lock()
+            .map(|s| s.domain_genesis().clone())
+            .expect("sequencer lock")
+    }
+
+    fn submit_sealed_raw(&mut self, form: SealedForm, bytes: &[u8]) -> Result<(), String> {
+        self.seq
+            .lock()
+            .map_err(|_| "sequencer lock poisoned".to_string())?
+            .submit_form(bytes, form)
+            .map(|_| ())
+            .map_err(|r| r.as_str().to_string())
     }
 
     fn submit_raw(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -338,12 +403,15 @@ impl DemoEnv for InProcEnv {
     }
 
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome {
-        let mut nonce = [0u8; 16];
-        os_random(&mut nonce);
-        let keys = self.governance.clone();
-        // The sequencer only orders on a tick: settle ticks it and syncs the nodes.
-        governance::schedule(self, &keys, effective, signers, nonce, &mut |env| {
-            env.settle();
-        })
+        self.schedule_quantum_day_with(effective, signers, None)
+    }
+
+    fn schedule_quantum_day_for(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: &[u8],
+    ) -> Outcome {
+        self.schedule_quantum_day_with(effective, signers, Some(affected.to_vec()))
     }
 }

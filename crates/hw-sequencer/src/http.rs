@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use hw_types::batch::{Batch, encode_batches};
 use hw_types::canon::{Writer, from_bytes, to_bytes};
+use hw_types::genesis::SealedForm;
 use hw_types::records::Envelope;
 use hw_types::reject::Reject;
 use std::collections::HashMap;
@@ -21,6 +22,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 
 const SEALED_CONTENT_TYPE: &str = "application/x-hw-sealed";
+const SEALED2_CONTENT_TYPE: &str = "application/x-hw-sealed2";
 const OCTET_STREAM: &str = "application/octet-stream";
 
 #[derive(Clone)]
@@ -67,6 +69,7 @@ impl AppState {
 pub fn router(app: AppState) -> Router {
     Router::new()
         .route("/v1/genesis", get(genesis))
+        .route("/v1/genesis2", get(genesis2))
         .route("/v1/submit", post(submit))
         .route("/v1/batches", get(batches))
         .route("/v1/health", get(health))
@@ -79,16 +82,34 @@ fn octets(body: Vec<u8>) -> Response {
     ([(header::CONTENT_TYPE, OCTET_STREAM)], body).into_response()
 }
 
+/// The version-1 genesis; 404 on a version-2 domain (D11).
 async fn genesis(State(app): State<AppState>) -> Response {
-    octets(to_bytes(lock(&app.seq).genesis()))
+    match lock(&app.seq).domain_genesis().v1() {
+        Some(g) => octets(to_bytes(g)),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The version-2 genesis; 404 on a version-1 domain (D11).
+async fn genesis2(State(app): State<AppState>) -> Response {
+    match lock(&app.seq).domain_genesis().v2() {
+        Some(g) => octets(to_bytes(g)),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn submit(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    let sealed = headers
+    // The content type is matched exactly: `application/x-hw-sealed` is a `Sealed`,
+    // `application/x-hw-sealed2` a `Sealed2`, anything else a plain envelope.
+    let form = match headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with(SEALED_CONTENT_TYPE));
-    let result = lock(&app.seq).submit_bytes(&body, sealed);
+    {
+        Some(SEALED_CONTENT_TYPE) => SealedForm::Sealed,
+        Some(SEALED2_CONTENT_TYPE) => SealedForm::Sealed2,
+        _ => SealedForm::Plain,
+    };
+    let result = lock(&app.seq).submit_form(&body, form);
     match result {
         Ok(receipt) => (
             StatusCode::ACCEPTED,

@@ -879,3 +879,251 @@ fn negative_s20_e7() {
     }));
     assert_control("S20", "S20-E7", rules);
 }
+
+#[test]
+fn negative_s22_e1() {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if matches!(e.envelope, Envelope::PartyRegistration(_)) {
+                    e.outcome = Outcome::Rejected(Reject::Malformed).to_u8();
+                }
+            }
+        }
+    }));
+    assert_control("S22", "S22-E1", rules);
+}
+
+#[test]
+fn negative_s22_e2() {
+    // One byte more in a revealed signature.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if let Envelope::Submission(s) = &mut e.envelope {
+                    for a in s.authorizations.iter_mut() {
+                        a.sig.push(0);
+                    }
+                }
+            }
+        }
+    }));
+    assert_control("S22", "S22-E2", rules);
+}
+
+#[test]
+fn negative_s22_e3() {
+    // A flipped byte in every batch attestation.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            if let Some(first) = b.attestation.first_mut() {
+                *first ^= 1;
+            }
+        }
+    }));
+    assert_control("S22", "S22-E3", rules);
+}
+
+#[test]
+fn negative_s22_e4() {
+    let mut rules = Rules::default();
+    rules.health.push(Box::new(|who, h| {
+        if who == Who::C {
+            h.state_digest[0] ^= 1;
+        }
+    }));
+    assert_control("S22", "S22-E4", rules);
+}
+
+#[test]
+fn negative_s22_e5() {
+    assert_control("S22", "S22-E5", accept_all_with(Reject::CommitmentMismatch));
+}
+
+#[test]
+fn negative_s22_e6() {
+    // The bundle the participant hands out carries a damaged attestation to begin with.
+    let mut rules = Rules::default();
+    rules.evidence.push(Box::new(|_, ev| {
+        if let Some(ev) = ev
+            && let Some(last) = ev.attestation.last_mut()
+        {
+            *last ^= 1;
+        }
+    }));
+    assert_control("S22", "S22-E6", rules);
+}
+
+/// Report the entries of `kind` that were refused with `E_ALGORITHM` as accepted.
+fn accept_algorithm_refusals(registrations: bool) -> Rules {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(move |batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                let wanted = if registrations {
+                    matches!(e.envelope, Envelope::PartyRegistration(_))
+                } else {
+                    matches!(e.envelope, Envelope::Delegation(_))
+                };
+                if wanted && e.outcome == code(Reject::Algorithm) {
+                    e.outcome = Outcome::Accepted.to_u8();
+                }
+            }
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s23_e1() {
+    assert_control("S23", "S23-E1", accept_algorithm_refusals(true));
+}
+
+#[test]
+fn negative_s23_e2() {
+    assert_control("S23", "S23-E2", accept_algorithm_refusals(false));
+}
+
+#[test]
+fn negative_s23_e3() {
+    // The ordering service says nothing against the version-1 form.
+    let mut rules = Rules::default();
+    rules.sealed.push(Box::new(|reply| *reply = Ok(())));
+    assert_control("S23", "S23-E3", rules);
+}
+
+#[test]
+fn negative_s23_e4() {
+    let mut rules = Rules::default();
+    rules
+        .quantum_day
+        .push(Box::new(|outcome| *outcome = Outcome::Accepted));
+    assert_control("S23", "S23-E4", rules);
+}
+
+#[test]
+fn negative_s24_e1() {
+    assert_control("S24", "S24-E1", accept_all_with(Reject::QuantumDay));
+}
+
+#[test]
+fn negative_s24_e2() {
+    // The batches that hold the quantum-day rejections report another contract-store digest.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            if b.entries
+                .iter()
+                .any(|e| e.outcome == code(Reject::QuantumDay))
+            {
+                b.header.state_digest[0] ^= 1;
+            }
+        }
+    }));
+    assert_control("S24", "S24-E2", rules);
+}
+
+#[test]
+fn negative_s24_e3() {
+    // The transfer from the post-quantum lane is the one accepted exercise.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if let Envelope::Submission(s) = &e.envelope
+                    && matches!(s.command, hw_types::records::Command::Exercise { .. })
+                    && e.outcome == Outcome::Accepted.to_u8()
+                {
+                    e.outcome = Outcome::Rejected(Reject::Malformed).to_u8();
+                }
+            }
+        }
+    }));
+    assert_control("S24", "S24-E3", rules);
+}
+
+#[test]
+fn negative_s25_e1() {
+    // The status shows one retirement more than was scheduled.
+    let mut rules = Rules::default();
+    rules.algorithms.push(Box::new(|_, view| {
+        if let Some(v) = view
+            && !v.quantum_day_effective
+        {
+            v.retirements.push(("extra".into(), 0, false));
+        }
+    }));
+    assert_control("S25", "S25-E1", rules);
+}
+
+#[test]
+fn negative_s25_e2() {
+    // The refusal of the delegation of the retired algorithm is reported as accepted.
+    assert_control(
+        "S25",
+        "S25-E2",
+        accept_quantum_day_refusals_of_delegations(),
+    );
+}
+
+fn accept_quantum_day_refusals_of_delegations() -> Rules {
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            for e in b.entries.iter_mut() {
+                if matches!(e.envelope, Envelope::Delegation(_))
+                    && e.outcome == code(Reject::QuantumDay)
+                {
+                    e.outcome = Outcome::Accepted.to_u8();
+                }
+            }
+        }
+    }));
+    rules
+}
+
+#[test]
+fn negative_s25_e3() {
+    // The batches that hold a refused submission report another contract-store digest.
+    let mut rules = Rules::default();
+    rules.batches.push(Box::new(|batches| {
+        for b in batches.iter_mut() {
+            if b.entries
+                .iter()
+                .any(|e| e.outcome == code(Reject::QuantumDay))
+            {
+                b.header.state_digest[0] ^= 1;
+            }
+        }
+    }));
+    assert_control("S25", "S25-E3", rules);
+}
+
+#[test]
+fn negative_s25_e4() {
+    // The fourth record of the scenario, the repeat, is reported accepted.
+    let calls = Rc::new(Cell::new(0u32));
+    let mut rules = Rules::default();
+    rules.quantum_day.push(Box::new(move |outcome| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 4 {
+            *outcome = Outcome::Accepted;
+        }
+    }));
+    assert_control("S25", "S25-E4", rules);
+}
+
+#[test]
+fn negative_s25_e5() {
+    // The status denies that the quantum day is effective.
+    let mut rules = Rules::default();
+    rules.algorithms.push(Box::new(|_, view| {
+        if let Some(v) = view {
+            v.quantum_day_effective = false;
+        }
+    }));
+    assert_control("S25", "S25-E5", rules);
+}

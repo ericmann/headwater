@@ -4,14 +4,16 @@ This page covers what a domain is, how one domain records another as a peer, and
 
 ## What a domain is
 
-A **domain** is one genesis (`PROTO §12`), one ordering service and one record time. Its id is `H("hw/domain/v1", canonical Genesis)`. Everything in `PROTO §4` to `PROTO §12` is per domain: party registrations, delegations, lane state, contracts, batches and the quantum day. No rule compares a record time of one domain with a record time of another (`PROTO §7`).
+A **domain** is one genesis (`PROTO §12`), one ordering service and one record time. Its id is `H("hw/domain/v1", canonical Genesis)`, or `H("hw/domain/v2", canonical Genesis2)` for a version-2 genesis, which also lists the algorithms the domain accepts (`22-profiles-and-algorithm-sunset.md`). Everything in `PROTO §4` to `PROTO §12` is per domain: party registrations, delegations, lane state, contracts, batches and the quantum day. No rule compares a record time of one domain with a record time of another (`PROTO §7`).
 
 Nothing in the protocol ranks domains. Two names describe who operates and joins one, and neither changes any rule:
 
 | Kind | Meaning |
 |---|---|
 | **tributary domain** | A domain operated by one group for its own members, such as a cooperative or a bank group |
-| **shared domain** | A domain that several groups link to |
+| **confluence** | A domain that several groups link to so that their members can transact with each other |
+
+A confluence together with its tributary domains is a **watershed** (`PROTO §14.1`). Earlier releases of this guide called a confluence a shared domain.
 
 A federated ledger, in this guide, is a set of independently governed domains that synchronize only through the links their operators choose. It is not federated Byzantine agreement: each domain has its own single ordering operator (`PROTO §13`), and no vote is taken across domains.
 
@@ -22,7 +24,7 @@ flowchart LR
   subgraph coop["coop: tributary domain"]
     sc["Sequencer coop"]
   end
-  subgraph main["main: shared domain"]
+  subgraph main["main: confluence"]
     sm["Sequencer main"]
   end
   subgraph bank["bank: tributary domain"]
@@ -70,7 +72,11 @@ peer_id = H("hw/domain/v1", canonical peer_genesis)
 | `inbound` | The **inbound policy**: `Any` (variant 0) or `PqOnly` (variant 1). `PqOnly` makes the assign step 6 of `PROTO §15.2` apply to this peer whether or not a quantum day is effective here |
 | `active` | `true` to link the peer, `false` to unlink it |
 | `nonce` | 16 bytes that distinguish this record from earlier ones for the same peer |
-| `approvals` | One entry per governance member: the member's index in this domain's genesis and its ML-DSA-65 signature |
+| `approvals` | One entry per governance member: the member's index in this domain's genesis and its signature under the domain's governance algorithm |
+
+### A version-2 peer
+
+A peer with a version-2 genesis is recorded with a `DomainLink2`: the same record with `peer_genesis` a `Genesis2` and `peer_id = H("hw/domain/v2", canonical peer_genesis)` (`PROTO §14.2`). It is a separate envelope, so a `DomainLink` written by an earlier release keeps its bytes. Either kind of domain may link either kind of peer (`v1_domain_links_a_v2_peer_and_v2_links_a_v1_peer`). The peer's ordering algorithm is taken from its genesis at link time (`ml-dsa-65` for a `DomainLink`), and its evidence is verified under that algorithm (`assign_verifies_evidence_attested_with_ml_dsa_87`). The tests are in `crates/hw-ledger/tests/links_v2.rs`.
 
 ### What an approval signs
 
@@ -84,13 +90,13 @@ With the threshold of approvals the envelope is 15758 bytes (`C-58`).
 
 ## The five acceptance conditions
 
-The ledger checks these in the order shown (`PROTO §14.2`). A record that fails one is rejected with that condition's code and changes nothing; a record that fails two gets the code of the earlier one. The tests are in `crates/hw-ledger/tests/links.rs`.
+The ledger checks these in the order shown (`PROTO §14.2`). A record that fails one is rejected with that condition's code and changes nothing; a record that fails two gets the code of the earlier one. The tests are in `crates/hw-ledger/tests/links.rs`, and the same five conditions of a `DomainLink2` in `crates/hw-ledger/tests/links_v2.rs`.
 
 | Condition | Otherwise | Test |
 |---|---|---|
 | 1. `domain` is this domain | `E_WRONG_DOMAIN` | `link_rule_1_wrong_domain` |
 | 2. `peer_id` differs from this domain's id | `E_BAD_ARGS` | `link_rule_2_peer_is_this_domain` |
-| 3. `peer_genesis.ordering_alg` is the ML-DSA-65 ordering identifier | `E_BAD_ARGS` | `link_rule_3_peer_ordering_alg_not_ml_dsa_65` |
+| 3. `peer_genesis.ordering_alg` is an ordering attestation row; a `DomainLink` accepts only the `ml-dsa-65` row | `E_BAD_ARGS` | `link_rule_3_peer_ordering_alg_not_ml_dsa_65`, `link2_rule_3_peer_ordering_alg_not_an_ordering_row` |
 | 4. At least `governance.threshold` distinct genesis members of this domain signed validly | `E_GOVERNANCE` | `link_rule_4_below_threshold` |
 | 5. `nonce` has not been used by an accepted link record for the same peer | `E_DUPLICATE` | `link_rule_5_nonce_reused` |
 
@@ -98,7 +104,7 @@ For condition 4 the ledger uses the threshold that the domain's genesis records.
 
 ## Replacement and unlinking
 
-A domain keeps one entry per peer: `map<peer_id, { ordering_pk, inbound, active }>`. It is not part of `state_digest` (`link_does_not_change_state_digest`).
+A domain keeps one entry per peer: `map<peer_id, { ordering_pk, inbound, active }>`, and keeps the peer's ordering algorithm beside the key (`link_state_keeps_the_peer_ordering_alg`). It is not part of `state_digest` (`link_does_not_change_state_digest`).
 
 - An accepted record replaces any earlier record for the same peer, including its inbound policy (`accepted_link_replaces_the_earlier_record_for_the_peer`).
 - The nonces of every accepted record for a peer stay used, so an old record cannot be submitted again to restore an earlier state.

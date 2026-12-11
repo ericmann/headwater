@@ -37,7 +37,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
         .evidence(w.create_sid)
         .map_err(|e| e.to_string())?
         .ok_or("the participant has no evidence for the create")?;
-    let verdict = verify_evidence(&good, &ordering_pk);
+    let verdict = verify_evidence(&good, hw_types::alg::V1_ORDERING, &ordering_pk);
     t.assert_that(
         "S5-E1",
         verdict.is_ok(),
@@ -67,7 +67,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     if let Envelope::Submission(s) = &mut flipped.entry.envelope {
         s.max_sequencing_time ^= 1;
     }
-    let entry_err = verify_evidence(&flipped, &ordering_pk);
+    let entry_err = verify_evidence(&flipped, hw_types::alg::V1_ORDERING, &ordering_pk);
     t.measured_text("flipped_entry", &describe(&entry_err));
     t.assert_that(
         "S5-E2",
@@ -80,7 +80,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     if let Some(b) = bad_attestation.attestation.first_mut() {
         *b ^= 1;
     }
-    let attestation_err = verify_evidence(&bad_attestation, &ordering_pk);
+    let attestation_err =
+        verify_evidence(&bad_attestation, hw_types::alg::V1_ORDERING, &ordering_pk);
     t.measured_text("flipped_attestation", &describe(&attestation_err));
     t.assert_that(
         "S5-E2",
@@ -103,7 +104,7 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     let mut swapped = fresh.clone();
     swapped.header = other.header;
     swapped.attestation = other.attestation;
-    let swap_err = verify_evidence(&swapped, &ordering_pk);
+    let swap_err = verify_evidence(&swapped, hw_types::alg::V1_ORDERING, &ordering_pk);
     t.measured_text("swapped_header", &describe(&swap_err));
     t.assert_that(
         "S5-E2",

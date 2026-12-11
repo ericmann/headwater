@@ -41,6 +41,9 @@ enum Command {
         /// Domains in the world; default `sim.domains`.
         #[arg(long)]
         domains: Option<usize>,
+        /// The genesis version of every domain.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=2))]
+        genesis: u8,
     },
     /// Run many seeds on a pool of threads.
     Soak {
@@ -56,8 +59,8 @@ enum Command {
 /// The command that replays `seed` with exactly these parameters.
 pub fn replay_command(seed: u64, p: &Params) -> String {
     format!(
-        "hw-sim run --seed {seed} --steps {} --parties {} --fault-rate-ppm {} --domains {}",
-        p.steps, p.parties, p.fault_rate_ppm, p.domains
+        "hw-sim run --seed {seed} --steps {} --parties {} --fault-rate-ppm {} --domains {} --genesis {}",
+        p.steps, p.parties, p.fault_rate_ppm, p.domains, p.genesis_version
     )
 }
 
@@ -237,6 +240,7 @@ pub fn run_cli_with(
             parties,
             fault_rate_ppm,
             domains,
+            genesis,
         } => {
             let mut params = Params::from_config(config);
             if let Some(s) = steps {
@@ -251,6 +255,7 @@ pub fn run_cli_with(
             if let Some(d) = domains {
                 params.domains = d;
             }
+            params.genesis_version = genesis;
             run_one(seed, &params, config, applier, out)
         }
         Command::Soak { seeds, from } => {
@@ -271,11 +276,12 @@ fn run_one(
     say(
         out,
         &format!(
-            "hw-sim: seed={seed} steps={} parties={} fault_rate_ppm={} domains={} batches={} faults={}",
+            "hw-sim: seed={seed} steps={} parties={} fault_rate_ppm={} domains={} genesis={} batches={} faults={}",
             params.steps,
             params.parties,
             params.fault_rate_ppm,
             params.domains,
+            params.genesis_version,
             r.batches.len(),
             r.faults.len()
         ),
@@ -295,12 +301,14 @@ fn run_one(
 }
 
 /// The parameters `soak` runs its `index`-th seed with: even indexes on one domain, odd
-/// ones on `sim.domains`, so that half of a soak is multi-domain.
+/// ones on `sim.domains`, so that half of a soak is multi-domain; and version-2 genesis
+/// where `index / 2` is odd, so that half is version 2 and all four combinations run.
 pub fn soak_params(index: u64, config: &Config) -> Params {
     let mut params = Params::from_config(config);
     if index.is_multiple_of(2) {
         params.domains = 1;
     }
+    params.genesis_version = if (index / 2).is_multiple_of(2) { 1 } else { 2 };
     params
 }
 
@@ -362,6 +370,16 @@ fn soak(n: u64, from: u64, config: &Config, applier: Arc<dyn Applier>, out: &mut
             "domains: {} seeds on one domain, {multi} on {}",
             n - multi,
             config.sim.domains
+        ),
+    );
+    let version_2 = (0..n)
+        .filter(|i| soak_params(*i, config).genesis_version == 2)
+        .count() as u64;
+    say(
+        out,
+        &format!(
+            "genesis: {} seeds at version 1, {version_2} at version 2",
+            n - version_2
         ),
     );
     say(out, &format!("soak: {n} seeds, {} failed", failed.len()));

@@ -205,3 +205,26 @@ fn median_json_roundtrips() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("quick and full"));
     assert!(!bad.exists());
 }
+
+#[test]
+fn median_keeps_the_profile_level() {
+    let m = reduce(&three()).unwrap();
+    for key in [
+        "sizes.cnsa.headwater-p384.core_bytes",
+        "sizes.cnsa.attestation_bytes",
+        "reassign_sizes.cnsa.p384.reclaim_bytes",
+        "inprocess.cnsa.headwater-p384.apply_per_second",
+        "e2e.cnsa.headwater-static-ml-dsa-87.tps",
+        "primitives.kem.p384-ml-kem-1024.encapsulate_us",
+    ] {
+        assert!(m.values.contains_key(key), "{key}");
+    }
+    // The default profile's keys have no profile segment, and neither profile's rows are
+    // folded into the other's.
+    assert!(m.values.contains_key("e2e.headwater-p256.tps"));
+    assert!(!m.values.keys().any(|k| k.starts_with("e2e.default.")));
+    assert_ne!(
+        m.values["e2e.headwater-p256.tps"].median.as_f64(),
+        m.values["e2e.cnsa.headwater-p384.tps"].median.as_f64()
+    );
+}

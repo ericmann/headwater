@@ -1,0 +1,13 @@
+# S26 on deploy/compose.network.yaml: what each domain's ordering service sets for itself.
+# It is the compose form of the scenario's DOMAIN_SETTINGS; a test holds the two equal.
+# bank keeps the defaults, a version-1 genesis.
+services:
+  sequencer-coop:
+    environment:
+      HW_GENESIS_VERSION: "2"
+      HW_GENESIS_ROOT_ALGS: ml-dsa-87
+      HW_GENESIS_CHAIN_ALGS: p256,p384
+      HW_GENESIS_STATIC_ALGS: ml-dsa-44,ml-dsa-87
+  sequencer-main:
+    environment:
+      HW_ALGS_PROFILE: cnsa

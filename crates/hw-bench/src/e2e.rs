@@ -10,8 +10,8 @@
 //! fresh topology (`docs/bench/e2e-parity.md`).
 
 use crate::model::{
-    Driver, E2eRow, LaneSweepRow, MODE_DIRECT_ECDSA, MODE_DIRECT_MLDSA44, MODE_HEADWATER_ED25519,
-    MODE_HEADWATER_P256,
+    Driver, E2eRow, LaneSweepRow, MODE_CNSA_P384, MODE_CNSA_STATIC_MLDSA87, MODE_DIRECT_ECDSA,
+    MODE_DIRECT_MLDSA44, MODE_HEADWATER_ED25519, MODE_HEADWATER_P256, PROFILE_CNSA,
 };
 use crate::sweeps::{
     BUSY_PAUSE_MS, FEED_WAIT_MS, FOLLOW_PAUSE_MS, LOAD_AMOUNT, READY_POLL_MS, READY_TIMEOUT_SECS,
@@ -37,6 +37,14 @@ pub const E2E_MODES: [&str; 4] = [
     MODE_DIRECT_ECDSA,
     MODE_DIRECT_MLDSA44,
 ];
+
+/// The two modes of a `cnsa` domain: `p384` `Chain` lanes and `ml-dsa-87` `Static` lanes.
+pub const CNSA_E2E_MODES: [&str; 2] = [MODE_CNSA_P384, MODE_CNSA_STATIC_MLDSA87];
+
+/// Whether `mode` runs against a `cnsa` domain.
+pub fn is_cnsa_mode(mode: &str) -> bool {
+    CNSA_E2E_MODES.contains(&mode)
+}
 
 /// A participant the generator can drive from its own thread.
 pub type Participant = Box<dyn ParticipantApi + Send>;
@@ -137,6 +145,8 @@ pub fn mode_lane(mode: &str) -> Result<LaneChoice, String> {
         MODE_HEADWATER_ED25519 => (AlgId::Ed25519, LaneKind::Chain),
         MODE_DIRECT_ECDSA => (AlgId::P256, LaneKind::Static),
         MODE_DIRECT_MLDSA44 => (AlgId::MlDsa44, LaneKind::Static),
+        MODE_CNSA_P384 => (AlgId::P384, LaneKind::Chain),
+        MODE_CNSA_STATIC_MLDSA87 => (AlgId::StaticMlDsa87, LaneKind::Static),
         other => return Err(format!("{other} does not run end to end")),
     };
     Ok(LaneChoice { alg, kind })
@@ -445,6 +455,7 @@ fn measure_mode(
     )?;
     let secs = timing.measure.as_secs_f64().max(f64::MIN_POSITIVE);
     Ok(E2eRow {
+        profile: is_cnsa_mode(mode).then(|| PROFILE_CNSA.to_string()),
         driver: Some(load.driver),
         mode: mode.to_string(),
         parties: load.parties,
@@ -459,6 +470,14 @@ fn measure_mode(
 /// Measurement 4 for the four modes, on the one topology the rig points at.
 pub fn run_e2e(rig: &mut Rig, config: &Config, timing: Timing) -> Result<Vec<E2eRow>, String> {
     E2E_MODES
+        .iter()
+        .map(|m| run_mode(rig, config, m, timing))
+        .collect()
+}
+
+/// Measurement 4 for the two lanes of a `cnsa` domain, on the one topology the rig points at.
+pub fn run_e2e_cnsa(rig: &mut Rig, config: &Config, timing: Timing) -> Result<Vec<E2eRow>, String> {
+    CNSA_E2E_MODES
         .iter()
         .map(|m| run_mode(rig, config, m, timing))
         .collect()

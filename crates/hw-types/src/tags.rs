@@ -21,8 +21,10 @@ pub const STATE: &str = "hw/state/v1";
 pub const DOMAIN_LINK: &str = "hw/domain-link/v1";
 pub const CONTRACT: &str = "hw/contract/v1";
 pub const REASSIGN_ID: &str = "hw/reassign-id/v1";
+pub const DOMAIN_V2: &str = "hw/domain/v2";
+pub const SEAL_V2: &str = "hw/seal/v2";
 
-pub const ALL: [&str; 19] = [
+pub const ALL: [&str; 21] = [
     DOMAIN,
     PARTY_ID,
     COMMIT,
@@ -42,4 +44,6 @@ pub const ALL: [&str; 19] = [
     DOMAIN_LINK,
     CONTRACT,
     REASSIGN_ID,
+    DOMAIN_V2,
+    SEAL_V2,
 ];

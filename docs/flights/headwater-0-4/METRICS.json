@@ -1,0 +1,268 @@
+{
+  "v": 1,
+  "plugin": "0.9.1",
+  "flight": "headwater-0-4",
+  "spec": {
+    "title": "Headwater 0.4 — Specification",
+    "sha256": "2fde8be5d92c7a4b29089527090f80610b398492654d75d6e527d0af65d40eb4"
+  },
+  "harness": [
+    {
+      "name": "claude-code",
+      "version": "2.1.332"
+    }
+  ],
+  "rates": {
+    "asOf": "2026-11-03"
+  },
+  "usage": {
+    "source": "usage.jsonl",
+    "records": 19,
+    "superseded": 22,
+    "unread": {
+      "unparsed": 0,
+      "error": 0,
+      "invalid": 0,
+      "unattributed": null
+    },
+    "chainHead": null
+  },
+  "mode": "general",
+  "enforcement": null,
+  "outcome": {
+    "verdict": "APPROVED",
+    "halted": null,
+    "reviews": 3,
+    "fixRounds": 2,
+    "approvedAtRound": 3,
+    "caps": {
+      "maxRounds": 6,
+      "maxRoundsHard": 6
+    }
+  },
+  "wall": {
+    "startedAt": "2026-12-09T05:52:03.885Z",
+    "endedAt": "2026-12-11T11:20:07.359Z",
+    "seconds": 192483,
+    "stageSeconds": {
+      "plan": 1529,
+      "implement": 155245,
+      "review": 35600,
+      "summarize": 110
+    },
+    "activateSeconds": {},
+    "idleSeconds": -1
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "implementSeconds": 102218,
+      "reviewSeconds": 15795,
+      "findings": 4,
+      "sources": {
+        "review": 4,
+        "mutation": 0,
+        "blocked": 0
+      },
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false
+    },
+    {
+      "round": 2,
+      "implementSeconds": 42991,
+      "reviewSeconds": 9318,
+      "findings": 2,
+      "sources": {
+        "review": 1,
+        "mutation": 1,
+        "blocked": 0
+      },
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false
+    },
+    {
+      "round": 3,
+      "implementSeconds": 10036,
+      "reviewSeconds": 10487,
+      "findings": 0,
+      "sources": {
+        "review": 0,
+        "mutation": 0,
+        "blocked": 0
+      },
+      "verdict": "APPROVED",
+      "nonConverging": false
+    }
+  ],
+  "roles": {
+    "planner": {
+      "model": "opus",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "reported": [
+        "claude-opus-5-5"
+      ],
+      "requests": 64,
+      "input": 128,
+      "output": 172063,
+      "cacheRead": 14525707,
+      "cacheWrite": 739770,
+      "activeSeconds": 1424,
+      "outputPerActiveSecond": 120.8,
+      "stageSeconds": 1529,
+      "toolSeconds": 123,
+      "longestToolSeconds": 65,
+      "otherSeconds": -18,
+      "toolCalls": 155,
+      "toolErrors": 1,
+      "apiErrors": 0,
+      "cost": 12.265073,
+      "costSource": "rates"
+    },
+    "implementer": {
+      "model": "sonnet",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "reported": [
+        "claude-sonnet-5-5"
+      ],
+      "requests": 1323,
+      "input": 2654,
+      "output": 1034782,
+      "cacheRead": 430915573,
+      "cacheWrite": 21765512,
+      "activeSeconds": 15709,
+      "outputPerActiveSecond": 65.9,
+      "stageSeconds": 155245,
+      "toolSeconds": 156893,
+      "longestToolSeconds": 3297,
+      "otherSeconds": -17357,
+      "toolCalls": 3082,
+      "toolErrors": 13,
+      "apiErrors": 0,
+      "cost": 140.506734,
+      "costSource": "rates"
+    },
+    "reviewer": {
+      "model": "opus",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "reported": [
+        "claude-opus-5-5"
+      ],
+      "requests": 160,
+      "input": 320,
+      "output": 94315,
+      "cacheRead": 22815784,
+      "cacheWrite": 3053897,
+      "activeSeconds": 868,
+      "outputPerActiveSecond": 108.6,
+      "stageSeconds": 35600,
+      "toolSeconds": 34718,
+      "longestToolSeconds": 4438,
+      "otherSeconds": 14,
+      "toolCalls": 331,
+      "toolErrors": 0,
+      "apiErrors": 0,
+      "cost": 30.881913,
+      "costSource": "rates"
+    },
+    "summarizer": {
+      "model": "opus",
+      "runner": "anthropic",
+      "locality": "remote",
+      "family": "claude",
+      "reported": [
+        "claude-opus-5-5"
+      ],
+      "requests": 9,
+      "input": 18,
+      "output": 11428,
+      "cacheRead": 440218,
+      "cacheWrite": 73887,
+      "activeSeconds": 87,
+      "outputPerActiveSecond": 131.8,
+      "stageSeconds": 110,
+      "toolSeconds": 18,
+      "longestToolSeconds": 8,
+      "otherSeconds": 5,
+      "toolCalls": 23,
+      "toolErrors": 1,
+      "apiErrors": 0,
+      "cost": 0.907772,
+      "costSource": "rates"
+    },
+    "controller": {
+      "model": null,
+      "runner": null,
+      "locality": null,
+      "family": null,
+      "reported": [
+        "claude-sonnet-5-5"
+      ],
+      "requests": 69,
+      "input": 192,
+      "output": 19440,
+      "cacheRead": 7372970,
+      "cacheWrite": 1792776,
+      "activeSeconds": 178,
+      "outputPerActiveSecond": 109.2,
+      "stageSeconds": null,
+      "toolSeconds": 151,
+      "longestToolSeconds": 120,
+      "otherSeconds": null,
+      "toolCalls": 54,
+      "toolErrors": 0,
+      "apiErrors": 0,
+      "cost": 8.103185,
+      "costSource": "rates"
+    }
+  },
+  "totals": {
+    "requests": 1625,
+    "input": 3312,
+    "cacheRead": 476070252,
+    "cacheWrite": 27425842,
+    "output": 1332028,
+    "cost": 192.664677,
+    "missing": []
+  },
+  "tasks": {
+    "total": 56,
+    "done": 56,
+    "blocked": 0,
+    "skipped": 0,
+    "reopened": 0
+  },
+  "friction": {
+    "feedback": {
+      "plan-dependency-order": 1,
+      "restart": 0,
+      "runner-drift": 0,
+      "stall": 3,
+      "tool-misreport": 1,
+      "tool-refusal": 1,
+      "tool-result": 1,
+      "tool-verdict": 1,
+      "verify-scope": 1,
+      "verify-timeout": 1
+    },
+    "guardReblocks": 21,
+    "verifyRuns": 56,
+    "verifyFailures": 17,
+    "mutantsRun": 16,
+    "mutantsSurvived": 5,
+    "activateFailures": 0,
+    "stageReoffers": 0,
+    "repeatRefusals": 0
+  },
+  "tree": {
+    "commits": 171,
+    "filesChanged": 285,
+    "insertions": 20301,
+    "deletions": 1549
+  }
+}

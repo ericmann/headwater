@@ -9,6 +9,7 @@ use hw_cli::demo::net_inproc::NetInProcEnv;
 use hw_cli::demo::{DEFAULT_SETTINGS, parse_settings};
 use hw_ledger::hashes::domain_id;
 use hw_participant::LaneRequest;
+use hw_types::alg::AlgId;
 use hw_types::ids::PartyId;
 use hw_types::reject::{Outcome, Reject};
 use std::collections::BTreeSet;
@@ -171,4 +172,37 @@ fn a_quantum_day_is_scheduled_on_one_domain_only() {
             .count();
         assert_eq!(days, usize::from(d == Domain::Main), "{}", d.label());
     }
+}
+
+#[test]
+fn domain_settings_apply_to_their_domain_only() {
+    let settings = parse_settings(DEFAULT_SETTINGS);
+    let own: &[(&str, &[&str])] = &[("main", &["HW_ALGS_PROFILE=cnsa"])];
+    let mut env = NetInProcEnv::with_domain_settings(&settings, own).unwrap();
+    for d in Domain::ALL {
+        let genesis = env.domain_genesis(d);
+        let params = genesis.params().unwrap();
+        if d == Domain::Main {
+            assert_eq!(genesis.version(), 2);
+            assert_eq!(params.root_algs, vec![AlgId::MlDsa87]);
+            assert_eq!(params.chain_algs, vec![AlgId::P384]);
+            assert_eq!(params.ordering_alg, AlgId::OrderingMlDsa87);
+        } else {
+            assert_eq!(genesis.version(), 1, "{}", d.label());
+            assert_eq!(params.ordering_alg, AlgId::OrderingMlDsa65);
+        }
+        // Its governance signs with the algorithm its genesis names.
+        let keys = env.governance_keys(d);
+        assert_eq!(
+            Some(keys[0].pk.len()),
+            params.governance_alg.pk_len(),
+            "{}",
+            d.label()
+        );
+    }
+    // The participants, on the shared settings, follow both kinds of domain.
+    assert!(env.participant(Who::C).health().is_ok());
+    // A label that names no domain is refused, not ignored.
+    let unknown: &[(&str, &[&str])] = &[("mian", &["HW_ALGS_PROFILE=cnsa"])];
+    assert!(NetInProcEnv::with_domain_settings(&settings, unknown).is_err());
 }

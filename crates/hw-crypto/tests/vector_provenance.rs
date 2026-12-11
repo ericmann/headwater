@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// The extraction formats `tests/vectors/extract.py` knows.
-const KNOWN_FORMATS: [&str; 8] = [
+const KNOWN_FORMATS: [&str; 13] = [
     "acvp-mldsa-keygen",
     "acvp-mldsa-sigver",
     "acvp-slhdsa-keygen",
@@ -16,6 +16,11 @@ const KNOWN_FORMATS: [&str; 8] = [
     "acvp-mlkem-decap",
     "rfc6979-p256-sha256",
     "rfc8032-ed25519",
+    "acvp-mldsa-siggen",
+    "acvp-mlkem-encap",
+    "wycheproof-aes-gcm",
+    "rfc6979-p384-sha384",
+    "rfc5903-ecdh-p384",
 ];
 
 fn vectors_dir() -> PathBuf {

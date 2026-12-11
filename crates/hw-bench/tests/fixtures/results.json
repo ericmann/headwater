@@ -16,52 +16,478 @@
   },
   "quick": false,
   "sizes": [
-    {"mode": "headwater-p256", "authorization_bytes": 209, "core_bytes": 129, "envelope_bytes": 351, "not_wired_into_ledger": false},
-    {"mode": "headwater-ed25519", "authorization_bytes": 208, "core_bytes": 128, "envelope_bytes": 350, "not_wired_into_ledger": false},
-    {"mode": "direct-ecdsa", "authorization_bytes": 176, "core_bytes": 96, "envelope_bytes": 318, "not_wired_into_ledger": false},
-    {"mode": "direct-mldsa44", "authorization_bytes": 2532, "core_bytes": 2452, "envelope_bytes": 2674, "not_wired_into_ledger": false},
-    {"mode": "direct-falcon512", "authorization_bytes": 778, "core_bytes": 698, "envelope_bytes": 920, "not_wired_into_ledger": true}
+    {
+      "mode": "headwater-p256",
+      "authorization_bytes": 209,
+      "core_bytes": 129,
+      "envelope_bytes": 351,
+      "not_wired_into_ledger": false
+    },
+    {
+      "mode": "headwater-ed25519",
+      "authorization_bytes": 208,
+      "core_bytes": 128,
+      "envelope_bytes": 350,
+      "not_wired_into_ledger": false
+    },
+    {
+      "mode": "direct-ecdsa",
+      "authorization_bytes": 176,
+      "core_bytes": 96,
+      "envelope_bytes": 318,
+      "not_wired_into_ledger": false
+    },
+    {
+      "mode": "direct-mldsa44",
+      "authorization_bytes": 2532,
+      "core_bytes": 2452,
+      "envelope_bytes": 2674,
+      "not_wired_into_ledger": false
+    },
+    {
+      "mode": "direct-falcon512",
+      "authorization_bytes": 778,
+      "core_bytes": 698,
+      "envelope_bytes": 920,
+      "not_wired_into_ledger": true
+    }
   ],
   "schemes": [
-    {"scheme": "slh-dsa-sha2-128s", "pk_bytes": 32, "sig_bytes": 7856},
-    {"scheme": "ml-dsa-65", "pk_bytes": 1952, "sig_bytes": 3309},
-    {"scheme": "p256", "pk_bytes": 33, "sig_bytes": 64},
-    {"scheme": "ed25519", "pk_bytes": 32, "sig_bytes": 64},
-    {"scheme": "ml-dsa-44", "pk_bytes": 1312, "sig_bytes": 2420},
-    {"scheme": "falcon-512", "pk_bytes": 897, "sig_bytes": 666}
+    {
+      "scheme": "slh-dsa-sha2-128s",
+      "pk_bytes": 32,
+      "sig_bytes": 7856
+    },
+    {
+      "scheme": "ml-dsa-65",
+      "pk_bytes": 1952,
+      "sig_bytes": 3309
+    },
+    {
+      "scheme": "p256",
+      "pk_bytes": 33,
+      "sig_bytes": 64
+    },
+    {
+      "scheme": "ed25519",
+      "pk_bytes": 32,
+      "sig_bytes": 64
+    },
+    {
+      "scheme": "ml-dsa-44",
+      "pk_bytes": 1312,
+      "sig_bytes": 2420
+    },
+    {
+      "scheme": "falcon-512",
+      "pk_bytes": 897,
+      "sig_bytes": 666
+    },
+    {
+      "scheme": "ml-dsa-87",
+      "pk_bytes": 2592,
+      "sig_bytes": 4627
+    },
+    {
+      "scheme": "p384",
+      "pk_bytes": 49,
+      "sig_bytes": 96
+    }
   ],
   "primitives": [
-    {"scheme": "slh-dsa-sha2-128s", "operation": "sign", "count": 1000, "median_ns": 190214581, "p99_ns": 201000000},
-    {"scheme": "slh-dsa-sha2-128s", "operation": "verify", "count": 10000, "median_ns": 155654, "p99_ns": 190000},
-    {"scheme": "ml-dsa-65", "operation": "sign", "count": 10000, "median_ns": 1182362, "p99_ns": 2400000},
-    {"scheme": "ml-dsa-65", "operation": "verify", "count": 10000, "median_ns": 254527, "p99_ns": 300100}
+    {
+      "scheme": "slh-dsa-sha2-128s",
+      "operation": "sign",
+      "count": 1000,
+      "median_ns": 190214581,
+      "p99_ns": 201000000
+    },
+    {
+      "scheme": "slh-dsa-sha2-128s",
+      "operation": "verify",
+      "count": 10000,
+      "median_ns": 155654,
+      "p99_ns": 190000
+    },
+    {
+      "scheme": "ml-dsa-65",
+      "operation": "sign",
+      "count": 10000,
+      "median_ns": 1182362,
+      "p99_ns": 2400000
+    },
+    {
+      "scheme": "ml-dsa-65",
+      "operation": "verify",
+      "count": 10000,
+      "median_ns": 254527,
+      "p99_ns": 300100
+    },
+    {
+      "scheme": "p384",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
+    },
+    {
+      "scheme": "p384",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
+    },
+    {
+      "scheme": "ml-dsa-87",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
+    },
+    {
+      "scheme": "ml-dsa-87",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 150000,
+      "p99_ns": 200000
+    },
+    {
+      "scheme": "p256",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 196000,
+      "p99_ns": 246000
+    },
+    {
+      "scheme": "p256",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 347000,
+      "p99_ns": 397000
+    },
+    {
+      "scheme": "ed25519",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 48300,
+      "p99_ns": 98300
+    },
+    {
+      "scheme": "ed25519",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 73900,
+      "p99_ns": 123900
+    },
+    {
+      "scheme": "ml-dsa-44",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 881000,
+      "p99_ns": 931000
+    },
+    {
+      "scheme": "ml-dsa-44",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 187000,
+      "p99_ns": 237000
+    },
+    {
+      "scheme": "falcon-512",
+      "operation": "sign",
+      "count": 20,
+      "median_ns": 313000,
+      "p99_ns": 363000
+    },
+    {
+      "scheme": "falcon-512",
+      "operation": "verify",
+      "count": 20,
+      "median_ns": 19500,
+      "p99_ns": 69500
+    }
   ],
   "inprocess": [
-    {"mode": "headwater-p256", "transactions": 20000, "accepted": 20000, "apply_per_second": 5400.5},
-    {"mode": "headwater-ed25519", "transactions": 20000, "accepted": 20000, "apply_per_second": 9100.25}
+    {
+      "mode": "headwater-p256",
+      "transactions": 20000,
+      "accepted": 20000,
+      "apply_per_second": 5400.5
+    },
+    {
+      "mode": "headwater-ed25519",
+      "transactions": 20000,
+      "accepted": 20000,
+      "apply_per_second": 9100.25
+    },
+    {
+      "mode": "direct-ecdsa",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 3100.0
+    },
+    {
+      "mode": "direct-mldsa44",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 4800.5
+    },
+    {
+      "mode": "direct-mldsa87",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 3500.0
+    },
+    {
+      "mode": "direct-falcon512",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 9000.0,
+      "not_wired_into_ledger": true
+    }
   ],
   "e2e": [
-    {"mode": "headwater-p256", "parties": 3, "duration_secs": 30, "accepted": 41000, "tps": 1366.5, "p50_ms": 61.5, "p99_ms": 148.75, "driver": {"client_tasks": 3, "in_flight_per_party": 32, "lanes_per_party": 4, "parties": 3, "schedule": "closed loop"}}
+    {
+      "mode": "headwater-p256",
+      "parties": 3,
+      "duration_secs": 30,
+      "accepted": 41000,
+      "tps": 1366.5,
+      "p50_ms": 61.5,
+      "p99_ms": 148.75,
+      "driver": {
+        "client_tasks": 3,
+        "in_flight_per_party": 32,
+        "lanes_per_party": 4,
+        "parties": 3,
+        "schedule": "closed loop"
+      }
+    }
   ],
   "lane_sweep": [
-    {"mode": "headwater-p256", "lanes": 1, "tps_per_party": 210.5, "reanchors": 0},
-    {"mode": "headwater-p256", "lanes": 4, "tps_per_party": 640.25, "reanchors": 2}
+    {
+      "mode": "headwater-p256",
+      "lanes": 1,
+      "tps_per_party": 210.5,
+      "reanchors": 0
+    },
+    {
+      "mode": "headwater-p256",
+      "lanes": 4,
+      "tps_per_party": 640.25,
+      "reanchors": 2
+    }
   ],
   "derivation": [
-    {"alg": "p256", "count": 10000, "keys_per_second": 15234.5},
-    {"alg": "ed25519", "count": 10000, "keys_per_second": 48011.75}
+    {
+      "alg": "p256",
+      "count": 10000,
+      "keys_per_second": 15234.5
+    },
+    {
+      "alg": "ed25519",
+      "count": 10000,
+      "keys_per_second": 48011.75
+    },
+    {
+      "alg": "p384",
+      "count": 50,
+      "keys_per_second": 4000.0
+    }
   ],
   "delegations": [
-    {"root_alg": "slh-dsa-sha2-128s", "delegation_bytes": 7992, "verify_count": 10000, "verify_median_ns": 155654, "verify_p99_ns": 190000},
-    {"root_alg": "ml-dsa-65", "delegation_bytes": 3445, "verify_count": 10000, "verify_median_ns": 254527, "verify_p99_ns": 300100}
+    {
+      "root_alg": "slh-dsa-sha2-128s",
+      "delegation_bytes": 7992,
+      "verify_count": 10000,
+      "verify_median_ns": 155654,
+      "verify_p99_ns": 190000
+    },
+    {
+      "root_alg": "ml-dsa-65",
+      "delegation_bytes": 3445,
+      "verify_count": 10000,
+      "verify_median_ns": 254527,
+      "verify_p99_ns": 300100
+    },
+    {
+      "root_alg": "ml-dsa-87",
+      "delegation_bytes": 4775,
+      "verify_count": 20,
+      "verify_median_ns": 149666,
+      "verify_p99_ns": 171167
+    }
   ],
   "storage": [
-    {"mode": "headwater-p256", "envelope_bytes": 351, "target_tps": 10000, "bytes_per_day": 303264000000, "kind": "arithmetic"},
-    {"mode": "direct-mldsa44", "envelope_bytes": 2674, "target_tps": 10000, "bytes_per_day": 2310336000000, "kind": "arithmetic"}
+    {
+      "mode": "headwater-p256",
+      "envelope_bytes": 351,
+      "target_tps": 10000,
+      "bytes_per_day": 303264000000,
+      "kind": "arithmetic"
+    },
+    {
+      "mode": "direct-mldsa44",
+      "envelope_bytes": 2674,
+      "target_tps": 10000,
+      "bytes_per_day": 2310336000000,
+      "kind": "arithmetic"
+    }
   ],
   "merkle": [
-    {"log2_n": 10, "n": 1024, "extra_bytes": 320, "kind": "arithmetic"},
-    {"log2_n": 16, "n": 65536, "extra_bytes": 512, "kind": "arithmetic"},
-    {"log2_n": 20, "n": 1048576, "extra_bytes": 640, "kind": "arithmetic"}
+    {
+      "log2_n": 10,
+      "n": 1024,
+      "extra_bytes": 320,
+      "kind": "arithmetic"
+    },
+    {
+      "log2_n": 16,
+      "n": 65536,
+      "extra_bytes": 512,
+      "kind": "arithmetic"
+    },
+    {
+      "log2_n": 20,
+      "n": 1048576,
+      "extra_bytes": 640,
+      "kind": "arithmetic"
+    }
+  ],
+  "static_lane_sizes": [
+    {
+      "mode": "headwater-static-ml-dsa-44",
+      "authorization_bytes": 2532,
+      "core_bytes": 2452,
+      "envelope_bytes": 2674,
+      "not_wired_into_ledger": false
+    },
+    {
+      "mode": "headwater-static-ml-dsa-65",
+      "authorization_bytes": 3421,
+      "core_bytes": 3341,
+      "envelope_bytes": 3563,
+      "not_wired_into_ledger": false
+    }
+  ],
+  "cnsa_sizes": [
+    {
+      "profile": "cnsa",
+      "mode": "headwater-p384",
+      "authorization_bytes": 257,
+      "core_bytes": 177,
+      "envelope_bytes": 399
+    },
+    {
+      "profile": "cnsa",
+      "mode": "headwater-static-ml-dsa-87",
+      "authorization_bytes": 4739,
+      "core_bytes": 4659,
+      "envelope_bytes": 4881
+    }
+  ],
+  "cnsa_totals": [
+    {
+      "profile": "cnsa",
+      "attestation_bytes": 4627,
+      "sealed2_overhead_bytes": 1658,
+      "evidence_bytes": 4946,
+      "genesis2_bytes": 12051
+    }
+  ],
+  "cnsa_reassign_sizes": [
+    {
+      "profile": "cnsa",
+      "lane": "p384",
+      "domain_link_bytes": 21376,
+      "unassign_bytes": 415,
+      "evidence_1_bytes": 5219,
+      "evidence_16_bytes": 5347,
+      "evidence_256_bytes": 5475,
+      "assign_bytes": 5733,
+      "reclaim_bytes": 10856,
+      "assign_attestation_share_ppm": 807081
+    },
+    {
+      "profile": "cnsa",
+      "lane": "ml-dsa-87",
+      "domain_link_bytes": 21376,
+      "unassign_bytes": 4897,
+      "evidence_1_bytes": 9701,
+      "evidence_16_bytes": 9829,
+      "evidence_256_bytes": 9957,
+      "assign_bytes": 14697,
+      "reclaim_bytes": 24302,
+      "assign_attestation_share_ppm": 314826
+    }
+  ],
+  "kem": [
+    {
+      "kind": "kem",
+      "scheme": "x25519-ml-kem-768",
+      "count": 20,
+      "encapsulate_us": 61.5,
+      "decapsulate_us": 48.25
+    },
+    {
+      "kind": "kem",
+      "scheme": "p384-ml-kem-1024",
+      "count": 20,
+      "encapsulate_us": 790.5,
+      "decapsulate_us": 905.75
+    }
+  ],
+  "cnsa_inprocess": [
+    {
+      "profile": "cnsa",
+      "mode": "headwater-p384",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 2100.5
+    },
+    {
+      "profile": "cnsa",
+      "mode": "headwater-static-ml-dsa-87",
+      "transactions": 200,
+      "accepted": 200,
+      "apply_per_second": 3300.25
+    }
+  ],
+  "cnsa_e2e": [
+    {
+      "profile": "cnsa",
+      "driver": {
+        "client_tasks": 3,
+        "in_flight_per_party": 32,
+        "lanes_per_party": 4,
+        "parties": 3,
+        "schedule": "closed loop"
+      },
+      "mode": "headwater-p384",
+      "parties": 3,
+      "duration_secs": 30,
+      "accepted": 27015,
+      "tps": 900.5,
+      "p50_ms": 12.5,
+      "p99_ms": 40.75
+    },
+    {
+      "profile": "cnsa",
+      "driver": {
+        "client_tasks": 3,
+        "in_flight_per_party": 32,
+        "lanes_per_party": 4,
+        "parties": 3,
+        "schedule": "closed loop"
+      },
+      "mode": "headwater-static-ml-dsa-87",
+      "parties": 3,
+      "duration_secs": 30,
+      "accepted": 36007,
+      "tps": 1200.25,
+      "p50_ms": 12.5,
+      "p99_ms": 40.75
+    }
   ]
 }

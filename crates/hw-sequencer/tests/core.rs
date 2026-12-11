@@ -267,7 +267,7 @@ fn replica_replays_sequencer_batches() {
     push(&mut r, &reg(4));
     r.seq.tick().unwrap();
 
-    let mut replica = genesis_state(r.seq.genesis(), &r.config);
+    let mut replica = genesis_state(r.seq.domain_genesis().v1().unwrap(), &r.config);
     let pk = r.attestor.public_key();
     let mut prev = None;
     for b in r.seq.batches_from(1) {
@@ -327,7 +327,7 @@ fn sequencer_uses_the_installed_applier() {
 
     // A restart rebuilds the sequencer with the same applier, or not at all.
     let config = Config::default();
-    let genesis = seq.genesis().clone();
+    let genesis = seq.domain_genesis().v1().unwrap().clone();
     let again = Sequencer::restore_with_applier(
         genesis.clone(),
         config.clone(),
@@ -374,8 +374,102 @@ fn default_sequencer_is_canonical() {
 
 #[test]
 fn genesis_domain_label_comes_from_config() {
-    assert_eq!(rig().seq.genesis().domain_label, "headwater");
+    assert_eq!(
+        rig().seq.domain_genesis().v1().unwrap().domain_label,
+        "headwater"
+    );
     let mut config = Config::default();
     config.domain.label = "coop".into();
-    assert_eq!(rig_with(config).seq.genesis().domain_label, "coop");
+    assert_eq!(
+        rig_with(config)
+            .seq
+            .domain_genesis()
+            .v1()
+            .unwrap()
+            .domain_label,
+        "coop"
+    );
+}
+
+fn seal_keys_v1() -> SealKeyPair {
+    seal().keygen(&[7; 96])
+}
+
+#[test]
+fn default_profile_writes_a_version_1_genesis_identical_to_0_3() {
+    use hw_sequencer::make_domain_genesis;
+    use hw_types::genesis::DomainGenesis;
+    let config = Config::default();
+    let attestor = MlDsa65Attestor::from_seed(&[5; 32]);
+    let keys = seal_keys_v1();
+    let by_config = make_domain_genesis(
+        &config,
+        &attestor.public_key(),
+        &keys.clone().into(),
+        vec![vec![1]],
+        START,
+    )
+    .unwrap();
+    let as_0_3 = make_genesis(&config, &attestor.public_key(), &keys, vec![vec![1]], START);
+    assert_eq!(by_config, DomainGenesis::V1(as_0_3.clone()));
+    assert_eq!(by_config.canonical_bytes(), to_bytes(&as_0_3));
+    assert_eq!(by_config.version(), 1);
+}
+
+#[test]
+fn cnsa_profile_writes_a_version_2_genesis() {
+    use hw_sequencer::{SealKeys, make_domain_genesis};
+    use hw_types::alg::Profile;
+    let config = Config::with_profile(Profile::Cnsa);
+    let (ordering, seal_row) = hw_sequencer::key_rows(&config).unwrap();
+    assert_eq!(ordering, AlgId::OrderingMlDsa87);
+    assert_eq!(seal_row, AlgId::HybridSealP384);
+    let attestor = hw_crypto::registry::attestor(ordering, &[5; 32]).unwrap();
+    let s2 = hw_crypto::registry::seal2(seal_row).unwrap();
+    let keys = SealKeys::V2(s2.keygen(&vec![7; s2.seed_len()]).unwrap());
+    let g =
+        make_domain_genesis(&config, &attestor.public_key(), &keys, vec![vec![1]], START).unwrap();
+    let g = g.v2().expect("a version-2 genesis");
+    assert_eq!(g.ordering_alg, AlgId::OrderingMlDsa87.to_u8());
+    assert_eq!(g.governance_alg, AlgId::GovernanceMlDsa87.to_u8());
+    assert_eq!(g.seal_alg, AlgId::HybridSealP384.to_u8());
+    assert_eq!(g.root_algs, vec![AlgId::MlDsa87.to_u8()]);
+    assert_eq!(g.chain_algs, vec![AlgId::P384.to_u8()]);
+    assert_eq!(g.static_algs, vec![AlgId::StaticMlDsa87.to_u8()]);
+    // A version-1 setting cannot hold those choices, and says which key is wrong.
+    let mut v1 = config.clone();
+    v1.genesis.version = 1;
+    let err = hw_sequencer::genesis_version(&v1).unwrap_err();
+    assert!(err.contains("genesis.version"), "{err}");
+}
+
+#[test]
+fn v2_genesis_keys_match_their_algorithms() {
+    use hw_sequencer::{SealKeys, make_domain_genesis};
+    use hw_types::alg::Profile;
+    let config = Config::with_profile(Profile::Cnsa);
+    let (ordering, seal_row) = hw_sequencer::key_rows(&config).unwrap();
+    let attestor = hw_crypto::registry::attestor(ordering, &[5; 32]).unwrap();
+    let s2 = hw_crypto::registry::seal2(seal_row).unwrap();
+    let keys = s2.keygen(&vec![7; s2.seed_len()]).unwrap();
+    let g = make_domain_genesis(
+        &config,
+        &attestor.public_key(),
+        &SealKeys::V2(keys),
+        vec![],
+        START,
+    )
+    .unwrap();
+    let g = g.v2().unwrap();
+    assert_eq!(g.ordering_pk.len(), ordering.pk_len().unwrap());
+    assert_eq!(
+        g.seal_classical_pk.len(),
+        seal_row.classical_pk_len().unwrap()
+    );
+    assert_eq!(g.seal_kem_pk.len(), seal_row.kem_pk_len().unwrap());
+    // Invalid lists are refused, naming the key.
+    let mut bad = config.clone();
+    bad.genesis.root_algs = String::new();
+    let err = hw_sequencer::genesis_version(&bad).unwrap_err();
+    assert!(err.contains("genesis.root_algs"), "{err}");
 }

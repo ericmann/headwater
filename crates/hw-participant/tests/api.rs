@@ -296,7 +296,10 @@ async fn evidence_endpoint_returns_verifiable_bundle() {
     assert_eq!(s, StatusCode::OK);
     let ev: Evidence = from_bytes(&bytes, u32::MAX).unwrap();
     let pk = MlDsa65Attestor::from_seed(&[5; 32]).public_key();
-    assert_eq!(verify_evidence(&ev, &pk), Ok(()));
+    assert_eq!(
+        verify_evidence(&ev, hw_types::alg::V1_ORDERING, &pk),
+        Ok(())
+    );
 }
 
 #[tokio::test]
@@ -605,7 +608,16 @@ async fn links_route_reports_the_link_state() {
         let domains = r.domains.lock().unwrap();
         let east = domains.resolve(Some("east")).unwrap();
         let west_id = domains.resolve(Some("west")).unwrap();
-        (east, domains.node(&west_id).unwrap().genesis().clone())
+        (
+            east,
+            domains
+                .node(&west_id)
+                .unwrap()
+                .domain_genesis()
+                .v1()
+                .cloned()
+                .unwrap(),
+        )
     };
     let mut link = new_domain_link(east_id, peer.clone(), Inbound::PqOnly, true, [3; 16]);
     for i in 0..2u8 {
@@ -630,6 +642,7 @@ async fn links_route_reports_the_link_state() {
             "ordering_pk": hexfmt::encode(&peer.ordering_pk),
             "inbound": "pq-only",
             "active": true,
+            "ordering_alg": hw_types::alg::AlgId::OrderingMlDsa65.name(),
         }])
     );
 }
@@ -753,7 +766,13 @@ fn link(r: &Rig, from: &str, to: &str, inbound: Inbound, nonce: u8) {
     let mut domains = r.domains.lock().unwrap();
     let own = domains.resolve(Some(from)).unwrap();
     let peer = domains.resolve(Some(to)).unwrap();
-    let genesis = domains.node(&peer).unwrap().genesis().clone();
+    let genesis = domains
+        .node(&peer)
+        .unwrap()
+        .domain_genesis()
+        .v1()
+        .cloned()
+        .unwrap();
     let mut record = new_domain_link(own, genesis, inbound, true, [nonce; 16]);
     for i in 0..2u8 {
         let keys = common_root()
@@ -873,4 +892,148 @@ async fn reassignments_route_lists_outbound_inbound_and_journal() {
         east["journal"][0]["states"],
         json!(["Started", "Unassigned", "Assigned"])
     );
+}
+
+#[tokio::test]
+async fn health_reports_algorithms_and_retirements() {
+    let r = rig();
+    let (s, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // The 0.3 fields are unchanged.
+    assert_eq!(v["height"], 0);
+    assert!(v["state_digest"].is_string());
+    assert_eq!(v["genesis_version"], 1);
+    assert_eq!(
+        v["algorithms"]["root"],
+        json!(["slh-dsa-sha2-128s", "ml-dsa-65"])
+    );
+    assert_eq!(v["algorithms"]["chain"], json!(["p256", "ed25519"]));
+    assert_eq!(v["algorithms"]["static"], json!(["ml-dsa-44"]));
+    assert_eq!(v["algorithms"]["ordering"], "ordering-ml-dsa-65");
+    assert_eq!(v["algorithms"]["governance"], "governance-ml-dsa-65");
+    assert_eq!(v["algorithms"]["seal"], "x25519+ml-kem-768");
+    assert_eq!(v["retirements"], json!([]));
+    // A retirement the node holds is listed with its time; it is in force only once the
+    // node's last record time has reached it.
+    r.on_node(|n| {
+        n.state_mut_for_test()
+            .retirement
+            .insert(hw_types::alg::AlgId::P256, u64::MAX);
+    });
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(
+        v["retirements"],
+        json!([{ "alg": "p256", "at": u64::MAX, "retired": false }])
+    );
+}
+
+#[tokio::test]
+async fn health_reports_quantum_day_effective() {
+    use hw_types::alg::AlgId;
+    let r = rig();
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(v["quantum_day_effective"], false);
+    // Retiring one classical algorithm is not a quantum day; retiring both, at a time the
+    // node has reached, is.
+    r.on_node(|n| {
+        n.state_mut_for_test().retirement.insert(AlgId::P256, 0);
+    });
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(v["quantum_day_effective"], false);
+    r.on_node(|n| {
+        n.state_mut_for_test().retirement.insert(AlgId::Ed25519, 0);
+    });
+    let (_, v) = r.json("GET", "/v1/health", None).await;
+    assert_eq!(v["quantum_day_effective"], true);
+}
+
+#[tokio::test]
+async fn links_report_the_peer_ordering_alg() {
+    use hw_ledger::LinkState;
+    let r = rig();
+    r.on_node(|n| {
+        n.state_mut_for_test().links.insert(
+            hw_types::ids::DomainId([9; 32]),
+            LinkState {
+                ordering_pk: vec![1],
+                ordering_alg: hw_types::alg::AlgId::OrderingMlDsa87,
+                inbound: hw_types::records::Inbound::Any,
+                active: true,
+                used_nonces: Default::default(),
+            },
+        );
+    });
+    let (s, v) = r.json("GET", "/v1/links", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v[0]["ordering_alg"], "ordering-ml-dsa-87");
+}
+
+#[tokio::test]
+async fn create_party_takes_an_optional_root_alg() {
+    // The default is `algs.root` (ml-dsa-65 in this rig); `root_alg` is a name resolved in
+    // the root role, and a name that is no root algorithm is a 400.
+    let r = rig();
+    let (s, v) = r
+        .json(
+            "POST",
+            "/v1/parties",
+            Some(json!({"label": "A", "root_alg": "slh-dsa-sha2-128s"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    r.settle();
+    let party = hw_types::ids::PartyId::from_hex(v["party_id"].as_str().unwrap()).unwrap();
+    let alg = r.on_node(|n| n.state().parties[&party].root_alg);
+    assert_eq!(alg, hw_types::alg::AlgId::SlhDsaSha2_128s.to_u8());
+    for bad in ["p256", "ml-dsa-44", "nope"] {
+        let (s, _) = r
+            .json(
+                "POST",
+                "/v1/parties",
+                Some(json!({"label": "B", "root_alg": bad})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (s, v) = r
+        .json("POST", "/v1/parties", Some(json!({"label": "C"})))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    r.settle();
+    let party = hw_types::ids::PartyId::from_hex(v["party_id"].as_str().unwrap()).unwrap();
+    let alg = r.on_node(|n| n.state().parties[&party].root_alg);
+    assert_eq!(alg, hw_types::alg::AlgId::MlDsa65.to_u8());
+}
+
+#[tokio::test]
+async fn bench_e2e_direct_ecdsa_names_a_classical_static_lane() {
+    // Found by evidence.sh: the e2e mode `direct-ecdsa` asks for a `Static` lane with a
+    // classical row, which the name lookup of 0.4 refused with a 400. Whether the domain
+    // accepts it is the ledger's decision.
+    let mut config = Config::default();
+    config.bench.allow_classical_static = true;
+    let r = rig_with(config, false);
+    let (s, v) = r
+        .json("POST", "/v1/parties", Some(json!({"label": "A"})))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let party = v["party_id"].as_str().unwrap().to_string();
+    let uri = format!("/v1/parties/{party}/lanes");
+    let (s, v) = r
+        .json(
+            "POST",
+            &uri,
+            Some(json!({"kind": "static", "alg": "p256", "count": 1})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // A name that is no row of any lane role is still a 400.
+    let (s, _) = r
+        .json(
+            "POST",
+            &uri,
+            Some(json!({"kind": "static", "alg": "ml-dsa-65-root", "count": 1})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
 }

@@ -2,7 +2,8 @@
 
 use hw_bench::median::reduce;
 use hw_bench::model::Results;
-use hw_bench::report::{render, render_side_by_side};
+use hw_bench::report::{ProfileTables, profile_tables, render, render_side_by_side};
+use hw_bench::sweeps::{COMPARISON_SECONDS_PER_DAY, COMPARISON_TPS};
 use std::process::Command;
 
 const FIXTURE: &str = include_str!("fixtures/results.json");
@@ -70,7 +71,7 @@ fn report_states_machine_and_commit() {
         report
             .matches("*Machine: Fixture CPU 9000; 8 cores; commit abc1234.*")
             .count(),
-        13
+        19
     );
 }
 
@@ -118,11 +119,15 @@ fn missing_measurement_is_marked_not_measured() {
     assert_eq!(report.matches("not measured in this run").count(), 7);
     // Nothing is invented for them.
     let end = report.find("## Measurement 5:").unwrap();
-    let four = &report[report.find("## Measurement 4:").unwrap()..end];
+    let from = report.find("## Measurement 4:").unwrap();
+    // Only the section itself: the `cnsa` table that follows has rows of its own.
+    let four = &report[from..report[from + 1..]
+        .find("\n## ")
+        .map_or(end, |i| from + 1 + i)];
     assert!(!four.contains("| headwater"));
     // An entirely empty file renders every section as not measured.
     let empty = render(&Results::default());
-    assert_eq!(empty.matches("not measured in this run").count(), 13);
+    assert_eq!(empty.matches("not measured in this run").count(), 19);
 }
 
 /// The numeric tokens of a line: digit runs with an optional fraction.
@@ -217,7 +222,8 @@ fn side_by_side_report_has_a_column_per_run() {
     assert_eq!(report.matches("\n## Measurement ").count(), 9);
     // Every table has a column for each run, then the median, lowest and highest.
     let header = "| key | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |";
-    assert_eq!(report.matches(header).count(), 8, "{report}");
+    // The fixture holds `reassign_sizes.` keys now, so that section has its table too.
+    assert_eq!(report.matches(header).count(), 9, "{report}");
     // The end-to-end table has the driver beside each key (SPEC 6.8).
     let driven =
         "| key | driver | run 1 | run 2 | run 3 | median | lowest | highest | runs disagree |";
@@ -272,7 +278,10 @@ fn side_by_side_report_marks_flagged_spreads() {
 fn every_number_in_the_side_by_side_report_is_in_its_inputs() {
     let runs = three_runs();
     let median = reduce(&runs).unwrap();
-    let report = render_side_by_side(&median, &runs);
+    // The comparison table is arithmetic in two columns (a ratio and a storage figure) and
+    // says so; every other number of the report is read from the inputs.
+    let whole = render_side_by_side(&median, &runs);
+    let report = whole.replace(&profile_tables(&median, &runs).comparison_md, "");
     let mut inputs = median.to_json().unwrap();
     for r in &runs {
         inputs.push_str(&r.to_json().unwrap());
@@ -310,7 +319,7 @@ fn every_number_in_the_side_by_side_report_is_in_its_inputs() {
         .status()
         .unwrap();
     assert!(status.success());
-    assert_eq!(std::fs::read_to_string(&out).unwrap(), report);
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), whole);
     // --median without --runs, and --in with --median, are usage errors.
     for bad in [
         vec![
@@ -353,7 +362,8 @@ fn e2e_rows_print_their_driver_parameters() {
     let runs = three_runs();
     let side = render_side_by_side(&reduce(&runs).unwrap(), &runs);
     let rows: Vec<&str> = side.lines().filter(|l| l.starts_with("| e2e.")).collect();
-    assert_eq!(rows.len(), 3, "{rows:?}");
+    // Three keys for the fixture's one mode and for each of the two `cnsa` lanes.
+    assert_eq!(rows.len(), 9, "{rows:?}");
     for l in rows {
         assert!(l.contains(want), "{l}");
     }
@@ -361,4 +371,116 @@ fn e2e_rows_print_their_driver_parameters() {
     let mut old = fixture();
     old.e2e.as_mut().unwrap()[0].driver = None;
     assert!(render(&old).contains("not recorded"));
+}
+
+fn tables() -> ProfileTables {
+    let runs = three_runs();
+    profile_tables(&reduce(&runs).unwrap(), &runs)
+}
+
+/// The cells of the body rows of a Markdown table.
+fn body(md: &str) -> Vec<Vec<String>> {
+    md.lines()
+        .filter(|l| l.starts_with("| "))
+        .skip(2)
+        .map(|l| {
+            l.trim_matches(|c| c == '|' || c == ' ')
+                .split(" | ")
+                .map(str::to_string)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn comparison_table_has_the_six_rows_and_six_columns() {
+    let t = tables();
+    let rows = body(&t.comparison_md);
+    let labels: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "default (P-256)",
+            "default with Ed25519 lanes",
+            "cnsa (P-384)",
+            "direct ML-DSA-44",
+            "direct ML-DSA-87",
+            "direct Falcon-512",
+        ]
+    );
+    for r in &rows {
+        // The label and six columns, every one filled from the median.
+        assert_eq!(r.len(), 7, "{r:?}");
+        assert!(r.iter().all(|c| c != "not measured"), "{r:?}");
+    }
+    // The CSV carries the same cells.
+    let lines: Vec<&str> = t.comparison_csv.lines().collect();
+    assert_eq!(lines.len(), 7, "{lines:?}");
+    assert!(lines.iter().all(|l| l.split(',').count() == 7), "{lines:?}");
+    // `default` is the reference of the relative column.
+    assert_eq!(rows[0][2], "1.000");
+    // A post-quantum lane is larger than the classical default.
+    let relative = |i: usize| rows[i][2].parse::<f64>().unwrap();
+    assert!(relative(3) > 1.0 && relative(5) > 1.0);
+}
+
+#[test]
+fn storage_per_day_is_envelope_times_rate_times_a_day() {
+    let t = tables();
+    for r in body(&t.comparison_md) {
+        let envelope: f64 = r[1].parse().unwrap();
+        let stored: u128 = r[3].parse().unwrap();
+        assert_eq!(
+            stored,
+            envelope as u128 * u128::from(COMPARISON_TPS) * u128::from(COMPARISON_SECONDS_PER_DAY),
+            "{r:?}"
+        );
+    }
+    assert_eq!(COMPARISON_TPS, 10_000);
+    assert!(t.comparison_md.contains("Storage per day is arithmetic"));
+}
+
+#[test]
+fn comparison_table_states_machine_commit_and_median() {
+    let t = tables();
+    for md in [&t.comparison_md, &t.after_quantum_day_md] {
+        assert!(
+            md.contains("Machine: Fixture CPU 9000; 8 cores; commit abc1234."),
+            "{md}"
+        );
+        assert!(md.contains("Each cell is a median of three runs."), "{md}");
+    }
+    // The same two tables are in the side-by-side report.
+    let runs = three_runs();
+    let report = render_side_by_side(&reduce(&runs).unwrap(), &runs);
+    assert!(report.contains(&t.comparison_md));
+    assert!(report.contains(&t.after_quantum_day_md));
+    // Halved cnsa steps are said when they happened, and not otherwise.
+    assert!(!t.comparison_md.contains("ran for"));
+    let mut halved = three_runs();
+    for r in &mut halved {
+        r.cnsa_e2e.as_mut().unwrap()[0].duration_secs = 1;
+        r.e2e.as_mut().unwrap()[0].duration_secs = 2;
+    }
+    let said = profile_tables(&reduce(&halved).unwrap(), &halved);
+    assert!(
+        said.comparison_md
+            .contains("ran for 1 seconds each against 2")
+    );
+}
+
+#[test]
+fn after_quantum_day_table_has_three_lanes() {
+    let t = tables();
+    let rows = body(&t.after_quantum_day_md);
+    let labels: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+    assert_eq!(labels, ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]);
+    let cell = |i: usize, j: usize| rows[i][j].parse::<u64>().unwrap();
+    for (i, r) in rows.iter().enumerate() {
+        assert_eq!(r.len(), 3);
+        assert!(cell(i, 2) > cell(i, 1), "{r:?}");
+    }
+    // A larger signature, a larger authorization.
+    assert!(cell(0, 1) < cell(1, 1) && cell(1, 1) < cell(2, 1));
+    assert_eq!(t.after_quantum_day_csv.lines().count(), 4);
 }

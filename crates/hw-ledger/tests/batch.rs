@@ -32,8 +32,8 @@ fn fresh() -> State {
         domain_label: "test".into(),
         ordering_alg: 5,
         ordering_pk: vec![1],
-        seal_x25519_pk: [4; 32],
-        seal_mlkem_pk: vec![5],
+        seal_classical_pk: [4; 32],
+        seal_kem_pk: vec![5],
         governance: vec![vec![7]],
         threshold: 1,
         created_at: 0,
@@ -308,7 +308,10 @@ fn evidence_from_a_built_batch_verifies() {
     let (b, _) = built();
     for i in 0..4 {
         let e = try_evidence(&b, i).unwrap();
-        assert_eq!(verify_evidence(&e, &attestor().public_key()), Ok(()));
+        assert_eq!(
+            verify_evidence(&e, hw_types::alg::V1_ORDERING, &attestor().public_key()),
+            Ok(())
+        );
     }
 }
 

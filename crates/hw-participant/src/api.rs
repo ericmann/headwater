@@ -15,7 +15,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use hw_ledger::InboundDecision;
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, DelegationId, PartyId, ReassignmentId, SubmissionId};
@@ -200,8 +200,18 @@ async fn create_party(State(app): State<ApiState>, Query(q): Params, body: Bytes
         Ok(l) => l.to_string(),
         Err(r) => return *r,
     };
-    let result =
-        tokio::task::spawn_blocking(move || on_node(&app, &q, |n| n.create_party(&label))).await;
+    // The root algorithm is optional and resolved in the root role; the default is `algs.root`.
+    let root_alg = match m.get("root_alg").and_then(Value::as_str) {
+        None => None,
+        Some(name) => match AlgId::by_role(Role::Root, name) {
+            Some(a) => Some(a),
+            None => return *bad(format!("{name} is not a root algorithm")),
+        },
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        on_node(&app, &q, |n| n.create_party_with(&label, root_alg))
+    })
+    .await;
     match result {
         Ok(Ok(Ok(id))) => json_response(StatusCode::OK, json!({ "party_id": id.to_hex() })),
         Ok(Ok(Err(e))) => node_error(&e),
@@ -240,7 +250,23 @@ fn lane_request(m: &Map<String, Value>) -> Result<LaneRequest, Fail> {
     let alg = match m.get("alg").and_then(Value::as_str) {
         None => None,
         Some(name) => {
-            Some(AlgId::from_name(name).ok_or_else(|| bad(format!("unknown algorithm {name}")))?)
+            // A name is resolved in the lane's role: one name can be two rows,
+            // one of them for a `Static` lane.
+            let role = match kind {
+                LaneKind::Chain => Role::ChainLane,
+                LaneKind::Static => Role::StaticLane,
+            };
+            // A classical row can name a `Static` lane under `bench.allow_classical_static`;
+            // whether the domain accepts it is the ledger's decision, not the API's.
+            Some(
+                AlgId::by_role(role, name)
+                    .or_else(|| {
+                        (kind == LaneKind::Static)
+                            .then(|| AlgId::by_role(Role::ChainLane, name))
+                            .flatten()
+                    })
+                    .ok_or_else(|| bad(format!("{name} is not a lane algorithm of that kind")))?,
+            )
         }
     };
     let supersedes = match m.get("supersedes").and_then(Value::as_str) {
@@ -537,14 +563,42 @@ async fn evidence(
 }
 
 async fn health(State(app): State<ApiState>, Query(q): Params) -> Response {
-    let (height, digest) = match on_node(&app, &q, |n| n.health()) {
-        Ok(h) => h,
-        Err(r) => return *r,
-    };
-    json_response(
-        StatusCode::OK,
-        json!({ "height": height, "state_digest": hexfmt::encode(&digest) }),
-    )
+    let ((height, digest), mut facts) =
+        match on_node(&app, &q, |n| (n.health(), algorithm_facts(n))) {
+            Ok(h) => h,
+            Err(r) => return *r,
+        };
+    facts["height"] = json!(height);
+    facts["state_digest"] = json!(hexfmt::encode(&digest));
+    json_response(StatusCode::OK, facts)
+}
+
+/// What the node knows of the domain's algorithms (PROTO 9, 12): the genesis version, the
+/// accepted rows, each retirement time with whether it is in force at the last record time
+/// this node has applied, and whether a quantum day is effective then.
+fn algorithm_facts(n: &Participant) -> Value {
+    let state = n.state();
+    let p = &state.params;
+    let names = |rows: &[AlgId]| rows.iter().map(|a| a.name()).collect::<Vec<_>>();
+    let at = n.latest_record_time;
+    let retirements: Vec<Value> = state
+        .retirement
+        .iter()
+        .map(|(alg, t)| json!({ "alg": alg.name(), "at": t, "retired": *t <= at }))
+        .collect();
+    json!({
+        "genesis_version": p.version,
+        "algorithms": {
+            "root": names(&p.root_algs),
+            "chain": names(&p.chain_algs),
+            "static": names(&p.static_algs),
+            "ordering": p.ordering_alg.name(),
+            "governance": p.governance_alg.name(),
+            "seal": p.seal_alg.name(),
+        },
+        "retirements": retirements,
+        "quantum_day_effective": hw_ledger::quantum_day::quantum_day_effective(state, at),
+    })
 }
 
 async fn debug_held(State(app): State<ApiState>, Query(q): Params) -> Response {
@@ -589,6 +643,7 @@ async fn links(State(app): State<ApiState>, Query(q): Params) -> Response {
                         Inbound::PqOnly => "pq-only",
                     },
                     "active": link.active,
+                    "ordering_alg": link.ordering_alg.name(),
                 })
             })
             .collect::<Vec<Value>>()

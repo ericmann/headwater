@@ -1,0 +1,34 @@
+[S26] assert S26-E1 held: M has one party id on coop and on main
+[S26] t=<t0> coop links main
+[S26] t=<t0> outcome=Accepted batch=<batch>
+[S26] t=<t1> main links coop
+[S26] t=<t1> outcome=Accepted batch=<batch>
+[S26] measured coop_lists_main_ordering_alg=ordering-ml-dsa-87
+[S26] measured main_lists_coop_ordering_alg=ordering-ml-dsa-65
+[S26] assert S26-E2 held: both link records are taken, and each domain lists the other's ordering algorithm
+[S26] t=<t2> Iou.Create by CU for M on coop
+[S26] t=<t2> outcome=Accepted batch=<batch>
+[S26] t=<t3> Unassign by M on coop, on its first curve, toward main
+[S26] t=<t3> outcome=Accepted batch=<batch>
+[S26] t=<t4> Assign by M on main, on its second curve
+[S26] t=<t4> outcome=Accepted batch=<batch>
+[S26] measured coop_ordering_alg=ordering-ml-dsa-65
+[S26] measured main_ordering_alg=ordering-ml-dsa-87
+[S26] measured assign_envelope_bytes=4367
+[S26] assert S26-E3 held: both halves are taken, and main checked a bundle attested with coop's ordering key
+[S26] t=<t5> bank links main
+[S26] t=<t5> outcome=Accepted batch=<batch>
+[S26] t=<t6> main links bank
+[S26] t=<t6> outcome=Accepted batch=<batch>
+[S26] t=<t7> Iou.Create by K for itself on bank
+[S26] t=<t7> outcome=Accepted batch=<batch>
+[S26] t=<t8> Unassign by K on bank, toward main
+[S26] t=<t8> outcome=Accepted batch=<batch>
+[S26] t=<t9> Assign on main of K's contract
+[S26] t=<t9> outcome=E_UNKNOWN_PARTY batch=<batch>
+[S26] t=<t10> K's registration relayed to main
+[S26] t=<t10> outcome=E_ALGORITHM batch=<batch>
+[S26] assert S26-E4 held: the contract leaves bank, main does not know its owner and will not take its root
+[S26] measured elapsed_secs=<dur>
+[S26] expect held: the scenario finished within its time budget
+[S26] PASS known limitation demonstrated: a root cannot follow its party to a domain that does not accept its algorithm

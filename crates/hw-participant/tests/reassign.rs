@@ -10,6 +10,7 @@ use hw_crypto::traits::{Attestor, KeyPair, RootScheme};
 use hw_ledger::build::{
     approve_domain_link, approve_quantum_day, assign_command, new_domain_link, new_quantum_day,
 };
+use hw_ledger::quantum_day::quantum_day_time;
 use hw_participant::{
     Domains, InMemoryLink, Journal, JournalEntry, LaneRequest, Participant, ReassignError,
     ReassignState, SequencerLink, SubmissionStatus, parse_domains,
@@ -244,7 +245,7 @@ impl Rig {
 
     fn link(&mut self, from: usize, to: usize, inbound: Inbound) {
         let own = self.id(from);
-        let peer = self.node(to).genesis().clone();
+        let peer = self.node(to).domain_genesis().v1().cloned().unwrap();
         let nonce = [self.opens + from as u8 * 3 + to as u8 + inbound as u8 * 9; 16];
         let mut link = new_domain_link(own, peer, inbound, true, nonce);
         for (i, keys) in (0..2).zip(governance(from)) {
@@ -280,7 +281,7 @@ impl Rig {
             .submit_bytes(&to_bytes(&Envelope::QuantumDay(q)), false)
             .unwrap();
         self.order();
-        assert_eq!(self.node(d).state().quantum_day, Some(effective));
+        assert_eq!(quantum_day_time(self.node(d).state()), Some(effective));
         self.clock.set(effective + 1_000_000);
         self.node(d).create_party("trigger").unwrap();
         for _ in 0..4 {

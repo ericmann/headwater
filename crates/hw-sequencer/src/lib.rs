@@ -11,4 +11,5 @@ pub mod http;
 pub mod log;
 
 pub use clock::{Clock, SystemClock, TestClock};
-pub use core::{Sequencer, make_genesis};
+pub use core::{SealKeys, Sequencer, genesis_version, key_rows, make_domain_genesis, make_genesis};
+pub use hw_types::genesis::SealedForm;

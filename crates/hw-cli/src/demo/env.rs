@@ -31,6 +31,19 @@ pub trait DemoEnv {
     /// Batches with height at or above `from`.
     fn batches(&mut self, from: u64) -> Vec<Batch>;
     fn genesis(&mut self) -> Genesis;
+    /// The domain's genesis of either version. The default is the version-1 `genesis()`;
+    /// an environment on a version-2 domain overrides it.
+    fn domain_genesis(&mut self) -> hw_types::genesis::DomainGenesis {
+        hw_types::genesis::DomainGenesis::V1(self.genesis())
+    }
+    /// Send bytes in a sealed form straight to the sequencer; the error is its refusal.
+    fn submit_sealed_raw(
+        &mut self,
+        _form: hw_types::genesis::SealedForm,
+        _bytes: &[u8],
+    ) -> Result<(), String> {
+        Err("this environment cannot submit a sealed body directly".to_string())
+    }
     /// Send canonical envelope bytes straight to the sequencer, unsealed.
     fn submit_raw(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// The private key for a public key a participant escrowed, if any.
@@ -39,6 +52,14 @@ pub trait DemoEnv {
     /// Schedule a quantum day at record time `effective`, approved by the governance
     /// members in `signers`, and return the outcome the ledger gave it.
     fn schedule_quantum_day(&mut self, effective: u64, signers: &[u32]) -> Outcome;
+    /// `schedule_quantum_day` naming `affected` (algorithm identifiers) instead of every
+    /// classical algorithm the domain accepts.
+    fn schedule_quantum_day_for(
+        &mut self,
+        effective: u64,
+        signers: &[u32],
+        affected: &[u8],
+    ) -> Outcome;
     /// The simulated quantum adversary, when this environment has one.
     fn adversary(&mut self) -> Option<&mut dyn AdversaryApi>;
 

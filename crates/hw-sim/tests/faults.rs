@@ -20,6 +20,7 @@ fn go(seed: u64, steps: u64, rate: u32) -> RunResult {
             parties: 4,
             fault_rate_ppm: rate,
             domains: 1,
+            genesis_version: 1,
         },
         &Config::default(),
         Arc::new(Canonical),
@@ -291,6 +292,7 @@ fn network_runs() -> &'static [RunResult] {
                         parties: 3,
                         fault_rate_ppm: ASSIGN_FAULT_PPM,
                         domains: 3,
+                        genesis_version: 1,
                     };
                     run(
                         seed,

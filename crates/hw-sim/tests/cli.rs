@@ -212,3 +212,63 @@ fn soak_runs_half_its_seeds_multi_domain() {
     assert!(text.contains("--seed 10 --steps 12 --parties 3 --fault-rate-ppm 0 --domains 1"));
     assert!(text.contains("--seed 11 --steps 12 --parties 3 --fault-rate-ppm 0 --domains 3"));
 }
+
+#[test]
+fn soak_runs_every_combination_of_domains_and_version() {
+    let config = small();
+    let combos: Vec<(usize, u8)> = (0..4)
+        .map(|i| {
+            let p = hw_sim::cli::soak_params(i, &config);
+            (p.domains, p.genesis_version)
+        })
+        .collect();
+    assert_eq!(combos, [(1, 1), (3, 1), (1, 2), (3, 2)]);
+    // The combinations repeat with period four, whatever the first seed is.
+    for i in 0..4 {
+        let (a, b) = (
+            hw_sim::cli::soak_params(i, &config),
+            hw_sim::cli::soak_params(i + 4, &config),
+        );
+        assert_eq!(a, b);
+    }
+    let (code, text) = cli(
+        &["soak", "--seeds", "7", "--from", "10"],
+        &config,
+        Arc::new(Canonical),
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l == "genesis: 4 seeds at version 1, 3 at version 2"),
+        "{text}"
+    );
+    let (_, text) = cli(
+        &["soak", "--seeds", "4", "--from", "10"],
+        &config,
+        Arc::new(SkewedDigest),
+    );
+    assert!(
+        text.contains(
+            "--seed 12 --steps 12 --parties 3 --fault-rate-ppm 0 --domains 1 --genesis 2"
+        )
+    );
+    assert!(
+        text.contains(
+            "--seed 13 --steps 12 --parties 3 --fault-rate-ppm 0 --domains 3 --genesis 2"
+        )
+    );
+    // `run` takes the version too, and refuses any other.
+    let (code, text) = cli(
+        &["run", "--seed", "5", "--genesis", "2"],
+        &config,
+        Arc::new(Canonical),
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("domains=3 genesis=2"), "{text}");
+    let (code, text) = cli(
+        &["run", "--seed", "5", "--genesis", "3"],
+        &config,
+        Arc::new(Canonical),
+    );
+    assert_ne!(code, 0, "{text}");
+}

@@ -28,8 +28,8 @@ fn genesis(label: &str, governance: &[KeyPair]) -> Genesis {
         domain_label: label.into(),
         ordering_alg: AlgId::OrderingMlDsa65.to_u8(),
         ordering_pk: label.as_bytes().to_vec(),
-        seal_x25519_pk: [4; 32],
-        seal_mlkem_pk: vec![5],
+        seal_classical_pk: [4; 32],
+        seal_kem_pk: vec![5],
         governance: governance.iter().map(|k| k.pk.clone()).collect(),
         threshold: 2,
         created_at: 0,
@@ -114,6 +114,21 @@ fn link_rule_3_peer_ordering_alg_not_ml_dsa_65() {
         let l = r.link(r.state.domain, &peer, true, 1, &[0, 1]);
         r.refused(l, Reject::BadArgs);
     }
+}
+
+#[test]
+fn link_rule_3_v1_link_refuses_an_ml_dsa_87_peer() {
+    // A `DomainLink` keeps its 0.3 meaning: only the version-1 ordering row. The
+    // ml-dsa-87 ordering row is for a `DomainLink2`.
+    let mut r = rig();
+    let mut peer = r.peer.clone();
+    peer.ordering_alg = AlgId::OrderingMlDsa87.to_u8();
+    let l = r.link(r.state.domain, &peer, true, 1, &[0, 1]);
+    r.refused(l, Reject::BadArgs);
+    let good = r.good(2);
+    assert_eq!(r.run(good), Outcome::Accepted);
+    let link = &r.state.links[&domain_id(&r.peer)];
+    assert_eq!(link.ordering_alg, AlgId::OrderingMlDsa65);
 }
 
 #[test]

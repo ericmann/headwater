@@ -90,12 +90,49 @@ fn number(doc: &Value, key: &str) -> Option<serde_json::Number> {
     }
 }
 
+/// The profile a key is about, when its second segment names one: `sizes.cnsa.<mode>.<field>`
+/// is of the `cnsa` profile. Keys of the `default` profile carry no profile segment.
+fn profile_of(key: &str) -> Option<&str> {
+    let mut parts = key.split('.');
+    let section = parts.next()?;
+    let second = parts.next()?;
+    (["sizes", "reassign_sizes", "inprocess", "e2e"].contains(&section) && second == "cnsa")
+        .then_some(second)
+}
+
 /// Compare `results` with `thresholds`. The floor is `floor_ratio_ppm` parts per million of
 /// each baseline.
 pub fn check(results: &Results, thresholds: &Thresholds, floor_ratio_ppm: u32) -> Outcome {
     let doc = serde_json::to_value(results).unwrap_or(Value::Null);
     let mut comparisons = Vec::new();
     let mut problems = Vec::new();
+
+    // A profile the thresholds hold keys of must have been measured at all: a results file
+    // that never ran it is named, not only counted as missing keys.
+    let measured = numeric_keys(&doc);
+    let mut profiles: Vec<(&str, Class)> = Vec::new();
+    let committed = [
+        (Class::Sizes, thresholds.sizes.keys().collect::<Vec<_>>()),
+        (
+            Class::Throughput,
+            thresholds.baseline(results.quick).1.keys().collect(),
+        ),
+    ];
+    for (class, keys) in &committed {
+        for profile in keys.iter().filter_map(|k| profile_of(k)) {
+            if !profiles.iter().any(|(p, c)| *p == profile && c == class) {
+                profiles.push((profile, *class));
+            }
+        }
+    }
+    for (profile, class) in profiles {
+        if !measured.iter().any(|k| profile_of(k) == Some(profile)) {
+            problems.push((
+                class,
+                format!("the results hold no measurement of the {profile} profile"),
+            ));
+        }
+    }
 
     // Sizes: every committed key is there and equal; no size-class key is uncommitted.
     if thresholds.sizes.is_empty() {

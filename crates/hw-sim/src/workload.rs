@@ -10,6 +10,7 @@ use crate::oracle::{
     expect_link, expect_reclaim, expect_unassign,
 };
 use crate::rng::SimRng;
+use hw_types::alg::{AlgId, Role};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
@@ -78,6 +79,18 @@ const MAX_SWAPS: usize = 3;
 const SWAP_EXPIRY_MS: u64 = 60_000;
 /// A renewed proposal's new expiry.
 const RENEW_EXPIRY_MS: u64 = 3_600_000;
+/// No algorithm is sunset before this many steps have been taken on a domain.
+const SUNSET_MIN_STEPS: u64 = 25;
+/// A party with more open lanes than this gets no `DelegateEach`, which opens one for
+/// every algorithm the domain accepts.
+const MAX_LANES_BEFORE_EACH: usize = 4;
+/// A sunset's effective time is this much past the notice, at most: short, so that the
+/// run sees what follows it.
+const SUNSET_MARGIN_MS: u64 = 500;
+/// A domain's pending times are moved at most this often, so that they arrive.
+const MAX_RESCHEDULES: u64 = 2;
+/// An algorithm byte that names no row of PROTO section 3.
+const NO_ROW: u8 = u8::MAX;
 
 /// What one step does, without its arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -109,6 +122,10 @@ pub enum StepKind {
     SwapCreate,
     Settle,
     Renew,
+    Sunset,
+    Reschedule,
+    DelegateEach,
+    UnacceptedDelegation,
 }
 
 impl StepKind {
@@ -148,9 +165,18 @@ impl StepKind {
         StepKind::Renew,
     ];
 
-    /// Every kind: `LOCAL`, then `NETWORK`.
-    pub const ALL: [StepKind; 27] = {
-        let mut all = [StepKind::Link; 27];
+    /// The kinds about a domain's algorithms, drawn only on a version-2 domain, so that
+    /// version-1 runs stay as they were.
+    pub const ALGORITHM: [StepKind; 4] = [
+        StepKind::Sunset,
+        StepKind::Reschedule,
+        StepKind::DelegateEach,
+        StepKind::UnacceptedDelegation,
+    ];
+
+    /// Every kind: `LOCAL`, then `NETWORK`, then `ALGORITHM`.
+    pub const ALL: [StepKind; 31] = {
+        let mut all = [StepKind::Link; 31];
         let mut i = 0;
         while i < 17 {
             all[i] = StepKind::LOCAL[i];
@@ -158,6 +184,10 @@ impl StepKind {
         }
         while i < 27 {
             all[i] = StepKind::NETWORK[i - 17];
+            i += 1;
+        }
+        while i < 31 {
+            all[i] = StepKind::ALGORITHM[i - 27];
             i += 1;
         }
         all
@@ -206,6 +236,10 @@ impl StepKind {
             StepKind::SwapCreate => 6,
             StepKind::Settle => 8,
             StepKind::Renew => 6,
+            StepKind::Sunset => 3,
+            StepKind::Reschedule => 6,
+            StepKind::DelegateEach => 3,
+            StepKind::UnacceptedDelegation => 3,
         }
     }
 }
@@ -297,6 +331,32 @@ pub enum Step {
     },
     MalformedBytes {
         bytes: Vec<u8>,
+    },
+    /// Governance retires the classical algorithms of `affected` (PROTO 9): an algorithm
+    /// sunset when some others stay in service.
+    Sunset {
+        affected: Vec<u8>,
+        effective: u64,
+        /// The simulated time the step was issued at, in microseconds.
+        issued_at: u64,
+        notice_micros: u64,
+    },
+    /// A record that replaces the pending retirement time of `affected`.
+    Reschedule {
+        affected: Vec<u8>,
+        effective: u64,
+        issued_at: u64,
+        notice_micros: u64,
+    },
+    /// One delegation for every `Chain` and `Static` algorithm the domain accepts.
+    DelegateEach {
+        party: PartyId,
+    },
+    /// A root-signed delegation naming an algorithm the genesis does not list.
+    UnacceptedDelegation {
+        party: PartyId,
+        kind: LaneKind,
+        alg: u8,
     },
     /// This domain's governance records `peer` (PROTO 14.2).
     Link {
@@ -416,6 +476,13 @@ impl Network<'_> {
         self.moves.iter().find(|m| m.reassignment == *reassignment)
     }
 
+    fn retired_lane(&self, lane: &DelegationId) -> bool {
+        let (model, dir) = (self.models[self.at], self.dirs[self.at]);
+        model
+            .lane(lane)
+            .is_some_and(|l| model.retired_at(l.alg, dir.now()))
+    }
+
     fn static_lane(&self, lane: &DelegationId) -> bool {
         self.models[self.at]
             .lane(lane)
@@ -492,6 +559,7 @@ impl Network<'_> {
                         bad_evidence: *forgery == Some(Forgery::Tampered) || m.target != self.at,
                         // The forged unassign carries no authorization at all.
                         post_quantum: (second || m.post_quantum) && self.static_lane(lane),
+                        on_retired_lane: self.retired_lane(lane),
                     },
                     self.dirs[self.at].now(),
                 )
@@ -626,10 +694,7 @@ impl Network<'_> {
             }
             StepKind::Assign => {
                 // Not so close to a quantum day that the record time decides.
-                if model
-                    .quantum_day()
-                    .is_some_and(|day| day.abs_diff(dir.now()) <= dir.guard())
-                {
+                if model.retirement_near(dir.now(), dir.guard()) {
                     return out;
                 }
                 for m in self.moves.iter().filter(|m| m.target == a) {
@@ -879,6 +944,10 @@ impl Step {
             Step::SwapCreate { .. } => StepKind::SwapCreate,
             Step::Settle { .. } => StepKind::Settle,
             Step::Renew { .. } => StepKind::Renew,
+            Step::Sunset { .. } => StepKind::Sunset,
+            Step::Reschedule { .. } => StepKind::Reschedule,
+            Step::DelegateEach { .. } => StepKind::DelegateEach,
+            Step::UnacceptedDelegation { .. } => StepKind::UnacceptedDelegation,
         }
     }
 }
@@ -1016,8 +1085,8 @@ fn usable_lanes(model: &Model, dir: &Directory, party: &PartyId) -> Vec<Delegati
             l.status == LaneStatus::Open
                 && !l.unknown
                 && !dir.is_pinned(id)
-                // Once a quantum day is scheduled a classical lane is not relied on.
-                && (l.kind == LaneKind::Static || model.quantum_day().is_none())
+                // Once its retirement is scheduled a lane is not relied on.
+                && (l.kind == LaneKind::Static || model.retirement_time(l.alg).is_none())
                 && l.not_before <= now
                 && now.saturating_add(guard) <= l.not_after
                 && l.uses.saturating_add(1) < l.max_uses
@@ -1026,25 +1095,39 @@ fn usable_lanes(model: &Model, dir: &Directory, party: &PartyId) -> Vec<Delegati
         .collect()
 }
 
-/// Open, unpinned `Chain` lanes of `party`.
-fn open_chain_lanes(model: &Model, dir: &Directory, party: &PartyId) -> Vec<DelegationId> {
+/// Whether a `Chain` lane can be opened: the domain accepts a `Chain` algorithm that has
+/// no retirement time.
+fn accepts_a_chain_lane(model: &Model) -> bool {
+    let rows = match model.params() {
+        Some(p) => p.chain_algs.clone(),
+        None => model.classical_algs(),
+    };
+    rows.into_iter()
+        .any(|a| model.retirement_time(a.to_u8()).is_none())
+}
+
+/// Open, unpinned `Chain` lanes of `party` whose algorithm has a retirement time.
+fn retiring_chain_lanes(model: &Model, dir: &Directory, party: &PartyId) -> Vec<DelegationId> {
     model
         .lanes_of(party)
         .into_iter()
         .filter(|(id, l)| {
-            l.status == LaneStatus::Open && l.kind == LaneKind::Chain && !dir.is_pinned(id)
+            l.status == LaneStatus::Open
+                && l.kind == LaneKind::Chain
+                && !dir.is_pinned(id)
+                && model.retirement_time(l.alg).is_some()
         })
         .map(|(id, _)| id)
         .collect()
 }
 
-/// A party the workload may act for: registered, hosted, with a usable lane, and, once a
-/// quantum day is scheduled, with no classical lane left that a participant might pick.
+/// A party the workload may act for: registered, hosted, with a usable lane, and with no
+/// lane of a retiring algorithm left that a participant might pick.
 fn ready(model: &Model, dir: &Directory, party: &PartyId) -> bool {
     model.is_registered(party)
         && dir.host_of(party).is_some()
         && !usable_lanes(model, dir, party).is_empty()
-        && (model.quantum_day().is_none() || open_chain_lanes(model, dir, party).is_empty())
+        && retiring_chain_lanes(model, dir, party).is_empty()
 }
 
 fn ready_parties(model: &Model, dir: &Directory) -> Vec<PartyId> {
@@ -1060,6 +1143,7 @@ fn ready_parties(model: &Model, dir: &Directory) -> Vec<PartyId> {
 pub struct Generator {
     quantum_day_planned: bool,
     quantum_day_scheduled: bool,
+    reschedules: u64,
     steps: u64,
     min_notice_micros: u64,
 }
@@ -1069,6 +1153,7 @@ impl Generator {
         Generator {
             quantum_day_planned: rng.chance_ppm(QUANTUM_DAY_RUN_PPM),
             quantum_day_scheduled: false,
+            reschedules: 0,
             steps: 0,
             min_notice_micros: config
                 .quantum_day
@@ -1113,8 +1198,8 @@ impl Generator {
         dir: &Directory,
         network: Option<&Network<'_>>,
     ) -> Option<Step> {
-        // A pending quantum day first moves every party to Static lanes.
-        if model.quantum_day().is_some()
+        // A scheduled retirement first moves every party off the retiring lanes.
+        if model.retirement_scheduled()
             && rng.chance_ppm(MIGRATION_PRIORITY_PPM)
             && let Some(step) = self.migration_step(rng, model, dir)
         {
@@ -1143,8 +1228,10 @@ impl Generator {
                     Some(n) if StepKind::NETWORK.contains(&kind) => n.fill(rng, steps[at].clone()),
                     _ => self.fill(rng, dir, steps[at].clone()),
                 };
-                if matches!(step, Step::ScheduleQuantumDay { .. }) {
-                    self.quantum_day_scheduled = true;
+                match step {
+                    Step::ScheduleQuantumDay { .. } => self.quantum_day_scheduled = true,
+                    Step::Reschedule { .. } => self.reschedules += 1,
+                    _ => {}
                 }
                 self.steps += 1;
                 return Some(step);
@@ -1154,15 +1241,15 @@ impl Generator {
         None
     }
 
-    /// After a quantum day is scheduled: revoke a party's classical lanes once it has a
-    /// Static one, and give it a Static one first.
+    /// After a retirement is scheduled: revoke a party's retiring lanes once it has
+    /// another usable one, and give it a Static one first.
     fn migration_step(&self, rng: &mut SimRng, model: &Model, dir: &Directory) -> Option<Step> {
         let mut candidates = Vec::new();
         for (party, _) in dir.hosted() {
             if !model.is_registered(party) {
                 continue;
             }
-            let chains = open_chain_lanes(model, dir, party);
+            let chains = retiring_chain_lanes(model, dir, party);
             if chains.is_empty() {
                 continue;
             }
@@ -1192,7 +1279,6 @@ impl Generator {
     /// the seed still chooses.
     fn options(&self, kind: StepKind, model: &Model, dir: &Directory) -> Vec<Step> {
         let now = dir.now();
-        let cutover = model.quantum_day_effective_at(now);
         let parties: Vec<PartyId> = model.parties().iter().copied().collect();
         let ready = ready_parties(model, dir);
         let mut out = Vec::new();
@@ -1221,7 +1307,7 @@ impl Generator {
                             })
                             .count()
                     };
-                    if model.quantum_day().is_none() {
+                    if accepts_a_chain_lane(model) {
                         if open(LaneKind::Chain, false) < MAX_LANES_PER_PARTY {
                             out.push(Step::CreateLanes {
                                 party: *party,
@@ -1371,7 +1457,7 @@ impl Generator {
                 }
             }
             StepKind::RevokeLane => {
-                if model.quantum_day().is_none() {
+                if !model.retirement_scheduled() {
                     for party in &ready {
                         let usable = usable_lanes(model, dir, party);
                         if usable.len() >= 2 {
@@ -1385,8 +1471,9 @@ impl Generator {
             }
             StepKind::ScheduleQuantumDay => {
                 if self.quantum_day_planned
+                    && model.has_classical_algs()
                     && !self.quantum_day_scheduled
-                    && model.quantum_day().is_none()
+                    && !model.retirement_scheduled()
                     && self.steps >= QUANTUM_DAY_MIN_STEPS
                 {
                     out.push(Step::ScheduleQuantumDay {
@@ -1456,11 +1543,12 @@ impl Generator {
                 }
             }
             StepKind::ClassicalAfterCutover => {
-                if cutover {
+                if model.retirement_scheduled() {
                     let guard = dir.guard();
                     for (party, _) in dir.hosted().filter(|(p, _)| !dir.party_tainted(p)) {
                         for (id, l) in model.lanes_of(party) {
                             if l.kind == LaneKind::Chain
+                                && model.retired_at(l.alg, now)
                                 && l.status == LaneStatus::Open
                                 && !l.unknown
                                 && !dir.lane_tainted(&id)
@@ -1477,6 +1565,10 @@ impl Generator {
                 }
             }
             StepKind::MalformedBytes => out.push(Step::MalformedBytes { bytes: Vec::new() }),
+            StepKind::Sunset
+            | StepKind::Reschedule
+            | StepKind::DelegateEach
+            | StepKind::UnacceptedDelegation => self.algorithm_options(kind, model, dir, &mut out),
             // Network kinds need every domain: `Network::options`.
             StepKind::Link
             | StepKind::Unlink
@@ -1490,6 +1582,104 @@ impl Generator {
             | StepKind::Renew => {}
         }
         out
+    }
+
+    /// The steps of the `ALGORITHM` kinds: none on a version-1 domain.
+    fn algorithm_options(
+        &self,
+        kind: StepKind,
+        model: &Model,
+        dir: &Directory,
+        out: &mut Vec<Step>,
+    ) {
+        let Some(params) = model.params().filter(|p| p.version == 2) else {
+            return;
+        };
+        let now = dir.now();
+        // Not so close to a retirement that the record time decides.
+        if model.retirement_near(now, dir.guard()) {
+            return;
+        }
+        let classical: Vec<u8> = model
+            .classical_algs()
+            .into_iter()
+            .map(|a| a.to_u8())
+            .collect();
+        let notice = self.min_notice_micros;
+        let hosted: Vec<PartyId> = dir
+            .hosted()
+            .map(|(p, _)| *p)
+            .filter(|p| model.is_registered(p))
+            .collect();
+        match kind {
+            // An algorithm in service, or one already retired, which is a duplicate.
+            StepKind::Sunset if self.steps >= SUNSET_MIN_STEPS => {
+                for alg in classical {
+                    if model.retirement_time(alg).is_none() || model.retired_at(alg, now) {
+                        out.push(Step::Sunset {
+                            affected: vec![alg],
+                            effective: 0,
+                            issued_at: now,
+                            notice_micros: notice,
+                        });
+                    }
+                }
+            }
+            StepKind::Reschedule if self.reschedules < MAX_RESCHEDULES => {
+                for alg in classical {
+                    if model.retirement_time(alg).is_some() && !model.retired_at(alg, now) {
+                        out.push(Step::Reschedule {
+                            affected: vec![alg],
+                            effective: 0,
+                            issued_at: now,
+                            notice_micros: notice,
+                        });
+                    }
+                }
+            }
+            StepKind::DelegateEach => {
+                for party in hosted {
+                    let open = model
+                        .lanes_of(&party)
+                        .into_iter()
+                        .filter(|(_, l)| l.status == LaneStatus::Open)
+                        .count();
+                    if open <= MAX_LANES_BEFORE_EACH {
+                        out.push(Step::DelegateEach { party });
+                    }
+                }
+            }
+            StepKind::UnacceptedDelegation => {
+                for party in hosted {
+                    for (lane, role) in [
+                        (LaneKind::Chain, Role::ChainLane),
+                        (LaneKind::Static, Role::StaticLane),
+                    ] {
+                        let unlisted = AlgId::ALL
+                            .into_iter()
+                            .filter(|a| a.role() == role && !params.accepts(role, *a))
+                            .map(AlgId::to_u8);
+                        for alg in unlisted.chain([NO_ROW]) {
+                            out.push(Step::UnacceptedDelegation {
+                                party,
+                                kind: lane,
+                                alg,
+                            });
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A retirement time that still gives the notice at whatever record time the record
+    /// is sequenced: earlier or later than a pending one, as the seed has it.
+    fn effective_after(&self, rng: &mut SimRng, dir: &Directory) -> u64 {
+        dir.now()
+            .saturating_add(self.min_notice_micros)
+            .saturating_add(dir.guard())
+            .saturating_add(rng.below(SUNSET_MARGIN_MS) * MICROS_PER_MS)
     }
 
     /// Fill in the values the seed chooses.
@@ -1544,6 +1734,28 @@ impl Generator {
                 effective: now
                     .saturating_add(self.min_notice_micros)
                     .saturating_add(rng.below(QUANTUM_DAY_MARGIN_MS) * MICROS_PER_MS),
+                issued_at,
+                notice_micros,
+            },
+            Step::Sunset {
+                affected,
+                issued_at,
+                notice_micros,
+                ..
+            } => Step::Sunset {
+                affected,
+                effective: self.effective_after(rng, dir),
+                issued_at,
+                notice_micros,
+            },
+            Step::Reschedule {
+                affected,
+                issued_at,
+                notice_micros,
+                ..
+            } => Step::Reschedule {
+                affected,
+                effective: self.effective_after(rng, dir),
                 issued_at,
                 notice_micros,
             },

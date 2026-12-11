@@ -5,6 +5,7 @@ Standalone Mermaid sources, one diagram per file, each written to be read on a p
 | Source | What it shows | Guide page |
 |---|---|---|
 | `network-topology.mmd` | Three domains, the participants that follow each and the links between them | `17-domains-and-links.md` |
+| `algorithm-sunset.mmd` | One domain retiring `p256` while `p384` stays in service | `22-profiles-and-algorithm-sunset.md` |
 | `identity-and-lanes.mmd` | One root key, a lane per domain and the hash-committed key chain of one of them | `04-identity-and-lanes.md` |
 | `submission-lifecycle.mmd` | One submission from its signature through ordering and attestation to replay | `06-ordering-and-evidence.md` |
 | `reassignment.mmd` | The unassign and assign of a contract, and the reclaim after a refusal | `18-reassignment.md` |

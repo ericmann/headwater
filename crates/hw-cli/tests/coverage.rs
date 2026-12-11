@@ -44,7 +44,7 @@ fn expected_ids() -> Vec<String> {
 fn every_expect_line_has_an_assertion_in_order() {
     let table = registered();
     let mut total = 0;
-    for (n, count) in expect_counts() {
+    for (n, count) in expect_counts().into_iter() {
         let id = format!("S{n}");
         let scenario = table
             .iter()
@@ -55,7 +55,7 @@ fn every_expect_line_has_an_assertion_in_order() {
         assert_eq!(have, want, "{id}");
         total += count;
     }
-    assert_eq!(total, 97, "expectations checked");
+    assert_eq!(total, 119, "expectations checked");
 }
 
 #[test]

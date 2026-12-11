@@ -277,8 +277,8 @@ async fn tap_sees_no_key_early_when_sealed() {
     let tap_url = serve(tap.router()).await;
     let sealed = seal()
         .seal(
-            &s.seal_keys.seal_x25519_pk,
-            &s.seal_keys.seal_mlkem_pk,
+            &s.seal_keys.seal_classical_pk,
+            &s.seal_keys.seal_kem_pk,
             &revealing_body(&lab),
             &[1; 32],
             &[2; 32],
@@ -566,7 +566,10 @@ async fn control_api_forge_endpoints_return_envelopes() {
         .unwrap();
     let genuine = evidence(&batch, u32::try_from(index).unwrap());
     let ordering_pk = MlDsa65Attestor::from_seed(&[5; 32]).public_key();
-    assert_eq!(verify_evidence(&genuine, &ordering_pk), Ok(()));
+    assert_eq!(
+        verify_evidence(&genuine, hw_types::alg::V1_ORDERING, &ordering_pk),
+        Ok(())
+    );
     let (status, v) = call(
         &app,
         "POST",
@@ -584,7 +587,7 @@ async fn control_api_forge_endpoints_return_envelopes() {
     )
     .unwrap();
     assert_eq!(
-        verify_evidence(&forged, &ordering_pk),
+        verify_evidence(&forged, hw_types::alg::V1_ORDERING, &ordering_pk),
         Err(EvidenceError::EntryNotInBatch)
     );
 

@@ -1,0 +1,32 @@
+[S25] measured effective_record_time=<t0>
+[S25] assert S25-E1 held: the first record (expected Accepted, got Accepted)
+[S25] measured effective_record_time=<t1>
+[S25] assert S25-E1 held: the record that moves it later (expected Accepted, got Accepted)
+[S25] measured effective_record_time=<t2>
+[S25] assert S25-E1 held: the record that moves it earlier (expected Accepted, got Accepted)
+[S25] assert S25-E1 held: one pending retirement, for the first algorithm at the last time given, and none for the second
+[S25] t=<t3> Iou.Create by A on the retired lane
+[S25] t=<t3> outcome=E_QUANTUM_DAY batch=<batch>
+[S25] assert S25-E2 held: A's submission on the retired algorithm (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S25] t=<t4> Delegation party=B kind=Chain alg=retired
+[S25] t=<t4> outcome=E_QUANTUM_DAY batch=<batch>
+[S25] assert S25-E2 held: B's new delegation of the retired algorithm (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S25] measured state_digest_before=<digest-1>
+[S25] measured state_digest_after=<digest-1>
+[S25] measured contracts_changed=none
+[S25] assert S25-E3 held: the state digest is unchanged across the effective time
+[S25] t=<t5> Iou.Create by A on the other lane
+[S25] t=<t5> outcome=Accepted batch=<batch>
+[S25] assert S25-E2 held: A's submission on the algorithm that carries on (expected Accepted, got Accepted)
+[S25] t=<t6> Delegation party=B kind=Chain alg=kept
+[S25] t=<t6> outcome=Accepted batch=<batch>
+[S25] assert S25-E2 held: B's new delegation of the algorithm that carries on (expected Accepted, got Accepted)
+[S25] assert S25-E4 held: a record naming the algorithm that is already retired (expected E_DUPLICATE, got E_DUPLICATE)
+[S25] expect held: the second algorithm is scheduled (expected Accepted, got Accepted)
+[S25] t=<t7> Iou.Create by A once both are retired
+[S25] t=<t7> outcome=E_QUANTUM_DAY batch=<batch>
+[S25] assert S25-E5 held: a classical submission after the last classical algorithm is retired (expected E_QUANTUM_DAY, got E_QUANTUM_DAY)
+[S25] assert S25-E5 held: the status reports the quantum day as effective
+[S25] measured elapsed_secs=<dur>
+[S25] expect held: the scenario finished within its time budget
+[S25] PASS sunsetting one curve and keeping another

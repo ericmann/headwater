@@ -206,7 +206,7 @@ sequenceDiagram
 
 ## Rejection codes
 
-`PROTO §6.3` closes the set: these twenty-eight codes, each printed exactly as written. A rejected envelope stays in its batch and its outcome is part of what the participants replay. The causes are those of the code as built.
+`PROTO §6.3` closes the set: these twenty-nine codes, each printed exactly as written. A rejected envelope stays in its batch and its outcome is part of what the participants replay. The causes are those of the code as built.
 
 | Code | Causes |
 |---|---|
@@ -238,5 +238,6 @@ sequenceDiagram
 | `E_UNKNOWN_DOMAIN` | The other domain of a reassignment is not a linked peer here: no active link for the target of an `Unassign` or the source of an `Assign`, no link record at all for a `Reclaim` (`PROTO §15`) |
 | `E_NOT_REASSIGNABLE` | The template of the contract names no reassigners, so it cannot move (`PROTO §15.1`) |
 | `E_BAD_EVIDENCE` | The evidence bundle of an `Assign` or a `Reclaim` does not verify under the peer's ordering key, or does not prove what the command needs (`PROTO §15.2`, `PROTO §15.3`) |
+| `E_ALGORITHM` | A registration whose `root_alg` the domain's genesis does not accept, or a delegation whose `alg` the genesis does not accept for its kind; a byte that names no row of the algorithm table is refused the same way (`PROTO §4.1`, `PROTO §4.2`, `PROTO §12`). It is checked after the envelope decodes and the domain matches, and before the root signature |
 
 The stage and rule that yields a code decides which of several simultaneous failures is reported: the order above in `PROTO §6.1` is the order the ledger checks, and the first failure of the link step is the one the submission carries.

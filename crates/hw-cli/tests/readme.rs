@@ -36,7 +36,7 @@ fn readme_lists_every_registered_scenario() {
 }
 
 /// Each PROTO section 13 item and the README phrase that states it.
-const LIMITATIONS: [(&str, &str); 8] = [
+const LIMITATIONS: [(&str, &str); 10] = [
     (
         "a single ordering operator per domain with no fault tolerance",
         "single ordering operator per domain with no fault tolerance",
@@ -66,6 +66,14 @@ const LIMITATIONS: [(&str, &str); 8] = [
         "no pruning of reassignment bookkeeping",
     ),
     ("no formal security proof", "no formal security proof"),
+    (
+        "a hash `H` fixed at 256 bits whatever the profile, so identifiers and commitments do not reach the hash strength the CNSA suites name",
+        "fixed at 256 bits whatever the profile",
+    ),
+    (
+        "an algorithm sunset on a target domain that does not look at which classical algorithm authorized an unassignment elsewhere (section 16)",
+        "does not look at which classical algorithm authorized an unassignment",
+    ),
 ];
 
 fn protocol_section_13_items() -> Vec<String> {
@@ -99,9 +107,12 @@ fn limitations_section() -> String {
 #[test]
 fn readme_limitation_table_covers_protocol_section_13_exactly() {
     let items = protocol_section_13_items();
-    assert_eq!(items.len(), 8, "{items:?}");
-    let keys: Vec<String> = LIMITATIONS.iter().map(|(k, _)| k.to_string()).collect();
-    assert_eq!(keys, items);
+    assert_eq!(items.len(), 10, "{items:?}");
+    let mut keys: Vec<String> = LIMITATIONS.iter().map(|(k, _)| k.to_string()).collect();
+    keys.sort();
+    let mut want = items;
+    want.sort();
+    assert_eq!(keys, want);
 }
 
 #[test]
@@ -350,5 +361,46 @@ fn readme_describes_the_network_topology_and_s18() {
         "HW_PARTICIPANT_DOMAINS: main=",
     ] {
         assert!(compose.contains(follows), "{follows}");
+    }
+}
+
+#[test]
+fn readme_has_a_profiles_section_with_the_h_sentence() {
+    let text = readme();
+    let section = text
+        .split("\n## Profiles")
+        .nth(1)
+        .expect("the README has a Profiles section")
+        .split("\n## ")
+        .next()
+        .unwrap();
+    // The two profiles, in words, and what the second one is aligned with.
+    for word in [
+        "`default`",
+        "`cnsa`",
+        "follows the CNSA suites' signature and key-establishment choices",
+    ] {
+        assert!(
+            section.contains(word),
+            "the Profiles section lacks {word:?}"
+        );
+    }
+    // The hash does not change with the profile.
+    assert!(
+        section.contains("`H` stays `SHA3-256` with 32-byte outputs under every profile"),
+        "{section}"
+    );
+    // The headline rows each carry a claim id, and no compliance is claimed.
+    let lines: Vec<&str> = section
+        .lines()
+        .filter(|l| l.contains("<!-- claim:"))
+        .collect();
+    assert!(lines.len() >= 4, "{lines:?}");
+    for l in text.lines() {
+        let lower = l.to_lowercase();
+        assert!(
+            !lower.contains("cnsa compliant") && !lower.contains("cnsa 2.0 compliant"),
+            "{l}"
+        );
     }
 }

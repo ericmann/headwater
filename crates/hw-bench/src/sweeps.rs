@@ -26,6 +26,10 @@ pub const FULL: Counts = Counts {
     transactions: 20_000,
 };
 
+/// The plaintext sealed and opened in the sealing-set timings, in bytes: about the size of
+/// one submission envelope.
+pub const KEM_PLAINTEXT_BYTES: usize = 400;
+
 /// A quick run, to check that the machinery works.
 pub const QUICK: Counts = Counts {
     ops: 20,
@@ -88,3 +92,8 @@ pub fn reassign_count(configured: u64, quick: bool) -> u64 {
 
 /// Complete accumulating-authorization rounds timed per shape; the median is reported.
 pub const ACCUMULATING_ROUNDS: usize = 21;
+
+/// The rate the comparison table prices storage at, in transactions per second (SPEC 6.5).
+pub const COMPARISON_TPS: u64 = 10_000;
+/// Seconds in a day, for the storage column.
+pub const COMPARISON_SECONDS_PER_DAY: u64 = 86_400;

@@ -1,0 +1,20 @@
+# Provenance of the P-384 vectors: the RFC Editor's plain text of RFC 6979 (ECDSA P-384 with SHA-384) and RFC 5903 (ECDH).
+# Regenerate with: python3 -I ../extract.py --regenerate SOURCE.toml --upstream-dir <dir> --out-dir <dir>
+
+[[file]]
+name = "ecdsa_p384_rfc6979.txt"
+url = "https://www.rfc-editor.org/rfc/rfc6979.txt"
+upstream_sha256 = "456e8f17558fdbd206f968b96fc6f1b4a71ea331ab30ad17f711ab3adaa7d701"
+format = "rfc6979-p384-sha384"
+group = "A.2.6"
+ids = ["sample", "test"]
+sha256 = "5f67e6e06a638082d94ee2fe084e7172fde5b41c9a5a08341cde02cce84c8f96"
+
+[[file]]
+name = "ecdh_p384.txt"
+url = "https://www.rfc-editor.org/rfc/rfc5903.txt"
+upstream_sha256 = "939fab548a6e6bb49a5b3c4dd24a3c5df54a46645447b2d6f4df4fd88ff2d69f"
+format = "rfc5903-ecdh-p384"
+group = "8.2"
+ids = [1]
+sha256 = "e41c67192520afb35b2d226ffbec0085f451985c8b22924f65fdab57baf54bee"

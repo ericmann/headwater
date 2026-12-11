@@ -2,14 +2,14 @@
 
 //! X25519 + ML-KEM-768 sealed submissions (PROTO section 11).
 //!
-//! `key = H("hw/seal/v1", x25519_shared || mlkem_shared || x25519_ephemeral || mlkem_ct)`,
+//! `key = H("hw/seal/v1", x25519_shared || mlkem_shared || classical_ephemeral || kem_ct)`,
 //! then ChaCha20-Poly1305 with the given nonce and empty associated data.
 
 use crate::hash::h;
 use crate::traits::{Seal, SealKeyPair};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-use hw_types::genesis::{MLKEM_CT_LEN, Sealed};
+use hw_types::genesis::{Sealed, V1_KEM_CT_LEN};
 use ml_kem::kem::{Decapsulate, KeyExport};
 use ml_kem::{B32, DecapsulationKey, EncapsulationKey, MlKem768, Seed};
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -61,14 +61,14 @@ impl Seal for HybridSeal {
         let ek_bytes = ml_kem::kem::Key::<EncapsulationKey<MlKem768>>::try_from(mlkem_pk).ok()?;
         let ek = EncapsulationKey::<MlKem768>::new(&ek_bytes).ok()?;
         let (ct, k) = ek.encapsulate_deterministic(&B32::from(*kem_rnd));
-        let mlkem_ct: [u8; MLKEM_CT_LEN] = ct.as_slice().try_into().ok()?;
-        let key = derive_key(shared.as_bytes(), k.as_slice(), &eph, &mlkem_ct);
+        let kem_ct: [u8; V1_KEM_CT_LEN] = ct.as_slice().try_into().ok()?;
+        let key = derive_key(shared.as_bytes(), k.as_slice(), &eph, &kem_ct);
         let ciphertext = ChaCha20Poly1305::new(&key)
             .encrypt(&Nonce::from(*nonce), plaintext)
             .ok()?;
         Some(Sealed {
-            x25519_ephemeral: eph,
-            mlkem_ct,
+            classical_ephemeral: eph,
+            kem_ct,
             nonce: *nonce,
             ciphertext,
         })
@@ -76,19 +76,19 @@ impl Seal for HybridSeal {
 
     fn open(&self, keys: &SealKeyPair, sealed: &Sealed) -> Option<Vec<u8>> {
         let secret = StaticSecret::from(keys.x25519_sk);
-        let shared = secret.diffie_hellman(&PublicKey::from(sealed.x25519_ephemeral));
+        let shared = secret.diffie_hellman(&PublicKey::from(sealed.classical_ephemeral));
         if !shared.was_contributory() {
             return None;
         }
         let dz: [u8; 64] = keys.mlkem_sk.as_slice().try_into().ok()?;
         let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(dz));
-        let ct = ml_kem::Ciphertext::<MlKem768>::try_from(sealed.mlkem_ct.as_slice()).ok()?;
+        let ct = ml_kem::Ciphertext::<MlKem768>::try_from(sealed.kem_ct.as_slice()).ok()?;
         let k = dk.decapsulate(&ct);
         let key = derive_key(
             shared.as_bytes(),
             k.as_slice(),
-            &sealed.x25519_ephemeral,
-            &sealed.mlkem_ct,
+            &sealed.classical_ephemeral,
+            &sealed.kem_ct,
         );
         ChaCha20Poly1305::new(&key)
             .decrypt(&Nonce::from(sealed.nonce), sealed.ciphertext.as_slice())

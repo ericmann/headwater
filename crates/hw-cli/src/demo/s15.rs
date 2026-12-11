@@ -168,8 +168,8 @@ fn try_run(env: &mut dyn NetEnv, t: &mut Transcript) -> Result<(), String> {
         return Err("not an assign".into());
     };
     let key = env.genesis(Domain::Coop).ordering_pk;
-    let verified =
-        verify_evidence(carried, &key).is_ok() && carried.entry.envelope == unassign.entry.envelope;
+    let verified = verify_evidence(carried, hw_types::alg::V1_ORDERING, &key).is_ok()
+        && carried.entry.envelope == unassign.entry.envelope;
     t.assert_that(
         "S15-E4",
         verified,

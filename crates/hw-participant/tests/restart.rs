@@ -7,6 +7,7 @@ use hw_crypto::mldsa::MlDsa65Attestor;
 use hw_crypto::registry::{root_scheme, seal};
 use hw_crypto::traits::{Attestor, KeyPair};
 use hw_ledger::build::{approve_quantum_day, new_quantum_day};
+use hw_ledger::quantum_day::quantum_day_time;
 use hw_participant::{
     InMemoryLink, LaneInfo, LaneKind, LaneRequest, Participant, SubmissionStatus,
 };
@@ -181,7 +182,7 @@ fn schedule_quantum_day(e: &Env, a: &mut Participant) -> u64 {
         .submit_bytes(&to_bytes(&Envelope::QuantumDay(q)), false)
         .unwrap();
     settle(e, a);
-    assert_eq!(a.state().quantum_day, Some(effective));
+    assert_eq!(quantum_day_time(a.state()), Some(effective));
     effective
 }
 

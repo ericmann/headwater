@@ -374,6 +374,9 @@ fn sign_and_verify_times_are_claimed_for_every_scheme() {
         .keys()
         .filter_map(|k| k.strip_prefix("primitives."))
         .filter_map(|k| k.split('.').next())
+        // The sealing sets are timed by `primitives.kem.<set>.<operation>_us`, not by sign and
+        // verify.
+        .filter(|s| *s != "kem")
         .map(str::to_string)
         .collect();
     schemes.dedup();
@@ -453,6 +456,9 @@ fn protocol_limitations_and_the_ordering_gap_are_claims() {
         "no rotation of a domain's ordering key",
         "no pruning of reassignment bookkeeping",
         "no formal security proof",
+        "256 bits whatever the profile",
+        "does not look at which classical algorithm authorized an unassignment",
+        "not sent again by the participant",
     ] {
         assert!(
             limitations
@@ -566,12 +572,102 @@ fn every_0_3_scenario_has_a_claim() {
             let added = ["reassign_sizes.", "reassign.", "domains.", "accumulating."]
                 .iter()
                 .any(|p| key.starts_with(p));
-            if added {
+            // The `cnsa` keys are 0.4's; the 0.4 claims cover them.
+            if added && !key.starts_with("reassign_sizes.cnsa.") {
                 assert!(
                     all.iter().any(|c| c.evidence == format!("bench: {key}")),
                     "no claim for {key}"
                 );
             }
+        }
+    }
+}
+
+/// Every size and measurement key that 0.4's benchmark tasks added (P3-02 to P3-06).
+const KEYS_0_4: &[&str] = &[
+    "sizes.cnsa.headwater-p384.core_bytes",
+    "sizes.cnsa.headwater-p384.authorization_bytes",
+    "sizes.cnsa.headwater-p384.envelope_bytes",
+    "sizes.cnsa.headwater-static-ml-dsa-87.core_bytes",
+    "sizes.cnsa.headwater-static-ml-dsa-87.authorization_bytes",
+    "sizes.cnsa.headwater-static-ml-dsa-87.envelope_bytes",
+    "sizes.headwater-static-ml-dsa-44.authorization_bytes",
+    "sizes.headwater-static-ml-dsa-44.envelope_bytes",
+    "sizes.headwater-static-ml-dsa-65.authorization_bytes",
+    "sizes.headwater-static-ml-dsa-65.envelope_bytes",
+    "delegations.ml-dsa-87.delegation_bytes",
+    "schemes.p384.pk_bytes",
+    "schemes.p384.sig_bytes",
+    "schemes.ml-dsa-87.pk_bytes",
+    "schemes.ml-dsa-87.sig_bytes",
+    "sizes.cnsa.attestation_bytes",
+    "sizes.cnsa.sealed2_overhead_bytes",
+    "sizes.cnsa.evidence_bytes",
+    "sizes.cnsa.genesis2_bytes",
+    "reassign_sizes.cnsa.p384.unassign_bytes",
+    "reassign_sizes.cnsa.p384.assign_bytes",
+    "reassign_sizes.cnsa.p384.reclaim_bytes",
+    "reassign_sizes.cnsa.p384.evidence_1_bytes",
+    "reassign_sizes.cnsa.ml-dsa-87.unassign_bytes",
+    "reassign_sizes.cnsa.ml-dsa-87.assign_bytes",
+    "reassign_sizes.cnsa.ml-dsa-87.reclaim_bytes",
+    "reassign_sizes.cnsa.ml-dsa-87.evidence_1_bytes",
+    "primitives.p384.sign.median_ns",
+    "primitives.p384.verify.median_ns",
+    "primitives.ml-dsa-87.sign.median_ns",
+    "primitives.ml-dsa-87.verify.median_ns",
+    "primitives.kem.x25519-ml-kem-768.encapsulate_us",
+    "primitives.kem.x25519-ml-kem-768.decapsulate_us",
+    "primitives.kem.p384-ml-kem-1024.encapsulate_us",
+    "primitives.kem.p384-ml-kem-1024.decapsulate_us",
+    "derivation.p384.keys_per_second",
+    "inprocess.cnsa.headwater-p384.apply_per_second",
+    "inprocess.cnsa.headwater-static-ml-dsa-87.apply_per_second",
+    "inprocess.direct-mldsa87.apply_per_second",
+    "inprocess.direct-falcon512.apply_per_second",
+    "e2e.cnsa.headwater-p384.tps",
+    "e2e.cnsa.headwater-static-ml-dsa-87.tps",
+];
+
+#[test]
+fn i13_and_i14_have_a_claim() {
+    let evidence = "test: crates/hw-sim/tests/fixed_seeds.rs::v2_seed_list_holds_every_invariant";
+    assert!(
+        claims()
+            .iter()
+            .any(|c| c.evidence == evidence && c.text.contains("I13") && c.text.contains("I14")),
+        "no claim for I13 and I14 cites the version-2 fixed seeds"
+    );
+}
+
+#[test]
+fn every_0_4_scenario_has_a_claim() {
+    let all = claims();
+    // Every built scenario from S22 on has a claim that cites one of its assertions.
+    let built: Vec<&str> = registered()
+        .iter()
+        .map(|s| s.id)
+        .filter(|id| id[1..].parse::<u32>().is_ok_and(|n| n >= 22))
+        .collect();
+    assert!(built.contains(&"S26"), "{built:?}");
+    for id in &built {
+        let prefix = format!("assertion: {id}-");
+        assert!(
+            all.iter().any(|c| c.evidence.starts_with(&prefix)),
+            "no claim cites an assertion of {id}"
+        );
+    }
+    // And every size and measurement 0.4 added is claimed, by bench key.
+    for key in KEYS_0_4 {
+        assert!(
+            all.iter().any(|c| c.evidence == format!("bench: {key}")),
+            "no claim for {key}"
+        );
+    }
+    // Every gated `sizes.cnsa.` key is claimed.
+    for key in thresholds()["sizes"].keys() {
+        if key.starts_with("sizes.cnsa.") {
+            assert!(KEYS_0_4.contains(&key.as_str()), "{key} is not listed");
         }
     }
 }

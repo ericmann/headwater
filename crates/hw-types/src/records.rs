@@ -9,7 +9,7 @@
 use crate::batch::Evidence;
 use crate::canon::{CanonError, Decode, Encode, ListItem, Reader, Writer, to_bytes};
 use crate::contract::Contract;
-use crate::genesis::Genesis;
+use crate::genesis::{Genesis, Genesis2};
 use crate::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 
 /// Implement `Encode`, `Decode` and `ListItem` for a struct from its field list.
@@ -439,7 +439,34 @@ impl DomainLink {
     }
 }
 
-/// What the ordering service orders. Variant indexes 0 to 5.
+record! {
+    /// PROTO 14.2: the link record for a peer with a version-2 genesis. `DomainLink`
+    /// stays as 0.3 wrote it; this is a separate, appended envelope variant.
+    pub struct DomainLink2 {
+        pub domain: DomainId,
+        pub peer_genesis: Genesis2,
+        pub inbound: Inbound,
+        pub active: bool,
+        pub nonce: [u8; 16],
+        pub approvals: Vec<Approval>,
+    }
+}
+
+impl DomainLink2 {
+    /// The input each approval signs: the same layout as `DomainLink`, with `peer_id`
+    /// the hash of the version-2 `peer_genesis`.
+    pub fn signing_preimage(&self, peer_id: &DomainId) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.array(&self.domain.0)
+            .array(&peer_id.0)
+            .u8(self.inbound.to_u8())
+            .u8(u8::from(self.active))
+            .array(&self.nonce);
+        w.finish()
+    }
+}
+
+/// What the ordering service orders. Variant indexes 0 to 6.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Envelope {
     PartyRegistration(PartyRegistration),
@@ -448,6 +475,7 @@ pub enum Envelope {
     Submission(Submission),
     QuantumDay(QuantumDay),
     DomainLink(DomainLink),
+    DomainLink2(DomainLink2),
 }
 
 impl Encode for Envelope {
@@ -471,6 +499,9 @@ impl Encode for Envelope {
             Envelope::DomainLink(x) => {
                 w.variant(5).put(x);
             }
+            Envelope::DomainLink2(x) => {
+                w.variant(6).put(x);
+            }
         }
     }
 }
@@ -484,6 +515,7 @@ impl Decode for Envelope {
             3 => Envelope::Submission(r.get()?),
             4 => Envelope::QuantumDay(r.get()?),
             5 => Envelope::DomainLink(r.get()?),
+            6 => Envelope::DomainLink2(r.get()?),
             _ => return Err(CanonError::UnknownVariant),
         })
     }

@@ -26,6 +26,8 @@ pub enum CanonError {
     BadOption,
     BadBool,
     TooDeep,
+    /// A list that must be in strictly ascending order is not.
+    Unsorted,
 }
 
 impl std::fmt::Display for CanonError {
@@ -39,6 +41,7 @@ impl std::fmt::Display for CanonError {
             CanonError::BadOption => "option tag is neither 0 nor 1",
             CanonError::BadBool => "boolean byte is neither 0 nor 1",
             CanonError::TooDeep => "records nested too deeply",
+            CanonError::Unsorted => "list is not in strictly ascending order",
         };
         f.write_str(s)
     }
@@ -246,6 +249,17 @@ impl<'a> Reader<'a> {
         let v = T::decode(self);
         self.depth -= 1;
         v
+    }
+
+    /// A `list<u8>` whose items must be strictly ascending (no duplicate): the wire form
+    /// of an algorithm list (PROTO section 12).
+    pub fn ascending_u8_list(&mut self) -> Result<Vec<u8>, CanonError> {
+        let n = self.count()?;
+        let items = self.take(n)?;
+        if items.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(CanonError::Unsorted);
+        }
+        Ok(items.to_vec())
     }
 
     pub fn finish(&self) -> Result<(), CanonError> {

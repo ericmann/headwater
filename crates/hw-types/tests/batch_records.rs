@@ -3,7 +3,7 @@
 use hw_types::batch::*;
 use hw_types::canon::{CanonError, from_bytes, to_bytes};
 use hw_types::contract::Contract;
-use hw_types::genesis::{Genesis, MLKEM_CT_LEN, Sealed};
+use hw_types::genesis::{Genesis, Sealed, V1_KEM_CT_LEN};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId};
 use hw_types::records::{Envelope, Revocation};
 use hw_types::reject::{Outcome, Reject};
@@ -82,8 +82,8 @@ proptest! {
         threshold in any::<u32>(), created in any::<u64>(),
     ) {
         let g = Genesis {
-            domain_label: label, ordering_alg: alg, ordering_pk: opk, seal_x25519_pk: x,
-            seal_mlkem_pk: kpk, governance: gov, threshold, created_at: created,
+            domain_label: label, ordering_alg: alg, ordering_pk: opk, seal_classical_pk: x,
+            seal_kem_pk: kpk, governance: gov, threshold, created_at: created,
         };
         prop_assert_eq!(&g.domain_preimage(), &to_bytes(&g));
         prop_assert_eq!(from_bytes::<Genesis>(&to_bytes(&g), LIMIT), Ok(g));
@@ -133,10 +133,10 @@ fn sample_batch(n: u64) -> Batch {
 
 #[test]
 fn sealed_ciphertext_field_is_1088_raw_bytes() {
-    assert_eq!(MLKEM_CT_LEN, 1088);
+    assert_eq!(V1_KEM_CT_LEN, 1088);
     let s = Sealed {
-        x25519_ephemeral: [1; 32],
-        mlkem_ct: [2; 1088],
+        classical_ephemeral: [1; 32],
+        kem_ct: [2; 1088],
         nonce: [3; 12],
         ciphertext: vec![4; 5],
     };
@@ -181,5 +181,7 @@ fn entry_outcome_zero_is_accepted() {
     e.outcome = 28;
     assert_eq!(e.outcome(), Some(Outcome::Rejected(Reject::BadEvidence)));
     e.outcome = 29;
+    assert_eq!(e.outcome(), Some(Outcome::Rejected(Reject::Algorithm)));
+    e.outcome = 30;
     assert_eq!(e.outcome(), None);
 }

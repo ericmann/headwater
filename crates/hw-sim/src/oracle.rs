@@ -6,8 +6,9 @@
 //! link record or an evidence bundle that the model cannot see for itself, genuine or a
 //! named forgery. The rules are applied here in the order PROTO states them.
 
-use crate::model::{Model, ModelContract};
+use crate::model::{LaneKind, Model, ModelContract};
 use crate::workload::Step;
+use hw_types::alg::{self, AlgId, Role};
 use hw_types::ids::{ContractId, DomainId, PartyId, ReassignmentId};
 use hw_types::records::Inbound;
 use hw_types::reject::Reject;
@@ -143,6 +144,26 @@ pub fn expect(model: &Model, step: &Step) -> Expect {
         | Step::Reclaim { .. } => Expect::Accepted,
         // PROTO 10, Swap: a create authorized by both parties.
         Step::SwapCreate { .. } => Expect::Accepted,
+        // PROTO 9, from the record's own contents.
+        Step::Sunset {
+            affected,
+            effective,
+            issued_at,
+            notice_micros,
+        }
+        | Step::Reschedule {
+            affected,
+            effective,
+            issued_at,
+            notice_micros,
+        } => expect_retirement(model, affected, *effective, *issued_at, *notice_micros),
+        // One expectation per delegation: `expect_delegation`.
+        Step::DelegateEach { .. } => Expect::Accepted,
+        Step::UnacceptedDelegation {
+            party: _,
+            kind,
+            alg,
+        } => expect_delegation(model, *kind, *alg, 0),
         // PROTO 10, Swap.Settle: before the expiry, with each party still owning its leg.
         Step::Settle { swap, at, .. } => match model.contract(swap) {
             Some(ModelContract::Swap {
@@ -184,6 +205,71 @@ pub fn expect(model: &Model, step: &Step) -> Expect {
     }
 }
 
+/// PROTO 4.2 for a delegation that is otherwise valid, of a lane of `kind` and algorithm
+/// byte `alg`, at record time `at`: an algorithm the genesis does not list is
+/// `E_ALGORITHM`, and a retired `Chain` algorithm `E_QUANTUM_DAY`.
+pub fn expect_delegation(model: &Model, kind: LaneKind, alg: u8, at: u64) -> Expect {
+    let accepted = AlgId::from_u8(alg).is_some_and(|a| match model.params() {
+        Some(p) => match kind {
+            LaneKind::Chain => p.accepts(Role::ChainLane, a),
+            LaneKind::Static => p.accepts(Role::StaticLane, a),
+        },
+        None => match kind {
+            LaneKind::Chain => alg::V1_CHAIN_ALGS.contains(&a),
+            LaneKind::Static => alg::V1_STATIC_ALGS.contains(&a),
+        },
+    });
+    if !accepted {
+        Expect::Rejected(Reject::Algorithm)
+    } else if kind == LaneKind::Chain && model.retired_at(alg, at) {
+        Expect::Rejected(Reject::QuantumDay)
+    } else {
+        Expect::Accepted
+    }
+}
+
+/// PROTO 9 for a record with `threshold` valid approvals, at record time `at`. A
+/// version-1 genesis keeps 0.3's checks: `affected` is exactly its two classical
+/// algorithms, and a second record is a duplicate once the quantum day is effective.
+pub fn expect_retirement(
+    model: &Model,
+    affected: &[u8],
+    effective: u64,
+    at: u64,
+    notice_micros: u64,
+) -> Expect {
+    let version_1 = model.params().is_none_or(|p| p.version == 1);
+    let distinct: std::collections::BTreeSet<u8> = affected.iter().copied().collect();
+    let classical: std::collections::BTreeSet<u8> = model
+        .classical_algs()
+        .into_iter()
+        .map(AlgId::to_u8)
+        .collect();
+    if version_1 {
+        if affected.len() != 2 || distinct != classical {
+            return Expect::Rejected(Reject::Malformed);
+        }
+    } else if affected.is_empty()
+        || distinct.len() != affected.len()
+        || !distinct.is_subset(&classical)
+    {
+        return Expect::Rejected(Reject::BadArgs);
+    }
+    if effective < at.saturating_add(notice_micros) {
+        return Expect::Rejected(Reject::Governance);
+    }
+    let already = if version_1 {
+        model.quantum_day_effective_at(at)
+    } else {
+        affected.iter().any(|a| model.retired_at(*a, at))
+    };
+    if already {
+        Expect::Rejected(Reject::Duplicate)
+    } else {
+        Expect::Accepted
+    }
+}
+
 /// What the workload built into a `DomainLink` record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkClaim {
@@ -193,7 +279,7 @@ pub struct LinkClaim {
     pub wrong_domain: bool,
     /// The peer genesis is this domain's own.
     pub self_peer: bool,
-    /// The peer genesis names an ordering algorithm other than ML-DSA-65.
+    /// The peer genesis names an ordering algorithm other than the version-1 ordering row.
     pub bad_ordering_alg: bool,
     /// Fewer than `governance.threshold` distinct members signed it validly.
     pub below_threshold: bool,
@@ -262,6 +348,8 @@ pub struct AssignClaim {
     /// Every authorization of the source submission and of this one used a `Static`
     /// lane.
     pub post_quantum: bool,
+    /// This submission's lane is of an algorithm the target has retired.
+    pub on_retired_lane: bool,
 }
 
 /// PROTO 15.2, steps 1 to 7 in order, at record time `at`.
@@ -281,7 +369,10 @@ pub fn expect_assign(model: &Model, claim: &AssignClaim, at: u64) -> Expect {
     if !claim.stakeholders.contains(&claim.actor) {
         return Expect::Rejected(Reject::Authorization);
     }
-    let gated = link.inbound == Inbound::PqOnly || model.quantum_day_effective_at(at);
+    // Step 6, and also (D2) a lane of an algorithm this domain has retired.
+    let gated = link.inbound == Inbound::PqOnly
+        || model.quantum_day_effective_at(at)
+        || claim.on_retired_lane;
     if gated && !claim.post_quantum {
         return Expect::Rejected(Reject::QuantumDay);
     }

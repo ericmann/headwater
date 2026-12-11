@@ -11,7 +11,7 @@ use hw_ledger::build::{
     ChainSigner, DelegationParams, StaticSigner, first_commitment, id_of, new_delegation,
     new_revocation, new_submission,
 };
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::canon::to_bytes;
 use hw_types::ids::{DelegationId, PartyId, SubmissionId};
 use hw_types::records::{Authorization, Command, DelegationKind, Envelope, LaneStatus, Scope};
@@ -208,8 +208,16 @@ impl Participant {
         };
         let alg = match req.alg {
             Some(a) => a,
-            None => AlgId::from_name(default_alg)
-                .ok_or_else(|| NodeError::Local(format!("unknown lane algorithm {default_alg}")))?,
+            None => {
+                // The configured name is resolved in the lane's role.
+                let role = match kind {
+                    LaneKind::Chain => Role::ChainLane,
+                    LaneKind::Static => Role::StaticLane,
+                };
+                AlgId::by_role(role, default_alg).ok_or_else(|| {
+                    NodeError::Local(format!("unknown lane algorithm {default_alg}"))
+                })?
+            }
         };
         if kind == LaneKind::Chain && !alg.is_chain_lane() {
             return Err(SubmitError::Unsupported(format!(
@@ -356,8 +364,10 @@ impl Participant {
                 l.party == *party
                     && !l.pinned
                     && !l.stopped
-                    // Once the quantum day is effective only Static lanes can authorize.
+                    // Once the quantum day is effective only Static lanes can authorize,
+                    // and no lane of a retired algorithm can (PROTO 6.1 rule 11).
                     && (l.kind == LaneKind::Static || !cutover)
+                    && !self.retired(l.alg)
             })
             .filter(|(id, l)| {
                 let Some(ledger) = self.state.lanes.get(id) else {
@@ -443,11 +453,14 @@ impl Participant {
         }
     }
 
+    /// Whether `alg` is retired at the latest record time this node has verified.
+    fn retired(&self, alg: AlgId) -> bool {
+        hw_ledger::quantum_day::retired_at(&self.state, alg, self.latest_record_time)
+    }
+
     /// A quantum day is effective at the latest record time this node has verified.
     pub(crate) fn cutover_effective(&self) -> bool {
-        self.state
-            .quantum_day
-            .is_some_and(|day| day <= self.latest_record_time)
+        hw_ledger::quantum_day::quantum_day_effective(&self.state, self.latest_record_time)
     }
 
     /// An id and deadline for a submission its caller wants to know before sending.
@@ -692,8 +705,9 @@ impl Participant {
             .lane_book
             .iter()
             .filter(|(_, l)| !l.pinned && !l.stopped)
-            // A classical lane is never re-anchored once the quantum day is effective.
+            // A classical lane is never re-anchored once its algorithm is retired.
             .filter(|(_, l)| l.kind == LaneKind::Static || !cutover)
+            .filter(|(_, l)| !self.retired(l.alg))
             .filter(|(id, l)| {
                 let Some(ledger) = self.state.lanes.get(id) else {
                     return false;
@@ -715,6 +729,7 @@ impl Participant {
             .iter()
             .filter(|(_, l)| l.stopped && !l.reanchored && !l.pinned)
             .filter(|(_, l)| l.kind == LaneKind::Static || !cutover)
+            .filter(|(_, l)| !self.retired(l.alg))
             .map(|(id, _)| *id)
             .collect();
         for id in to_reanchor {

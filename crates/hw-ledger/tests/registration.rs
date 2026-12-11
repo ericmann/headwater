@@ -15,8 +15,8 @@ fn state() -> State {
         domain_label: "test".into(),
         ordering_alg: 5,
         ordering_pk: vec![1],
-        seal_x25519_pk: [4; 32],
-        seal_mlkem_pk: vec![5],
+        seal_classical_pk: [4; 32],
+        seal_kem_pk: vec![5],
         governance: vec![vec![7]],
         threshold: 1,
         created_at: 0,
@@ -78,12 +78,12 @@ fn rule_4_1_label_too_long_is_malformed() {
 }
 
 #[test]
-fn rule_4_1_non_root_algorithm_is_malformed() {
+fn rule_4_1_non_root_algorithm_is_e_algorithm() {
     let mut st = state();
     for alg in [2u8, 3, 4, 5, 6, 7, 8, 9, 255] {
         let mut r = reg(AlgId::MlDsa65, 1, "a");
         r.root_alg = alg;
-        assert_eq!(run(&mut st, r), Outcome::Rejected(Reject::Malformed));
+        assert_eq!(run(&mut st, r), Outcome::Rejected(Reject::Algorithm));
     }
 }
 

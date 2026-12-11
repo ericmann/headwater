@@ -97,6 +97,8 @@ every row and caught it.
 | crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some(("xyzzy".into(), Some(0))) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
 | crates/hw-ledger/src/reassign.rs | replace scope_of -> Option<(String, Option<u64>)> with Some(("xyzzy".into(), Some(1))) | unassign_by_a_lane_scoped_to_exactly_the_contract_is_accepted |
 | crates/hw-ledger/src/reassign.rs | replace && with || in post_quantum_here | assign_step_6_refuses_a_classical_static_lane |
+| crates/hw-types/src/genesis.rs | replace <impl std::fmt::Display for ParamsError>::fmt -> std::fmt::Result with Ok(Default::default()) | params_errors_name_the_field |
+| crates/hw-types/src/genesis.rs | replace == with != in DomainParams::accepts | accepts_decides_ordering_governance_and_seal_by_the_genesis_row |
 
 ## Equivalent
 
@@ -129,4 +131,28 @@ The code 0.3 added to the ledger and the contracts: all of `links.rs`, `reassign
 | Wall time | 9 minutes 38 seconds |
 
 All 12 survivors are killed by new tests and are listed under "Killed by new tests" above.
+None is equivalent.
+
+## 0.4 pass
+
+The code 0.4 changed in the ledger and in the type crate: all of `quantum_day.rs`,
+`identity.rs` and `links.rs`, the rule-11 and step-6 functions of `submission.rs` and
+`reassign.rs`, `genesis_state_params` in `state.rs`, and the `DomainParams` conversions
+and `Genesis2` helpers of `hw-types/src/genesis.rs`.
+
+| | |
+|---|---|
+| Date | 2026-12-09 |
+| cargo-mutants | 27.1.0 |
+| Command | `MUTANTS_SCOPE=algorithms MUTANTS_JOBS=4 ./scripts/mutants.sh` |
+| Mutants | 123 |
+| Killed | 99 |
+| Survived | 3 |
+| Timeouts | 0 |
+| Unviable | 21 |
+| Wall time | 11 minutes |
+
+The 3 survivors were the `Display` implementation of `ParamsError` and the `Governance`
+and `Seal` arms of `DomainParams::accepts`. Each is killed by a new test in
+`crates/hw-types/tests/genesis2.rs` and is listed under "Killed by new tests" above.
 None is equivalent.

@@ -8,10 +8,10 @@ use crate::client::{ApiError, ParticipantApi, ReassignmentEntry};
 use crate::commands::{CliError, Waiting};
 use crate::governance;
 use hw_crypto::traits::KeyPair;
-use hw_ledger::hashes::domain_id;
+use hw_ledger::hashes::genesis_id;
 use hw_participant::{DomainSpec, HttpLink, SequencerLink, parse_domains};
 use hw_types::canon::{from_bytes, to_bytes};
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis, Genesis2};
 use hw_types::hexfmt;
 use hw_types::ids::{ContractId, DomainId, PartyId, ReassignmentId};
 use hw_types::records::{Envelope, Inbound};
@@ -53,11 +53,12 @@ pub fn links(api: &mut dyn ParticipantApi, out: &mut dyn Write) -> Result<(), Cl
         line(
             out,
             format!(
-                "peer={name} peer_id={} inbound={} active={} ordering_pk={}",
+                "peer={name} peer_id={} inbound={} active={} ordering_pk={} ordering_alg={}",
                 l.peer_id.to_hex(),
                 l.inbound,
                 l.active,
-                hexfmt::encode(&l.ordering_pk)
+                hexfmt::encode(&l.ordering_pk),
+                l.ordering_alg
             ),
         )?;
     }
@@ -190,21 +191,33 @@ impl Network {
         governance::load_members(&self.governance.join(label))
     }
 
-    /// The genesis of a peer given as a label of the map, a sequencer URL or a file.
-    pub fn peer_genesis(&self, peer: &str) -> Result<Genesis, CliError> {
-        let bytes = if let Some(url) = self.url(peer) {
+    /// The genesis of a peer given as a label of the map, a sequencer URL or a file. A file
+    /// whose name ends in `genesis2.bin` holds a version-2 genesis (D11); a sequencer says
+    /// which version it serves.
+    pub fn peer_genesis(&self, peer: &str) -> Result<DomainGenesis, CliError> {
+        let (version, bytes) = if let Some(url) = self.url(peer) {
             HttpLink::new(url, self.timeout)
-                .genesis()
+                .genesis_versioned()
                 .map_err(transport)?
         } else if peer.starts_with("http://") || peer.starts_with("https://") {
             HttpLink::new(peer, self.timeout)
-                .genesis()
+                .genesis_versioned()
                 .map_err(transport)?
         } else {
-            std::fs::read(peer).map_err(|e| CliError::Io(format!("read {peer}: {e}")))?
+            let bytes =
+                std::fs::read(peer).map_err(|e| CliError::Io(format!("read {peer}: {e}")))?;
+            (if peer.ends_with("genesis2.bin") { 2 } else { 1 }, bytes)
         };
-        from_bytes(&bytes, u32::MAX)
-            .map_err(|e| CliError::Usage(format!("{peer} is not a genesis record: {e}")))
+        decode_genesis(peer, version, &bytes)
+    }
+
+    /// The genesis a domain of the map serves, of either version.
+    pub fn domain_genesis(&self, label: &str) -> Result<DomainGenesis, CliError> {
+        let (version, bytes) = self
+            .link_to(label)?
+            .genesis_versioned()
+            .map_err(transport)?;
+        decode_genesis(label, version, &bytes)
     }
 
     /// Submit a record to `label`'s sequencer and wait for it in the batch feed. The
@@ -240,10 +253,19 @@ impl Network {
     }
 
     fn domain_of(&self, label: &str) -> Result<DomainId, CliError> {
-        let bytes = self.link_to(label)?.genesis().map_err(transport)?;
-        let genesis: Genesis = from_bytes(&bytes, u32::MAX)
-            .map_err(|e| CliError::Usage(format!("{label} sent no genesis: {e}")))?;
-        Ok(domain_id(&genesis))
+        Ok(genesis_id(&self.domain_genesis(label)?))
+    }
+}
+
+fn decode_genesis(what: &str, version: u8, bytes: &[u8]) -> Result<DomainGenesis, CliError> {
+    let bad = |e| CliError::Usage(format!("{what} is not a genesis record: {e}"));
+    match version {
+        1 => from_bytes::<Genesis>(bytes, u32::MAX)
+            .map(DomainGenesis::V1)
+            .map_err(bad),
+        _ => from_bytes::<Genesis2>(bytes, u32::MAX)
+            .map(DomainGenesis::V2)
+            .map_err(bad),
     }
 }
 
@@ -274,9 +296,9 @@ pub fn link(
     let name = if network.url(request.peer).is_some() {
         request.peer.to_string()
     } else {
-        peer.domain_label.clone()
+        peer.label().to_string()
     };
-    let record = governance::domain_link_record(
+    let record = governance::domain_link_record_any(
         network.domain_of(request.domain)?,
         peer,
         request.inbound,
@@ -312,6 +334,24 @@ pub fn quantum_day(
     waiting: &mut Waiting<'_>,
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
+    quantum_day_with(
+        network, domains, effective, signers, None, entropy, waiting, out,
+    )
+}
+
+/// `quantum_day` naming `algs` (`--algs`); `None` names every classical algorithm the
+/// domain accepts, taken from its genesis.
+#[allow(clippy::too_many_arguments)]
+pub fn quantum_day_with(
+    network: &Network,
+    domains: &[&str],
+    effective: u64,
+    signers: &[u32],
+    algs: Option<&str>,
+    entropy: &mut dyn FnMut(&mut [u8]),
+    waiting: &mut Waiting<'_>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
     if domains.is_empty() {
         return Err(CliError::Usage("name at least one domain".into()));
     }
@@ -319,12 +359,18 @@ pub fn quantum_day(
     for label in domains {
         let mut nonce = [0u8; 16];
         entropy(&mut nonce);
-        let record = governance::quantum_day_record(
-            network.domain_of(label)?,
+        let genesis = network.domain_genesis(label)?;
+        let affected = match algs {
+            Some(list) => governance::parse_algs(list)?,
+            None => governance::default_affected(&genesis)?,
+        };
+        let record = governance::quantum_day_record_for(
+            hw_ledger::hashes::genesis_id(&genesis),
             &network.members(label)?,
             effective,
             signers,
             nonce,
+            affected,
         )?;
         let recorded = network.order(label, &record, waiting)?;
         line(

@@ -204,6 +204,19 @@ svg .water-r { fill: var(--water-pale); stroke: var(--water); }
 #attacker.at-3 .j1, #attacker.at-4 .j2, #attacker.at-5 .j3, #attacker.at-6 .j4 { opacity: 1; transition-delay: 0.8s; }
 #attacker.at-4 .f1, #attacker.at-5 .f2, #attacker.at-6 .f3 { opacity: 0.45; }
 
+/* scenes: many domains, and what each accepts */
+#domains .dom rect, #choose .dom rect { fill: var(--foam); stroke: var(--silt); stroke-width: 2; }
+#domains .link { stroke: var(--silt); stroke-width: 4; fill: none; }
+#domains .contract { transition: transform 0.9s cubic-bezier(.3,.7,.2,1); }
+#domains .contract rect { fill: var(--paper); stroke: var(--ink); }
+#domains.at-3 .contract { transform: translate(170px, 135px); }
+#domains.at-4 .contract { transform: translate(170px, 305px); }
+#domains .r5, #choose .r5 { opacity: 0; }
+#domains.at-5 .r5 { opacity: 1; }
+#choose .silt-t { fill: var(--silt-deep); }
+#choose .water-t { fill: #0d4f5c; }
+#choose .gone { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 5 5; }
+
 /* ── bars and dots ── */
 .bars { display: grid; gap: 0.55rem; margin: 2rem 0 0; max-width: 60rem !important; }
 .bar-row { display: grid; grid-template-columns: 10.5rem 1fr 3.6rem; align-items: center; gap: 0.9rem; font-size: 1rem; }

@@ -32,6 +32,11 @@ pub mod s18;
 pub mod s19;
 pub mod s20;
 pub mod s21;
+pub mod s22;
+pub mod s23;
+pub mod s24;
+pub mod s25;
+pub mod s26;
 pub mod transcript;
 
 use crate::client::CommandRequest;
@@ -59,6 +64,9 @@ pub enum Topology {
     Network,
     /// The three-domain network over compose only: it needs to stop a process.
     ComposeOnly,
+    /// One domain with a version-2 genesis under the `cnsa` profile and three
+    /// participants, in process or over `deploy/compose.cnsa.yaml`.
+    Cnsa,
 }
 
 impl Topology {
@@ -67,6 +75,7 @@ impl Topology {
             Topology::Single => "single",
             Topology::Network => "network",
             Topology::ComposeOnly => "compose-only",
+            Topology::Cnsa => "cnsa",
         }
     }
 }
@@ -123,7 +132,22 @@ pub fn registered() -> Vec<Scenario> {
         s19::scenario(),
         s20::scenario(),
         s21::scenario(),
+        s22::scenario(),
+        s23::scenario(),
+        s24::scenario(),
+        s25::scenario(),
+        s26::scenario(),
     ]
+}
+
+/// What a network scenario's domains set for themselves: per domain label, the
+/// `KEY=VALUE` lines its ordering service adds to the scenario's settings. None for a
+/// scenario whose domains are alike.
+pub fn domain_settings(id: &str) -> &'static [(&'static str, &'static [&'static str])] {
+    match id {
+        s26::ID => s26::DOMAIN_SETTINGS,
+        _ => &[],
+    }
 }
 
 /// `KEY=VALUE` lines; blank lines and `#` comments are skipped.
@@ -169,7 +193,7 @@ pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, S
         &here,
         dir,
         &mut |sc| Ok(Box::new(InProcEnv::new(&settings_of(sc))?)),
-        &mut |sc| Ok(Box::new(NetInProcEnv::new(&settings_of(sc))?)),
+        &mut |sc| Ok(Box::new(NetInProcEnv::for_scenario(sc)?)),
     )?;
     summary.skipped = skipped.iter().map(|s| s.id.to_string()).collect();
     Ok(summary)
@@ -178,6 +202,10 @@ pub fn run_scenarios(list: &[Scenario], dir: Option<&Path>) -> Result<Summary, S
 /// The default settings with the scenario's own on top.
 pub fn settings_of(sc: &Scenario) -> Vec<(String, String)> {
     let mut settings = parse_settings(DEFAULT_SETTINGS);
+    // A cnsa scenario starts from the cnsa profile; its own settings may still override it.
+    if sc.topology == Topology::Cnsa {
+        settings.push(("HW_ALGS_PROFILE".to_string(), "cnsa".to_string()));
+    }
     settings.extend(parse_settings(sc.settings));
     settings
 }

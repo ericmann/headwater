@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run demo scenarios over compose, one fresh environment per scenario and one topology up
 # at a time: a `single` scenario on deploy/compose.yaml, a `network` or `compose-only`
-# one on deploy/compose.network.yaml (the third column of `hw demo --list`).
+# one on deploy/compose.network.yaml, a `cnsa` one on deploy/compose.cnsa.yaml (the third
+# column of `hw demo --list`). A scenario with deploy/scenarios/<id>.compose.yaml adds that
+# file after its topology file.
 #   ./scripts/demo.sh <id>... | all
 # Exits 0 only if at least one scenario ran and every one passed; otherwise with the
 # first failing demo status (or 1). Values in the host environment override the
@@ -21,6 +23,7 @@ export HW_PC_PORT="${HW_PC_PORT-}"
 
 compose_file="deploy/compose.yaml"
 network_file="deploy/compose.network.yaml"
+cnsa_file="deploy/compose.cnsa.yaml"
 # The compose file of the cycle that is up.
 cycle_file="$compose_file"
 scenario_dir="deploy/scenarios"
@@ -37,7 +40,12 @@ fi
 # Flags shared by every compose call of one cycle.
 compose_args() {
   local id="${1:-}"
-  local args=(-p "$project" -f "$cycle_file" --env-file "$scenario_dir/default.env")
+  local args=(-p "$project" -f "$cycle_file")
+  # A scenario that changes the topology adds its own file after the topology file.
+  if [ -n "$id" ] && [ -f "$scenario_dir/$id.compose.yaml" ]; then
+    args+=(-f "$scenario_dir/$id.compose.yaml")
+  fi
+  args+=(--env-file "$scenario_dir/default.env")
   if [ -n "$id" ] && [ -f "$scenario_dir/$id.env" ]; then
     args+=(--env-file "$scenario_dir/$id.env")
   fi
@@ -110,6 +118,7 @@ for id in "${selected[@]}"; do
   case "${topology[$id]:-single}" in
     single) cycle_file="$compose_file" ;;
     network | compose-only) cycle_file="$network_file" ;;
+    cnsa) cycle_file="$cnsa_file" ;;
     *)
       echo "demo: $id: unknown topology ${topology[$id]}" >&2
       exit 1

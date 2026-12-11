@@ -27,7 +27,17 @@ The domain's genesis record, which a participant fetches once at start-up.
 |---|---|---|
 | response body | `application/octet-stream` | the canonical `Genesis` |
 
-Status: `200`.
+Status: `200` on a domain with a version-1 genesis, `404` on a domain with a version-2 genesis (fetch `GET /v1/genesis2`).
+
+### GET /v1/genesis2
+
+The domain's genesis record when it is a version-2 genesis (PROTO 12): the algorithms the domain accepts are named in it. A participant asks this route first and falls back to `GET /v1/genesis`.
+
+| Part | Type | Meaning |
+|---|---|---|
+| response body | `application/octet-stream` | the canonical `Genesis2` |
+
+Status: `200` on a domain with a version-2 genesis, `404` on a domain with a version-1 genesis.
 
 ### POST /v1/submit
 
@@ -35,12 +45,16 @@ Queue one envelope for ordering.
 
 | Part | Type | Required | Meaning |
 |---|---|---|---|
-| request body | bytes | required | the canonical `Envelope`; or, when the `Content-Type` is `application/x-hw-sealed`, a sealed box that the ordering service opens first |
-| `Content-Type` header | text | optional | `application/x-hw-sealed` for a sealed body; anything else is read as a plain envelope |
+| request body | bytes | required | the canonical `Envelope`; or, for a sealed content type, a sealed box that the ordering service opens first |
+| `Content-Type` header | text | optional | `application/x-hw-sealed` for a `Sealed` (the form of a version-1 genesis), `application/x-hw-sealed2` for a `Sealed2` (the form of a version-2 genesis); matched exactly, and anything else is read as a plain envelope |
 | response body | `application/octet-stream` | | a 16-byte big-endian receipt counter |
 
-Status: `202` queued; `400` with the rejection code as the body (for example `E_MALFORMED`) when the
-bytes do not decode, or do not open.
+A domain accepts only the sealed form of its own genesis version: a `Sealed` sent to a version-2
+domain, a `Sealed2` sent to a version-1 domain, and a `Sealed2` whose algorithm is not the
+domain's sealing row are refused before ordering with `E_ALGORITHM`, and no entry is made for them.
+
+Status: `202` queued; `400` with the rejection code as the body (`E_ALGORITHM` for a sealed form
+the domain does not take, `E_MALFORMED` when the bytes do not decode or do not open).
 
 ### GET /v1/batches
 
@@ -106,6 +120,7 @@ Create a party: generate its root key, register it, and return its id.
 | Part | Type | Required | Meaning |
 |---|---|---|---|
 | `label` | string | required | a human label carried in the registration |
+| `root_alg` | string | optional | the root algorithm by its name, resolved in the root role (`slh-dsa-sha2-128s`, `ml-dsa-65`, `ml-dsa-87`); default `algs.root`. An algorithm the domain does not accept is sent as given and the ledger answers `E_ALGORITHM` |
 | response `party_id` | string | | the new party's id |
 
 Status: `200`; `400` for a missing or malformed field; `502` when the sequencer cannot be reached;
@@ -120,7 +135,7 @@ Create lanes for a party: each is a delegation signed by the party's root key an
 | `kind` | string | optional | `chain` (default) or `static` |
 | `count` | integer | optional | how many lanes; default 1 |
 | `scope` | object | optional | what the lane may do: `templates` (list of template names, empty for any) and `max_amount` (integer, optional); default unrestricted |
-| `alg` | string | optional | the lane algorithm by its name (`p256`, `ed25519`, `ml-dsa-44`); default from the configuration |
+| `alg` | string | optional | the lane algorithm by its name, resolved in the lane's role (`p256`, `ed25519`, `p384` for `chain`; `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` for `static`); default from the configuration |
 | `not_before` | integer | optional | first record time the lane is valid at; default now |
 | `not_after` | integer | optional | last record time the lane is valid at; default now plus the lane lifetime |
 | `supersedes` | string | optional | the id of a delegation this one replaces, which it revokes once ordered |
@@ -241,6 +256,10 @@ The participant's height and the digest of its contract store.
 |---|---|---|
 | `height` | integer | the last batch height it has replayed |
 | `state_digest` | string | the contract-store digest after that batch, hex |
+| `genesis_version` | integer | `1` or `2`: the version of the domain's genesis |
+| `algorithms` | object | `root`, `chain` and `static`: the names of the accepted algorithms; `ordering`, `governance` and `seal`: the names the genesis fixes |
+| `retirements` | array | one `{ "alg", "at", "retired" }` per algorithm with a retirement time; `retired` is true when `at` is not after the last record time this participant has applied |
+| `quantum_day_effective` | boolean | whether every accepted classical algorithm is retired at that record time (true from genesis when the domain accepts none) |
 
 Status: `200`.
 
@@ -267,6 +286,7 @@ The links the named domain records, one object per peer.
 | `ordering_pk` | string | the ordering key the link records for the peer, hex |
 | `inbound` | string | `any`, or `pq-only` when only post-quantum moves are accepted |
 | `active` | boolean | whether the link is in force |
+| `ordering_alg` | string | the name of the algorithm the peer's attestations are made under |
 
 `200` with the array; `400` when the domain is not named and several are followed.
 

@@ -8,20 +8,20 @@ use crate::escrow::{Escrow, EscrowSink};
 use crate::keystore::Keystore;
 use crate::lanes::{LaneLocal, Pending, ReanchorLog, Resign};
 use crate::link::SequencerLink;
-use hw_crypto::registry::{root_scheme, seal};
-use hw_ledger::build::{new_registration, party_of};
+use hw_crypto::registry::root_scheme;
+use hw_ledger::build::{new_registration, party_of, seal_for};
 use hw_ledger::evidence::try_evidence;
 use hw_ledger::hashes::{delegation_id, party_id};
-use hw_ledger::state::genesis_state;
+use hw_ledger::state::genesis_state_of;
 use hw_ledger::{Applier, Canonical, Divergence, State, verify_and_replay_with};
 use hw_sequencer::clock::Clock;
 use hw_sequencer::log::{BatchLog, read_batches};
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::batch::{Batch, BatchHeader, Evidence};
 use hw_types::canon::{from_bytes, to_bytes};
 use hw_types::config::Config;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis, Genesis2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{Command, Envelope};
 use hw_types::reject::Outcome;
@@ -114,7 +114,7 @@ pub struct Participant {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) entropy: Entropy,
     pub(crate) keystore: Keystore,
-    pub(crate) genesis: Genesis,
+    pub(crate) genesis: DomainGenesis,
     pub(crate) state: State,
     batches: Vec<Batch>,
     log: Option<BatchLog>,
@@ -134,6 +134,20 @@ pub struct Participant {
     pub(crate) held: Vec<Vec<u8>>,
     delegation_times: BTreeMap<DelegationId, u64>,
     applier: Arc<dyn Applier>,
+}
+
+/// The genesis a link served, of the version it says (D11).
+pub(crate) fn decode_genesis(version: u8, bytes: &[u8]) -> Result<DomainGenesis, NodeError> {
+    let undecodable = |e| NodeError::Local(format!("undecodable genesis: {e:?}"));
+    match version {
+        1 => from_bytes::<Genesis>(bytes, u32::MAX)
+            .map(DomainGenesis::V1)
+            .map_err(undecodable),
+        2 => from_bytes::<Genesis2>(bytes, u32::MAX)
+            .map(DomainGenesis::V2)
+            .map_err(undecodable),
+        v => Err(NodeError::Local(format!("unknown genesis version {v}"))),
+    }
 }
 
 impl Participant {
@@ -188,10 +202,10 @@ impl Participant {
             domain_dir,
             data_dir,
         } = parts;
-        let bytes = link.genesis().map_err(NodeError::Link)?;
-        let genesis: Genesis = from_bytes(&bytes, u32::MAX)
-            .map_err(|e| NodeError::Local(format!("undecodable genesis: {e:?}")))?;
-        let state = genesis_state(&genesis, &config);
+        let (version, bytes) = link.genesis_versioned().map_err(NodeError::Link)?;
+        let genesis = decode_genesis(version, &bytes)?;
+        let state = genesis_state_of(&genesis, &config)
+            .map_err(|e| NodeError::Local(format!("the domain's genesis is not usable: {e}")))?;
         let mut node = Participant {
             link,
             config,
@@ -248,12 +262,13 @@ impl Participant {
     /// Verify, replay and index one batch. A divergence stops the node for good.
     fn accept(&mut self, batch: Batch) -> Result<(), NodeError> {
         let prev: Option<BatchHeader> = self.batches.last().map(|b| b.header.clone());
+        let ordering_pk = self.state.params.ordering_pk.clone();
         if let Err(d) = verify_and_replay_with(
             &*self.applier,
             &mut self.state,
             prev.as_ref(),
             &batch,
-            &self.genesis.ordering_pk,
+            &ordering_pk,
         ) {
             self.halted = Some(format!("{d}"));
             return Err(NodeError::Divergence(d));
@@ -290,7 +305,10 @@ impl Participant {
                         .entry(party_id(r.root_alg, &r.root_pk))
                         .or_insert(outcome);
                 }
-                Envelope::Revocation(_) | Envelope::QuantumDay(_) | Envelope::DomainLink(_) => {}
+                Envelope::Revocation(_)
+                | Envelope::QuantumDay(_)
+                | Envelope::DomainLink(_)
+                | Envelope::DomainLink2(_) => {}
             }
         }
     }
@@ -336,35 +354,38 @@ impl Participant {
         if !self.config.submit.sealed {
             return self.link.submit(plain, false).map_err(NodeError::Link);
         }
-        let mut eph_sk = [0u8; 32];
-        let mut kem_rnd = [0u8; 32];
-        let mut nonce = [0u8; 12];
-        (self.entropy)(&mut eph_sk);
-        (self.entropy)(&mut kem_rnd);
-        (self.entropy)(&mut nonce);
-        let sealed = seal()
-            .seal(
-                &self.genesis.seal_x25519_pk,
-                &self.genesis.seal_mlkem_pk,
-                plain,
-                &eph_sk,
-                &kem_rnd,
-                &nonce,
-            )
+        // Sealed by the domain's own algorithms: the form follows its genesis version.
+        let (form, body) = seal_for(&self.state.params, plain, &mut *self.entropy)
             .ok_or_else(|| NodeError::Local("sealing failed".into()))?;
-        self.link
-            .submit(&to_bytes(&sealed), true)
-            .map_err(NodeError::Link)
+        self.link.submit_form(&body, form).map_err(NodeError::Link)
     }
 
-    /// Generate a root key, store it, and submit its `PartyRegistration`.
+    /// Generate a root key under `algs.root`, store it, and submit its `PartyRegistration`.
     pub fn create_party(&mut self, label: &str) -> Result<PartyId, NodeError> {
+        self.create_party_with(label, None)
+    }
+
+    /// `create_party` with the root algorithm chosen for this party; `None` is `algs.root`.
+    /// The name is resolved in the root role. An algorithm the domain does not accept is
+    /// sent as given and the ledger answers `E_ALGORITHM` (D15).
+    pub fn create_party_with(
+        &mut self,
+        label: &str,
+        root_alg: Option<AlgId>,
+    ) -> Result<PartyId, NodeError> {
         self.check_running()?;
-        let alg = AlgId::from_name(&self.config.algs.root)
-            .filter(|a| a.is_root())
-            .ok_or_else(|| {
+        let alg = match root_alg {
+            Some(a) => a,
+            None => AlgId::by_role(Role::Root, &self.config.algs.root).ok_or_else(|| {
                 NodeError::Local(format!("unknown root algorithm {}", self.config.algs.root))
-            })?;
+            })?,
+        };
+        if !alg.is_root() {
+            return Err(NodeError::Local(format!(
+                "{} is not a root algorithm",
+                alg.name()
+            )));
+        }
         let scheme = root_scheme(alg)
             .ok_or_else(|| NodeError::Local(format!("no scheme for {}", alg.name())))?;
         let mut seed = vec![0u8; scheme.seed_len()];
@@ -506,8 +527,15 @@ impl Participant {
             })
     }
 
-    pub fn genesis(&self) -> &Genesis {
+    pub fn domain_genesis(&self) -> &DomainGenesis {
         &self.genesis
+    }
+
+    /// The node's state, writable, so a test can put a retirement or a link in front of an
+    /// API route without ordering the records that would make it. Never used by a binary.
+    #[doc(hidden)]
+    pub fn state_mut_for_test(&mut self) -> &mut State {
+        &mut self.state
     }
 
     pub fn state(&self) -> &State {

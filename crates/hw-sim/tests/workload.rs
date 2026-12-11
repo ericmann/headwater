@@ -663,6 +663,7 @@ fn network_runs() -> &'static [RunResult] {
             parties: 3,
             fault_rate_ppm: 0,
             domains: 3,
+            genesis_version: 1,
         };
         let threads: Vec<_> = common::SEEDS
             .iter()
@@ -715,6 +716,7 @@ fn one_domain_workload_emits_no_domain_kind() {
             parties: 3,
             fault_rate_ppm: 0,
             domains: 1,
+            genesis_version: 1,
         };
         let r = run(
             seed,
@@ -822,6 +824,130 @@ fn swap_settle_and_renew_are_emitted_and_predicted() {
         assert!(
             accepted.contains(&kind),
             "{kind:?} never accepted: {accepted:?}"
+        );
+    }
+}
+
+// ---- version 1 is drawn as it was --------------------------------------------------------
+
+/// The steps of a version-1 run, hashed.
+fn steps_of(seed: u64, domains: usize) -> (String, BTreeSet<StepKind>) {
+    let dir = tempfile::tempdir().unwrap();
+    let params = Params {
+        steps: 200,
+        parties: 3,
+        fault_rate_ppm: 0,
+        domains,
+        genesis_version: 1,
+    };
+    let r = run(
+        seed,
+        &params,
+        &Config::default(),
+        Arc::new(Canonical),
+        dir.path(),
+    );
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    let mut seen = Vec::new();
+    for i in &r.intents {
+        seen.extend(format!("{:?}\n", i.step).into_bytes());
+    }
+    let hash = hw_crypto::hash::h("sim-workload", &seen);
+    (
+        hw_types::hexfmt::encode(&hash),
+        r.intents.iter().map(|i| i.kind).collect(),
+    )
+}
+
+#[test]
+fn version_1_workload_is_unchanged() {
+    for (seed, domains, want) in [
+        (
+            34,
+            1,
+            "cf8f3b4db13ab48ae2f17a5fdb0fe3a3f73105ef434aaa36ac4ce6af1053a9ab",
+        ),
+        (
+            55,
+            3,
+            "6c17b4e5ab783d5ecb18ca3a4b9c743c87b73f5c78590ff0319487ad84affad9",
+        ),
+    ] {
+        let (got, kinds) = steps_of(seed, domains);
+        assert_eq!(got, want, "seed {seed}");
+        assert!(kinds.len() > 8, "{kinds:?}");
+    }
+}
+
+// ---- the algorithm kinds, over version-2 runs --------------------------------------------
+
+/// Version-2 runs of the first fixed seeds, on one domain and on three.
+fn v2_runs() -> Vec<RunResult> {
+    let threads: Vec<_> = common::SEEDS
+        .iter()
+        .take(NETWORK_SEEDS)
+        .enumerate()
+        .map(|(i, seed)| {
+            let seed = *seed;
+            std::thread::spawn(move || {
+                let dir = tempfile::tempdir().unwrap();
+                let params = Params {
+                    steps: 200,
+                    parties: 3,
+                    fault_rate_ppm: if i % 2 == 0 { 0 } else { 20_000 },
+                    domains: if i % 4 < 2 { 1 } else { 3 },
+                    genesis_version: 2,
+                };
+                run(
+                    seed,
+                    &params,
+                    &Config::default(),
+                    Arc::new(Canonical),
+                    dir.path(),
+                )
+            })
+        })
+        .collect();
+    threads.into_iter().map(|t| t.join().unwrap()).collect()
+}
+
+#[test]
+fn every_algorithm_kind_is_emitted_over_the_fixed_seeds() {
+    let mut seen = BTreeSet::new();
+    let mut outcomes = BTreeSet::new();
+    for r in v2_runs() {
+        // I7 holds every record and delegation to the oracle's answer.
+        assert!(
+            r.violations.is_empty(),
+            "seed {}: {:?}",
+            r.seed,
+            r.violations
+        );
+        seen.extend(r.intents.iter().map(|i| i.kind));
+        for e in r.batches.iter().flat_map(|b| &b.entries) {
+            let record = match &e.envelope {
+                Envelope::Delegation(_) => "delegation",
+                Envelope::QuantumDay(_) => "record",
+                _ => continue,
+            };
+            outcomes.insert((record, e.outcome().unwrap().to_string()));
+        }
+    }
+    let missing: Vec<StepKind> = StepKind::ALGORITHM
+        .into_iter()
+        .filter(|k| !seen.contains(k))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+    for want in [
+        ("delegation", "Accepted"),
+        ("delegation", "E_ALGORITHM"),
+        ("delegation", "E_QUANTUM_DAY"),
+        ("record", "Accepted"),
+        ("record", "E_DUPLICATE"),
+    ] {
+        assert!(
+            outcomes.contains(&(want.0, want.1.to_string())),
+            "{want:?} never happened: {outcomes:?}"
         );
     }
 }

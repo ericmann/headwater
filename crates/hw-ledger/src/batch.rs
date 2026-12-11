@@ -7,7 +7,7 @@ use crate::digest::state_digest;
 use crate::hashes::{batch_hash, leaf_hash};
 use crate::merkle::merkle_root;
 use crate::state::State;
-use hw_crypto::mldsa::verify_attestation;
+use hw_crypto::registry::verify_attestation;
 use hw_crypto::traits::Attestor;
 use hw_types::batch::{Batch, BatchHeader, Entry};
 use hw_types::records::Envelope;
@@ -158,7 +158,12 @@ pub fn verify_and_replay_with(
     ordering_pk: &[u8],
 ) -> Result<(), Divergence> {
     let h = &batch.header;
-    if !verify_attestation(ordering_pk, &batch_hash(h), &batch.attestation) {
+    if !verify_attestation(
+        state.params.ordering_alg,
+        ordering_pk,
+        &batch_hash(h),
+        &batch.attestation,
+    ) {
         return Err(Divergence::BadAttestation);
     }
     if h.domain != state.domain {

@@ -88,9 +88,9 @@ fn open_fails_on_tampered_ciphertext_nonce_ephemeral_and_kem_ct() {
     let mut b = sealed.clone();
     b.nonce[0] ^= 1;
     let mut c = sealed.clone();
-    c.x25519_ephemeral[0] ^= 1;
+    c.classical_ephemeral[0] ^= 1;
     let mut d = sealed.clone();
-    d.mlkem_ct[0] ^= 1;
+    d.kem_ct[0] ^= 1;
     for t in [a, b, c, d] {
         assert!(HybridSeal.open(&keys, &t).is_none());
     }
@@ -106,15 +106,15 @@ fn open_fails_with_other_recipient_keys() {
 #[test]
 fn open_fails_on_all_zero_x25519_shared_secret() {
     let (keys, mut sealed) = fixture();
-    sealed.x25519_ephemeral = [0u8; 32];
+    sealed.classical_ephemeral = [0u8; 32];
     assert!(HybridSeal.open(&keys, &sealed).is_none());
 }
 
 #[test]
 fn sealed_sizes_match_protocol() {
     let (keys, sealed) = fixture();
-    assert_eq!(sealed.x25519_ephemeral.len(), 32);
-    assert_eq!(sealed.mlkem_ct.len(), 1088);
+    assert_eq!(sealed.classical_ephemeral.len(), 32);
+    assert_eq!(sealed.kem_ct.len(), 1088);
     assert_eq!(sealed.nonce.len(), 12);
     assert_eq!(keys.mlkem_pk.len(), 1184);
     assert_eq!(sealed.ciphertext.len(), b"hello sealed world".len() + 16);

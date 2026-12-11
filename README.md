@@ -23,7 +23,7 @@ inside the image.
 # one ordering service and three participants, running
 docker compose -f deploy/compose.yaml up
 
-# scenarios S1 to S21, each in a fresh environment, with a readable transcript
+# scenarios S1 to S26, each in a fresh environment, with a readable transcript
 ./scripts/demo.sh all
 
 # the benchmarks (about ten minutes); writes docs/bench/RESULTS.md
@@ -93,7 +93,7 @@ docker compose -f deploy/compose.network.yaml down -v
 
 On a p256 lane the unassign is a 367-byte envelope and the assign 4319 bytes, most of which is the source domain's post-quantum attestation. <!-- claim: C-59, C-63, C-65 -->
 
-Through compose on one machine, the median time from submitting an unassign to seeing its assign accepted was 293 ms. <!-- claim: C-81 -->
+Through compose on one machine, the median time from submitting an unassign to seeing its assign accepted was 294 ms. <!-- claim: C-81 -->
 
 One domain sequenced 1050 transactions per second there and three domains 2720 in total; domains on one host share its cores, so this is not a prediction for separate hosts, and none of these is a production number. <!-- claim: C-83, C-85 -->
 
@@ -123,6 +123,29 @@ steps). Its last line is a verdict; the expected one is below.
 - **S19: domains reach quantum day at different times.** A classical move into a domain past its day is refused and recorded as refused, and only then can the source take the contract back; a post-quantum move goes through; each domain's day is its own record and its own time, and the contract store does not change across it.
 - **S20: accumulating authorization, and a proposal that lapses.** Each approval is its own transaction with one signer and an evidence bundle; the proposal has a new contract id after every step; past its expiry it cannot be executed, `Renew` brings it back with no approvals, and the treasury party signs nothing after the treasury exists.
 - **S21: a contract left in transit.** A target that unlinks the source after the unassign leaves the contract active nowhere, and a rejected assign proves nothing the source can act on: `PASS known limitation demonstrated: a contract waits in transit while its target refuses the link`. When the link returns, the same assign is accepted.
+- **S22: the first scenario again, on the larger set.** On a domain whose genesis names the `cnsa` choices, a party with an `ml-dsa-87` root registers, delegates a `p384` lane and creates an `Iou`, every submission sealed: the revealed key, signature and next commitment, the canonical authorization and envelope and the delegation record are printed beside their S1 values, the attestation is checked under the genesis ordering key, and a spent key and a damaged bundle are refused: `PASS the first scenario again, on the larger set`.
+- **S23: a domain accepts only what its genesis names.** On the same domain a hash-based root, a `p256` `Chain` lane and an `ml-dsa-44` `Static` lane are each `E_ALGORITHM`, a sealed submission in the older form is refused before ordering and leaves no entry, and a quantum day naming `p256` is `E_BAD_ARGS`: `PASS a domain accepts only what its genesis names`.
+- **S24: quantum day on the larger set.** Governance retires the one classical algorithm the domain accepts: a submission before the effective time is accepted, a submission and a new delegation on that algorithm after it are `E_QUANTUM_DAY`, the contract-store digest does not change across it, and a transfer from a post-quantum `Static` lane is accepted, with both authorization sizes printed: `PASS quantum day on the larger set`.
+- **S25: sunsetting one curve and keeping another.** On a domain that accepts two `Chain` algorithms, governance retires one, moves the date later and then earlier, and the status shows one pending retirement; after the date the retired algorithm is `E_QUANTUM_DAY` for a submission and a delegation while the other is accepted, the contract-store digest does not change, retiring it again is `E_DUPLICATE`, and once the other is retired too every classical submission is refused and the status reports the quantum day as effective: `PASS sunsetting one curve and keeping another`.
+- **S26: a tributary on one profile, a confluence on another.** Each domain chooses its own algorithms: a contract unassigned on one curve is assigned on another once each domain has linked the other, but a party whose root the confluence does not accept cannot be assigned a contract there, and its registration is `E_ALGORITHM`: `PASS known limitation demonstrated: a root cannot follow its party to a domain that does not accept its algorithm`.
+
+## Profiles
+
+A domain's genesis states which algorithms it accepts, one set for each role: the party root, the `Chain` lane, the `Static` lane, the ordering key, the governance keys and the sealing set. Two named choices exist, and a genesis may name others.
+
+- The `default` profile: hash-based and `ml-dsa-65` roots, `p256` and `ed25519` `Chain` lanes, an `ml-dsa-44` `Static` lane, `ml-dsa-65` ordering and governance keys, and a sealing set of `x25519` with `ml-kem-768`.
+- The `cnsa` profile: `ml-dsa-87` roots, `p384` `Chain` lanes, `ml-dsa-87` `Static` lanes, `ml-dsa-87` ordering and governance keys, and a sealing set of `p384` with `ml-kem-1024`. It follows the CNSA suites' signature and key-establishment choices, and nothing more: the hash is not one of them.
+
+`H` stays `SHA3-256` with 32-byte outputs under every profile. <!-- claim: C-110 -->
+
+What the larger set costs, on the same machine and driver (each number is a median, and none is a production number; the whole comparison is in `docs/bench/RESULTS.md`):
+
+- One transaction's envelope is 351 bytes on a `p256` lane, 399 bytes on a `p384` lane and 4881 bytes on an `ml-dsa-87` `Static` lane. <!-- claim: C-05, C-113, C-116 -->
+- A batch attestation is 4627 bytes on a `cnsa` domain. <!-- claim: C-128 -->
+- End to end, `p384` lanes sequenced about half as many transactions per second as `p256` lanes. <!-- claim: C-155 -->
+- A reassignment's largest record, a `Reclaim` on an `ml-dsa-87` lane, is 24302 bytes. <!-- claim: C-138 -->
+
+A root algorithm a domain does not accept cannot follow its party there. <!-- claim: C-109 -->
 
 ## Limitations
 
@@ -136,6 +159,8 @@ Stated so nobody reads this as more than it is (the protocol's section 13, in su
 - No rotation of a domain's ordering key.
 - No pruning of reassignment bookkeeping.
 - No formal security proof.
+- A hash `H` fixed at 256 bits whatever the profile, so identifiers and commitments do not reach the hash strength the CNSA suites name. <!-- claim: C-110 -->
+- An algorithm sunset on a target domain that does not look at which classical algorithm authorized an unassignment elsewhere (the protocol's section 16). <!-- claim: C-111 -->
 
 Two more limits come from what the scenarios show:
 

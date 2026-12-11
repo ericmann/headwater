@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Smoke test of the compose stack: bring it up, issue an Iou and transfer it with the
 # host's `hw`, and check that all three participants end on the same state digest. Then
-# bring up the network topology and check that each participant follows its domains.
+# bring up the network topology and check that each participant follows its domains. Then
+# bring up the cnsa topology and check that each participant reports the algorithms it read
+# from the genesis.
 #   ./scripts/smoke.sh
 #   HW_BIN=<path to hw>   use this binary instead of building one
 #   SMOKE_POLLS, SMOKE_PAUSE   bound of every wait: tries, and seconds between them
@@ -35,8 +37,14 @@ network() {
   docker compose -p "${base}-smoke-net" -f deploy/compose.network.yaml --env-file "$env_file" "$@"
 }
 
+# The cnsa topology, under a project of its own.
+cnsa() {
+  docker compose -p "${base}-smoke-cnsa" -f deploy/compose.cnsa.yaml --env-file "$env_file" "$@"
+}
+
 started=0
 network_started=0
+cnsa_started=0
 cleanup() {
   local status=$?
   if [ "$started" -eq 1 ]; then
@@ -46,6 +54,10 @@ cleanup() {
   if [ "$network_started" -eq 1 ]; then
     network down -v >&2 || true
     network_started=0
+  fi
+  if [ "$cnsa_started" -eq 1 ]; then
+    cnsa down -v >&2 || true
+    cnsa_started=0
   fi
   exit "$status"
 }
@@ -229,4 +241,43 @@ follows a coop,main
 follows b bank,main
 follows c main
 echo "smoke: the network participants follow coop,main, bank,main and main"
+
+network down -v >&2 || fail "the network did not come down"
+network_started=0
+cnsa_started=1
+cnsa up -d --wait >&2 || fail "the cnsa stack did not become healthy"
+
+# The algorithms the cnsa profile names (PROTO 3), as `hw status` prints them.
+cnsa_facts=(
+  "genesis_version=2"
+  "root_algs=ml-dsa-87"
+  "chain_algs=p384"
+  "static_algs=ml-dsa-87"
+  "ordering_alg=ordering-ml-dsa-87"
+  "governance_alg=governance-ml-dsa-87"
+  "seal_alg=p384+ml-kem-1024"
+)
+
+# reports_cnsa <participant letter>: its status carries every one of the facts.
+reports_cnsa() {
+  local line url out i fact missing=""
+  line="$(cnsa port "participant-$1" 7100)" || fail "no published port for participant-$1"
+  [ -n "$line" ] || fail "no published port for participant-$1"
+  url="http://127.0.0.1:${line##*:}"
+  for ((i = 0; i < polls; i++)); do
+    if out="$("$hw" status --participant "$url" 2>/dev/null)"; then
+      missing=""
+      for fact in "${cnsa_facts[@]}"; do
+        grep -qxF -- "$fact" <<<"$out" || missing="${missing:+$missing, }$fact"
+      done
+      [ -z "$missing" ] && return 0
+    fi
+    sleep "$pause"
+  done
+  fail "participant-$1 does not report: $missing"
+}
+reports_cnsa a
+reports_cnsa b
+reports_cnsa c
+echo "smoke: the cnsa participants report version 2 and the cnsa algorithms"
 echo "smoke: ok"

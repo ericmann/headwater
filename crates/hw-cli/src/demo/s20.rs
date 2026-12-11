@@ -186,7 +186,8 @@ fn try_run(env: &mut dyn DemoEnv, t: &mut Transcript) -> Result<(), String> {
     );
     t.assert_that(
         "S20-E2",
-        is_the_approval && verify_evidence(&evidence, &ordering_pk).is_ok(),
+        is_the_approval
+            && verify_evidence(&evidence, hw_types::alg::V1_ORDERING, &ordering_pk).is_ok(),
         "the evidence bundle for B's approval verifies offline",
     );
 

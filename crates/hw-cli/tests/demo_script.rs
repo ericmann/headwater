@@ -32,6 +32,7 @@ fn checkout() -> Checkout {
     )
     .unwrap();
     std::fs::write(root.join("deploy/compose.yaml"), "services: {}\n").unwrap();
+    std::fs::write(root.join("deploy/compose.cnsa.yaml"), "services: {}\n").unwrap();
     std::fs::write(root.join("deploy/scenarios/default.env"), "# defaults\n").unwrap();
     std::fs::write(
         root.join("deploy/scenarios/S2.env"),
@@ -441,4 +442,58 @@ fn all_runs_in_list_order() {
         .map(|r| format!("S{}", r.split(' ').next().unwrap()))
         .collect();
     assert_eq!(order, ["S1", "S13", "S17", "S20"]);
+}
+
+/// A list with a cnsa scenario and goldens for it.
+const WITH_CNSA: &str = "S1\\tfirst\\tsingle\\nS22\\tcnsa one\\tcnsa\\nS23\\tcnsa two\\tcnsa\\n";
+
+fn run_cnsa(c: &Checkout, ids: &[&str]) -> Output {
+    for id in ["S22", "S23"] {
+        std::fs::write(
+            c.root().join(format!("golden/{id}.txt")),
+            format!("[{id}] normalised\n"),
+        )
+        .unwrap();
+    }
+    c.run(ids, &[("FAKE_SCENARIOS", WITH_CNSA)])
+}
+
+#[test]
+fn cnsa_ids_use_the_cnsa_compose_file() {
+    let c = checkout();
+    let out = run_cnsa(&c, &["S22", "S23"]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    for call in c.calls("up").iter().chain(&c.calls("down")) {
+        assert!(call.contains("-f deploy/compose.cnsa.yaml"), "{call}");
+        assert!(!call.contains("-f deploy/compose.yaml"), "{call}");
+    }
+}
+
+#[test]
+fn an_override_file_follows_the_topology_file() {
+    let c = checkout();
+    std::fs::write(
+        c.root().join("deploy/scenarios/S23.compose.yaml"),
+        "services: {}\n",
+    )
+    .unwrap();
+    let out = run_cnsa(&c, &["S23"]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    for call in c.calls("up") {
+        let topology = call.find("-f deploy/compose.cnsa.yaml").unwrap();
+        let over = call.find("-f deploy/scenarios/S23.compose.yaml").unwrap();
+        assert!(topology < over, "{call}");
+    }
+}
+
+#[test]
+fn no_override_file_no_extra_flag() {
+    let c = checkout();
+    let out = run_cnsa(&c, &["S22"]);
+    assert_eq!(code(&out), 0, "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        c.log()
+            .iter()
+            .all(|l| !l.contains(".compose.yaml -f") && !l.contains("scenarios/S22.compose"))
+    );
 }

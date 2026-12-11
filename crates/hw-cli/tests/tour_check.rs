@@ -244,9 +244,9 @@ fn names_scene(problems: &[Problem], scene: &str) -> bool {
 
 #[test]
 fn check_fails_on_an_unknown_claim() {
-    let problems = run_check(&broken("claims = [\"C-02\"]", "claims = [\"C-99\"]"));
+    let problems = run_check(&broken("claims = [\"C-02\"]", "claims = [\"C-999\"]"));
     assert!(names_scene(&problems, "once"), "{problems:?}");
-    assert!(problems.iter().any(|p| p.message.contains("C-99")));
+    assert!(problems.iter().any(|p| p.message.contains("C-999")));
 }
 
 #[test]
@@ -312,13 +312,13 @@ fn check_fails_on_a_missing_protocol_section_and_a_wrong_length() {
 fn the_command_prints_each_problem_and_fails() {
     let dir = tempfile::tempdir().unwrap();
     let bad = dir.path().join("storyboard.toml");
-    std::fs::write(&bad, broken("claims = [\"C-02\"]", "claims = [\"C-99\"]")).unwrap();
+    std::fs::write(&bad, broken("claims = [\"C-02\"]", "claims = [\"C-999\"]")).unwrap();
     let mut out = Vec::new();
     let result =
         hw_cli::commands::tour_check(&bad, &root().join("docs/CLAIMS.md"), &root(), &mut out);
     let text = String::from_utf8(out).unwrap();
     assert!(result.is_err());
-    assert!(text.contains("once: unknown claim C-99"), "{text}");
+    assert!(text.contains("once: unknown claim C-999"), "{text}");
     let mut out = Vec::new();
     hw_cli::commands::tour_check(
         &root().join("docs/video/storyboard.toml"),
@@ -352,9 +352,32 @@ fn the_key_grammar_agrees_with_the_benchmark_key_module() {
             "evidence_1_bytes": 1, "evidence_16_bytes": 1, "evidence_256_bytes": 1,
             "assign_bytes": 1, "reclaim_bytes": 1, "assign_attestation_share_ppm": 1
         }],
+        "kem": [{ "kind": "kem", "scheme": "s", "encapsulate_us": 1, "decapsulate_us": 2 }],
+        "cnsa_inprocess": [{ "profile": "cnsa", "mode": "m", "apply_per_second": 1 }],
+        "static_lane_sizes": [{ "mode": "m", "authorization_bytes": 1, "core_bytes": 2, "envelope_bytes": 3 }],
+        "cnsa_sizes": [{ "profile": "cnsa", "mode": "m", "authorization_bytes": 1, "core_bytes": 2, "envelope_bytes": 3 }],
+        "cnsa_totals": [{
+            "profile": "cnsa", "attestation_bytes": 1, "sealed2_overhead_bytes": 1,
+            "evidence_bytes": 1, "genesis2_bytes": 1
+        }],
+        "cnsa_reassign_sizes": [{
+            "profile": "cnsa", "lane": "l", "domain_link_bytes": 1, "unassign_bytes": 1,
+            "evidence_1_bytes": 1, "evidence_16_bytes": 1, "evidence_256_bytes": 1,
+            "assign_bytes": 1, "reclaim_bytes": 1, "assign_attestation_share_ppm": 1
+        }],
     });
     let keys = hw_cli::benchkeys::numeric_keys(&results);
     assert!(keys.len() >= 20, "{keys:?}");
+    // The `cnsa` keys have the profile as one more segment.
+    for key in [
+        "sizes.cnsa.m.core_bytes",
+        "sizes.cnsa.attestation_bytes",
+        "reassign_sizes.cnsa.l.reclaim_bytes",
+        "primitives.kem.s.encapsulate_us",
+        "inprocess.cnsa.m.apply_per_second",
+    ] {
+        assert!(keys.iter().any(|k| k == key), "{key}");
+    }
     for key in &keys {
         assert!(bench_key_in_grammar(key), "{key}");
         assert!(hw_cli::benchkeys::lookup(&results, key).is_some(), "{key}");

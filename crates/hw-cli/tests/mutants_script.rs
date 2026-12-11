@@ -361,3 +361,28 @@ fn reassign_scope_mutates_only_the_0_3_files() {
         assert!(!run.contains(absent), "{absent} is in {run}");
     }
 }
+
+#[test]
+fn algorithms_scope_mutates_only_the_0_4_files() {
+    let c = checkout();
+    let o = c.run(
+        &[],
+        &[
+            ("FAKE_MUTANTS_VERSION", "x"),
+            ("MUTANTS_SCOPE", "algorithms"),
+        ],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    let run = c.calls().into_iter().find(|l| l.contains(" -o ")).unwrap();
+    for needle in [
+        "-f crates/hw-ledger/src/{quantum_day,identity,links,submission,reassign,state}.rs",
+        "-f crates/hw-types/src/genesis.rs",
+        // Whole files for three of them, single functions of the rest.
+        "--re (quantum_day|identity|links)\\.rs:|(submission|reassign)\\.rs:.*(quantum_day_check|lane_retired|assign)|state\\.rs:.*genesis_state_params|genesis\\.rs:.*(DomainParams|ParamsError|row_of|rows_of)",
+    ] {
+        assert!(run.contains(needle), "{needle} is not in {run}");
+    }
+    for absent in ["**", "canon.rs", "lane_key.rs", "crates/hw-contracts"] {
+        assert!(!run.contains(absent), "{absent} is in {run}");
+    }
+}

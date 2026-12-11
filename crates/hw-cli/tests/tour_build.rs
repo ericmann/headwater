@@ -256,8 +256,8 @@ fn fails_on_an_unknown_claim() {
     let mut f = fixture();
     f.storyboard = f
         .storyboard
-        .replacen("claims = [\"C-02\"]", "claims = [\"C-99\"]", 1);
-    fails_naming(&f, "once", "C-99");
+        .replacen("claims = [\"C-02\"]", "claims = [\"C-999\"]", 1);
+    fails_naming(&f, "once", "C-999");
 }
 
 #[test]

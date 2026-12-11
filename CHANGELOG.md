@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.4.0]
+
+Breaking: yes
+
+- Protocol flight: each domain's genesis names its algorithms (PROTO §3, §4, §9, §11, §12, §14.2, §16); every 0.1 to 0.3 record keeps its encoding; on a version-1 genesis an unlisted algorithm now has a different outcome (see Breaking changes)
+- `scripts/bless-transcripts.sh` refuses S1 to S21 without `--allow-legacy`; the goldens of S13 to S21 are now part of the regression test.
+- Crate decision for the new schemes: `docs/spikes/P0-crypto-crates-0.4.md`.
+- New schemes with known-answer vectors (each with a `SOURCE.toml` entry): P-384 chain lanes, ML-DSA-87 roots, static lanes and attestation, ML-KEM-1024 with AES-256-GCM sealing, and the P-384 lane key derivation of PROTO §4.5.
+- Algorithm rows 9 to 15 in `hw_types::alg` and the `hw_crypto::registry` accessors by role and identifier (`governance_scheme`, `attestor`, `verify_attestation`, `seal2`).
+- Fixtures from the `v0.3.0` tag cover a version-1 genesis, a `DomainLink` and a `Sealed`; those tests are never edited.
+- The goldens of S1 to S21 are protected: the bless script refuses them.
+- Eight configuration keys and profiles: `algs.profile`, `algs.ordering`, `algs.governance`, `algs.seal`, `genesis.version` and the three `genesis.*_algs` lists; the profile is applied first, a key set explicitly wins, and every compose file forwards them.
+- The ordering service writes a version-1 or version-2 genesis from configuration: `genesis2.bin` beside `genesis.bin`, `GET /v1/genesis2`, and a start-up refusal, before it listens, naming the key when the choices cannot be written at the version asked for.
+- `Sealed2` and the refusal of the wrong sealed form: the content types `application/x-hw-sealed` and `application/x-hw-sealed2` are matched exactly and the other form is `E_ALGORITHM`.
+- The participant reads `DomainParams` from either genesis version, seals in the form of that version, and takes a root algorithm per party (`root_alg` on `POST /v1/parties`, `hw party create --root-alg`); lane names resolve in the lane's role.
+- `hw status` prints the genesis version, the accepted algorithms, each retirement and whether the quantum day is effective, and `hw links` prints each peer's ordering algorithm; `GET /v1/health` and `GET /v1/links` carry the same.
+- `hw quantum-day schedule` and `hw governance quantum-day` take `--algs`; `hw evidence verify` infers the attestation algorithm from the key length and takes `--ordering-alg`; `hw link` writes a `DomainLink2` for a version-2 peer.
+- `deploy/compose.cnsa.yaml` and the `cnsa` topology of `scripts/demo.sh`, with `deploy/scenarios/<id>.compose.yaml` overrides.
+- Scenarios S22 to S26, each with assertions, negative controls and a golden transcript; S26 is the mixed-profile network (`deploy/scenarios/S26.compose.yaml`).
+- `scripts/smoke.sh` and `scripts/recovery.sh` also run on the cnsa domain.
+- Measurements of the `cnsa` profile: signature, key-establishment and key-derivation primitives, record and reassignment sizes (gated exactly), in-process validation and end-to-end runs under `inprocess.cnsa.*`, `e2e.cnsa.*` and `sizes.cnsa.*`; two comparison tables (the profiles side by side, and each lane after the quantum day), printed by `hw-bench profiles` and exported by `scripts/evidence.sh`.
+- Re-baseline on the host of this flight (`docs/bench/thresholds.toml`, `docs/bench/RESULTS.md`): three full and three quick runs; the processor name now comes from the host.
+- A `Static` lane asked for by a classical algorithm name resolves again in the participant API (found by the benchmark's classical baseline).
+- Claims C-86 to C-157 cover the 0.4 properties, limitations, sizes and timings; the README gains a Profiles section.
+- API reference and guide: both sealed content types and the `E_ALGORITHM` refusal; a new page on profiles and the algorithm sunset with its flow diagram; the cryptography, identity, quantum-day, limitations, running, verification, code map, paper map and rationale pages and the glossary updated, with confluence and watershed.
+- A standalone figure of the algorithm sunset (`docs/figures/algorithm-sunset.mmd`); the network topology figure labels `main` a confluence.
+- The explainer site under `walkthrough/` catches up with 0.3 and covers 0.4.
+- Mutation pass over the 0.4 ledger and type code (`MUTANTS_SCOPE=algorithms`, `docs/testing/mutants.md`).
+- No algorithm is named outside `hw-crypto` and the algorithm table (a constraint enforces it): code asks for a role, and the version-1 rows are the role-named constants `alg::V1_*`.
+- `Genesis2` states a domain's accepted root, chain and static lane, ordering, governance and sealing rows; both genesis versions are read through one view, `DomainParams`.
+- A new rejection code, `E_ALGORITHM`, the twenty-ninth, appended: an algorithm the genesis does not list, or the wrong sealed form.
+- Each classical algorithm a domain accepts has its own retirement time: a quantum-day record may name one of them (an algorithm sunset). A quantum day is effective once every one is retired. An `Assign` authorized on a lane of a retired algorithm is refused and can be reclaimed.
+- `DomainLink2` links a peer with a version-2 genesis, and evidence from that peer is verified under its ordering algorithm.
+- The simulation runs version-2 worlds with seed-chosen algorithm sets, four new step kinds, invariants I13 and I14 with three sabotaged ledgers, and a third list of 32 seeds (`docs/testing/simulation.md`).
+- A participant no longer picks or re-anchors a lane whose algorithm a sunset has retired.
+
+### Breaking changes
+
+- A registration with a `root_alg` the genesis does not accept, a delegation with an `alg` the genesis does not accept for its kind, and a classical `Static` lane without `bench.allow_classical_static` were `E_MALFORMED` in 0.3 and are `E_ALGORITHM` in 0.4, on a version-1 genesis too.
+- `verify_and_replay` compares recorded outcomes, so a 0.3 batch log that holds such a rejected entry diverges on replay, and the ordering service refuses to restart on it.
+
 ## [0.3.0]
 
 Breaking: yes

@@ -10,14 +10,14 @@ use hw_contracts::proposal::{Action, MemberArg, RenewArg};
 use hw_contracts::swap::SwapArgs;
 use hw_contracts::treasury::{ProposeArgs, TreasuryArgs};
 use hw_crypto::hash::h;
+use hw_types::alg::{self, AlgId};
 use hw_types::batch::Evidence;
 use hw_types::canon::{Decode, Writer, from_bytes};
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, DomainParams, Genesis, Genesis2};
 use hw_types::ids::{ContractId, DelegationId, DomainId, PartyId, ReassignmentId, SubmissionId};
 use hw_types::records::{
-    Authorization, Command, DelegationKind, DomainLink, Envelope, Inbound, LaneStatus, Scope,
-    Submission,
+    Authorization, Command, DelegationKind, Envelope, Inbound, LaneStatus, Scope, Submission,
 };
 use hw_types::reject::{Outcome, Reject};
 use hw_types::tags;
@@ -123,10 +123,13 @@ pub struct Moved {
 
 #[derive(Clone, Debug, Default)]
 pub struct Model {
+    /// What the domain's genesis decides; `None` is the version-1 sets.
+    params: Option<DomainParams>,
     parties: BTreeSet<PartyId>,
     lanes: BTreeMap<DelegationId, ModelLane>,
     contracts: BTreeMap<ContractId, ModelContract>,
-    quantum_day: Option<u64>,
+    /// PROTO 9: each classical algorithm's retirement time, by identifier byte.
+    retirement: BTreeMap<u8, u64>,
     issued: BTreeMap<PartyId, u64>,
     redeemed: BTreeMap<PartyId, u64>,
     last_record_time: u64,
@@ -157,14 +160,51 @@ pub fn domain_id(genesis: &Genesis) -> DomainId {
     w.str(&genesis.domain_label)
         .u8(genesis.ordering_alg)
         .bytes(&genesis.ordering_pk)
-        .array(&genesis.seal_x25519_pk)
-        .bytes(&genesis.seal_mlkem_pk)
+        .array(&genesis.seal_classical_pk)
+        .bytes(&genesis.seal_kem_pk)
         .count(genesis.governance.len());
     for member in &genesis.governance {
         w.bytes(member);
     }
     w.u32(genesis.threshold).u64(genesis.created_at);
     DomainId(h(tags::DOMAIN, &w.finish()))
+}
+
+/// `H("hw/domain/v2", canonical Genesis2)`.
+pub fn domain_id_v2(genesis: &Genesis2) -> DomainId {
+    let mut w = Writer::new();
+    w.str(&genesis.domain_label)
+        .u8(genesis.ordering_alg)
+        .bytes(&genesis.ordering_pk)
+        .u8(genesis.seal_alg)
+        .bytes(&genesis.seal_classical_pk)
+        .bytes(&genesis.seal_kem_pk)
+        .u8(genesis.governance_alg)
+        .count(genesis.governance.len());
+    for member in &genesis.governance {
+        w.bytes(member);
+    }
+    w.u32(genesis.threshold);
+    for list in [
+        &genesis.root_algs,
+        &genesis.chain_algs,
+        &genesis.static_algs,
+    ] {
+        w.count(list.len());
+        for alg in list {
+            w.u8(*alg);
+        }
+    }
+    w.u64(genesis.created_at);
+    DomainId(h(tags::DOMAIN_V2, &w.finish()))
+}
+
+/// The domain identifier of a genesis of either version.
+pub fn genesis_domain_id(genesis: &DomainGenesis) -> DomainId {
+    match genesis {
+        DomainGenesis::V1(g) => domain_id(g),
+        DomainGenesis::V2(g) => domain_id_v2(g),
+    }
 }
 
 /// PROTO 15: `H("hw/contract/v1", canonical Contract)`, fields in the order PROTO 10
@@ -226,6 +266,31 @@ impl Model {
         Model::default()
     }
 
+    /// The model of a domain from its genesis bytes, as a participant learns them: the
+    /// version beside the canonical bytes, decoded, and read through `DomainParams`.
+    pub fn for_genesis(version: u8, bytes: &[u8]) -> Result<Model, String> {
+        let genesis = match version {
+            1 => decode::<Genesis>(bytes).map(DomainGenesis::V1),
+            2 => decode::<Genesis2>(bytes).map(DomainGenesis::V2),
+            v => return Err(format!("unknown genesis version {v}")),
+        }
+        .ok_or("undecodable genesis")?;
+        Ok(Model {
+            params: Some(genesis.params().map_err(|e| e.to_string())?),
+            ..Model::default()
+        })
+    }
+
+    pub fn params(&self) -> Option<&DomainParams> {
+        self.params.as_ref()
+    }
+
+    /// Whether the domain accepts any classical algorithm, so that there are `Chain`
+    /// lanes to open and a quantum day to schedule.
+    pub fn has_classical_algs(&self) -> bool {
+        !self.classical_algs().is_empty()
+    }
+
     /// Apply the state effect PROTO gives one sequenced entry.
     pub fn observe(&mut self, record_time: u64, envelope: &Envelope, outcome: Outcome) {
         self.last_record_time = record_time;
@@ -272,9 +337,24 @@ impl Model {
                 }
             }
             Envelope::QuantumDay(q) if accepted => {
-                self.quantum_day = Some(q.effective_record_time);
+                for alg in &q.affected {
+                    self.retirement.insert(*alg, q.effective_record_time);
+                }
             }
-            Envelope::DomainLink(l) if accepted => self.observe_link(l),
+            Envelope::DomainLink(l) if accepted => self.observe_link(
+                domain_id(&l.peer_genesis),
+                &l.peer_genesis.ordering_pk,
+                l.inbound,
+                l.active,
+                l.nonce,
+            ),
+            Envelope::DomainLink2(l) if accepted => self.observe_link(
+                domain_id_v2(&l.peer_genesis),
+                &l.peer_genesis.ordering_pk,
+                l.inbound,
+                l.active,
+                l.nonce,
+            ),
             Envelope::Submission(s) => self.observe_submission(record_time, s, outcome),
             _ => {}
         }
@@ -282,20 +362,26 @@ impl Model {
 
     /// PROTO 14.2: an accepted record replaces the peer's entry; an unlinking one keeps
     /// the ordering key.
-    fn observe_link(&mut self, l: &DomainLink) {
-        let peer = domain_id(&l.peer_genesis);
+    fn observe_link(
+        &mut self,
+        peer: DomainId,
+        ordering_pk: &[u8],
+        inbound: Inbound,
+        active: bool,
+        nonce: [u8; 16],
+    ) {
         let mut nonces = self
             .links
             .remove(&peer)
             .map(|link| link.nonces)
             .unwrap_or_default();
-        nonces.insert(l.nonce);
+        nonces.insert(nonce);
         self.links.insert(
             peer,
             ModelLink {
-                ordering_pk: l.peer_genesis.ordering_pk.clone(),
-                inbound: l.inbound,
-                active: l.active,
+                ordering_pk: ordering_pk.to_vec(),
+                inbound,
+                active,
                 nonces,
             },
         );
@@ -758,20 +844,57 @@ impl Model {
             .collect()
     }
 
-    /// The effective time of the accepted quantum day, whether or not it has come.
+    /// The classical algorithms the domain accepts: what a quantum day retires.
+    pub fn classical_algs(&self) -> Vec<AlgId> {
+        match &self.params {
+            Some(p) => p.classical_algs(),
+            None => alg::V1_CHAIN_ALGS.to_vec(),
+        }
+    }
+
+    /// The retirement time of `alg`, pending or past.
+    pub fn retirement_time(&self, alg: u8) -> Option<u64> {
+        self.retirement.get(&alg).copied()
+    }
+
+    /// Whether `alg` is retired at `t` (PROTO 9).
+    pub fn retired_at(&self, alg: u8, t: u64) -> bool {
+        self.retirement_time(alg).is_some_and(|r| r <= t)
+    }
+
+    /// Whether any algorithm has a retirement time, pending or past.
+    pub fn retirement_scheduled(&self) -> bool {
+        !self.retirement.is_empty()
+    }
+
+    /// Whether some retirement time is within `guard` of `now`, so that a record time
+    /// decides which side of it a command falls.
+    pub fn retirement_near(&self, now: u64, guard: u64) -> bool {
+        self.retirement.values().any(|t| t.abs_diff(now) <= guard)
+    }
+
+    /// The time from which a quantum day is in force, whether or not it has come: the
+    /// latest retirement time, once every accepted classical algorithm has one.
     pub fn quantum_day(&self) -> Option<u64> {
-        self.quantum_day
+        let times: Option<Vec<u64>> = self
+            .classical_algs()
+            .into_iter()
+            .map(|a| self.retirement_time(a.to_u8()))
+            .collect();
+        times?.into_iter().max()
     }
 
-    /// A quantum day is effective at `t` when an accepted record's time is at or before it.
+    /// A quantum day is effective at `t` when every classical algorithm the domain
+    /// accepts is retired at `t`, and always on a domain that accepts none (PROTO 9).
     pub fn quantum_day_effective_at(&self, t: u64) -> bool {
-        self.quantum_day.is_some_and(|day| day <= t)
+        self.classical_algs()
+            .into_iter()
+            .all(|a| self.retired_at(a.to_u8(), t))
     }
 
-    /// An accepted quantum day whose time has not come at the last observed record time.
+    /// An accepted retirement whose time has not come at the last observed record time.
     pub fn quantum_day_pending(&self) -> bool {
-        self.quantum_day
-            .is_some_and(|day| day > self.last_record_time)
+        self.retirement.values().any(|t| *t > self.last_record_time)
     }
 
     pub fn last_record_time(&self) -> u64 {

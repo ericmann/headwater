@@ -2,22 +2,22 @@
 
 //! Governance keys and quantum-day scheduling (SPEC 6.6, PROTO 9).
 //!
-//! `hw governance init` writes `member-<i>.key` (the 32-byte ML-DSA-65 seed, mode
+//! `hw governance init` writes `member-<i>.key` (the 32-byte governance seed, mode
 //! 0600) and `member-<i>.pub` (the raw public key) for each member, and the
 //! threshold as text. `hw quantum-day schedule` signs a `QuantumDay` record with
 //! chosen members and waits for its outcome in the batch feed.
 
 use crate::commands::CliError;
 use crate::demo::env::{DemoEnv, find_last_entry};
-use hw_crypto::registry::root_scheme;
+use hw_crypto::registry::governance_scheme;
 use hw_crypto::traits::KeyPair;
 use hw_ledger::build::{
-    approve_domain_link, approve_quantum_day, new_domain_link, new_quantum_day,
+    approve_domain_link, approve_domain_link2, approve_quantum_day, new_domain_link,
+    new_domain_link2, new_quantum_day,
 };
-use hw_ledger::hashes::domain_id;
-use hw_types::alg::AlgId;
+use hw_types::alg::{self, AlgId, Role};
 use hw_types::config::Config;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainGenesis, Genesis};
 use hw_types::ids::DomainId;
 use hw_types::records::{Envelope, Inbound};
 use hw_types::reject::{Outcome, Reject};
@@ -44,25 +44,39 @@ fn pub_file(i: u32) -> String {
     format!("member-{i}.pub")
 }
 
-/// The ML-DSA-65 key pair for a member seed.
+/// The governance key pair for a member seed, under the version-1 governance row.
 pub fn member_keypair(seed: &[u8]) -> Result<KeyPair, CliError> {
-    root_scheme(AlgId::MlDsa65)
-        .and_then(|s| s.keygen(seed))
-        .ok_or_else(|| CliError::Usage("governance seed is not a valid ML-DSA-65 seed".into()))
+    member_keypair_for(alg::V1_GOVERNANCE, seed)
 }
 
-/// Generate `members` fresh key pairs from `entropy`: `(seed, key pair)` each.
+/// The governance key pair for a member seed under governance row `row`.
+pub fn member_keypair_for(row: AlgId, seed: &[u8]) -> Result<KeyPair, CliError> {
+    governance_scheme(row)
+        .and_then(|s| s.keygen(seed))
+        .ok_or_else(|| CliError::Usage("governance seed is not a valid governance seed".into()))
+}
+
+/// Generate `members` fresh key pairs from `entropy` under the version-1 governance row.
 pub fn generate_members(
     members: u32,
     entropy: &mut dyn FnMut(&mut [u8]),
 ) -> Result<Vec<(Vec<u8>, KeyPair)>, CliError> {
-    let scheme =
-        root_scheme(AlgId::MlDsa65).ok_or_else(|| CliError::Usage("no ML-DSA-65 scheme".into()))?;
+    generate_members_for(alg::V1_GOVERNANCE, members, entropy)
+}
+
+/// Generate `members` fresh key pairs under governance row `row`: `(seed, key pair)` each.
+pub fn generate_members_for(
+    row: AlgId,
+    members: u32,
+    entropy: &mut dyn FnMut(&mut [u8]),
+) -> Result<Vec<(Vec<u8>, KeyPair)>, CliError> {
+    let scheme = governance_scheme(row)
+        .ok_or_else(|| CliError::Usage("no governance scheme for algs.governance".into()))?;
     (0..members)
         .map(|_| {
             let mut seed = vec![0u8; scheme.seed_len()];
             entropy(&mut seed);
-            let keys = member_keypair(&seed)?;
+            let keys = member_keypair_for(row, &seed)?;
             Ok((seed, keys))
         })
         .collect()
@@ -105,7 +119,13 @@ pub fn init(
         return Ok(());
     }
     std::fs::create_dir_all(out).map_err(|e| io_err("create", out, e))?;
-    for (i, (seed, keys)) in (0u32..).zip(generate_members(members, entropy)?) {
+    let row = AlgId::by_role(Role::Governance, &config.algs.governance).ok_or_else(|| {
+        CliError::Usage(format!(
+            "algs.governance: {:?} is not a governance algorithm",
+            config.algs.governance
+        ))
+    })?;
+    for (i, (seed, keys)) in (0u32..).zip(generate_members_for(row, members, entropy)?) {
         write_new(&out.join(key_file(i)), &seed, 0o600)?;
         write_new(&out.join(pub_file(i)), &keys.pk, 0o644)?;
     }
@@ -131,7 +151,17 @@ pub fn load_members(dir: &Path) -> Result<Vec<KeyPair>, CliError> {
             break;
         }
         let seed = std::fs::read(&path).map_err(|e| io_err("read", &path, e))?;
-        keys.push(member_keypair(&seed)?);
+        // The member's public key file says which governance algorithm the seed is for.
+        let row = std::fs::read(dir.join(pub_file(i)))
+            .ok()
+            .and_then(|pk| {
+                AlgId::ALL
+                    .iter()
+                    .copied()
+                    .find(|a| a.role() == Role::Governance && a.pk_len() == Some(pk.len()))
+            })
+            .unwrap_or(alg::V1_GOVERNANCE);
+        keys.push(member_keypair_for(row, &seed)?);
     }
     if keys.is_empty() {
         return Err(CliError::Usage(format!(
@@ -171,7 +201,51 @@ pub fn quantum_day_record(
     signers: &[u32],
     nonce: [u8; 16],
 ) -> Result<Envelope, CliError> {
-    let affected = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
+    let affected = alg::V1_CHAIN_ALGS.map(AlgId::to_u8).to_vec();
+    quantum_day_record_for(domain, keys, effective, signers, nonce, affected)
+}
+
+/// `--algs`: comma-separated names resolved in the `Chain` lane role, or decimal
+/// identifiers, as the identifiers a `QuantumDay` names (PROTO 9).
+pub fn parse_algs(list: &str) -> Result<Vec<u8>, CliError> {
+    let mut out = Vec::new();
+    for part in list.split(',').map(str::trim) {
+        let id = match part.parse::<u8>() {
+            Ok(n) => n,
+            Err(_) => AlgId::by_role(Role::ChainLane, part)
+                .map(AlgId::to_u8)
+                .ok_or_else(|| {
+                    CliError::Usage(format!("--algs: {part:?} is not a chain lane algorithm"))
+                })?,
+        };
+        out.push(id);
+    }
+    if out.is_empty() {
+        return Err(CliError::Usage("--algs names no algorithm".into()));
+    }
+    Ok(out)
+}
+
+/// The identifiers a quantum day names when `--algs` is not given: every classical
+/// algorithm the domain's genesis accepts (on a version-1 genesis, its two
+/// classical lane algorithms).
+pub fn default_affected(genesis: &DomainGenesis) -> Result<Vec<u8>, CliError> {
+    let params = genesis
+        .params()
+        .map_err(|e| CliError::Usage(format!("the domain's genesis is not usable: {e}")))?;
+    Ok(params.classical_algs().iter().map(|a| a.to_u8()).collect())
+}
+
+/// A `QuantumDay` naming `affected`, approved by `signers` with each member's own
+/// governance algorithm.
+pub fn quantum_day_record_for(
+    domain: DomainId,
+    keys: &[KeyPair],
+    effective: u64,
+    signers: &[u32],
+    nonce: [u8; 16],
+    affected: Vec<u8>,
+) -> Result<Envelope, CliError> {
     let mut approvals = Vec::new();
     for m in signers {
         approvals.push(approve_quantum_day(
@@ -206,6 +280,32 @@ pub fn domain_link_record(
     Ok(Envelope::DomainLink(link))
 }
 
+/// The link record for a peer of either genesis version: a `DomainLink` for a version-1
+/// genesis, a `DomainLink2` for a version-2 one, approved with `domain`'s governance
+/// algorithm.
+pub fn domain_link_record_any(
+    domain: DomainId,
+    peer: DomainGenesis,
+    inbound: Inbound,
+    active: bool,
+    nonce: [u8; 16],
+    keys: &[KeyPair],
+    signers: &[u32],
+) -> Result<Envelope, CliError> {
+    match peer {
+        DomainGenesis::V1(g) => {
+            domain_link_record(domain, g, inbound, active, nonce, keys, signers)
+        }
+        DomainGenesis::V2(g) => {
+            let mut link = new_domain_link2(domain, g, inbound, active, nonce);
+            for m in signers {
+                approve_domain_link2(&mut link, *m, member(keys, *m)?);
+            }
+            Ok(Envelope::DomainLink2(link))
+        }
+    }
+}
+
 /// The envelope for a quantum day of the demo environment's domain.
 pub fn quantum_day_envelope(
     env: &mut dyn DemoEnv,
@@ -214,7 +314,32 @@ pub fn quantum_day_envelope(
     signers: &[u32],
     nonce: [u8; 16],
 ) -> Result<Envelope, CliError> {
-    quantum_day_record(domain_id(&env.genesis()), keys, effective, signers, nonce)
+    quantum_day_envelope_for(env, keys, effective, signers, nonce, None)
+}
+
+/// `quantum_day_envelope` naming `affected`; `None` names every classical algorithm the
+/// environment's domain accepts (on a version-1 genesis, its two classical lane algorithms).
+pub fn quantum_day_envelope_for(
+    env: &mut dyn DemoEnv,
+    keys: &[KeyPair],
+    effective: u64,
+    signers: &[u32],
+    nonce: [u8; 16],
+    affected: Option<Vec<u8>>,
+) -> Result<Envelope, CliError> {
+    let genesis = env.domain_genesis();
+    let affected = match affected {
+        Some(a) => a,
+        None => default_affected(&genesis)?,
+    };
+    quantum_day_record_for(
+        hw_ledger::hashes::genesis_id(&genesis),
+        keys,
+        effective,
+        signers,
+        nonce,
+        affected,
+    )
 }
 
 /// The sequenced outcome of the quantum day with this nonce, with its height and
@@ -239,8 +364,22 @@ pub fn schedule(
     nonce: [u8; 16],
     wait: &mut dyn FnMut(&mut dyn DemoEnv),
 ) -> Outcome {
+    schedule_for(env, keys, effective, signers, nonce, None, wait)
+}
+
+/// `schedule` naming `affected`; `None` names every classical algorithm the domain accepts.
+pub fn schedule_for(
+    env: &mut dyn DemoEnv,
+    keys: &[KeyPair],
+    effective: u64,
+    signers: &[u32],
+    nonce: [u8; 16],
+    affected: Option<Vec<u8>>,
+    wait: &mut dyn FnMut(&mut dyn DemoEnv),
+) -> Outcome {
     let unsequenced = Outcome::Rejected(Reject::Malformed);
-    let Ok(envelope) = quantum_day_envelope(env, keys, effective, signers, nonce) else {
+    let Ok(envelope) = quantum_day_envelope_for(env, keys, effective, signers, nonce, affected)
+    else {
         return unsequenced;
     };
     if env

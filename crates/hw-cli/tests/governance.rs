@@ -254,3 +254,117 @@ async fn quantum_day_domains_exits_nonzero_if_any_record_is_rejected() {
     assert_eq!(times.len(), 2, "{text}");
     assert_eq!(times[0], times[1]);
 }
+
+fn v2_genesis(chain: Vec<u8>, governance: Vec<Vec<u8>>) -> hw_types::genesis::Genesis2 {
+    hw_types::genesis::Genesis2 {
+        domain_label: "v2".into(),
+        ordering_alg: 13,
+        ordering_pk: vec![1],
+        seal_alg: 15,
+        seal_classical_pk: vec![2; 49],
+        seal_kem_pk: vec![3],
+        governance_alg: 14,
+        governance,
+        threshold: 1,
+        root_algs: vec![9],
+        chain_algs: chain,
+        static_algs: vec![12],
+        created_at: 0,
+    }
+}
+
+#[test]
+fn algs_defaults_to_the_domain_classical_algorithms() {
+    use hw_cli::governance::default_affected;
+    use hw_types::alg::AlgId;
+    use hw_types::genesis::DomainGenesis;
+    // The classical algorithms among those the domain accepts, in table order.
+    let g = DomainGenesis::V2(v2_genesis(vec![2, 10], vec![]));
+    assert_eq!(
+        default_affected(&g).unwrap(),
+        vec![AlgId::P256.to_u8(), AlgId::P384.to_u8()]
+    );
+    let only_384 = DomainGenesis::V2(v2_genesis(vec![10], vec![]));
+    assert_eq!(
+        default_affected(&only_384).unwrap(),
+        vec![AlgId::P384.to_u8()]
+    );
+    // A domain that accepts none has nothing to retire.
+    let none = DomainGenesis::V2(v2_genesis(vec![], vec![]));
+    assert!(default_affected(&none).unwrap().is_empty());
+}
+
+#[test]
+fn algs_on_a_v1_domain_default_is_p256_and_ed25519() {
+    use hw_cli::governance::{default_affected, quantum_day_envelope};
+    use hw_types::alg::AlgId;
+    use hw_types::genesis::DomainGenesis;
+    use hw_types::records::Envelope;
+    let mut env = InProcEnv::new(&[]).unwrap();
+    let want = vec![AlgId::P256.to_u8(), AlgId::Ed25519.to_u8()];
+    assert_eq!(
+        default_affected(&DomainGenesis::V1(env.genesis())).unwrap(),
+        want
+    );
+    let keys = hw_cli::governance::load_members(&std::path::PathBuf::from("/nonexistent"))
+        .unwrap_or_default();
+    let Ok(Envelope::QuantumDay(q)) = quantum_day_envelope(&mut env, &keys, 1, &[], [0; 16]) else {
+        panic!("a quantum-day record");
+    };
+    assert_eq!(q.affected, want);
+}
+
+#[test]
+fn algs_accepts_names_and_identifiers() {
+    use hw_cli::governance::parse_algs;
+    assert_eq!(parse_algs("p256,ed25519").unwrap(), vec![2, 3]);
+    assert_eq!(parse_algs("p384").unwrap(), vec![10]);
+    assert_eq!(parse_algs("2, 10").unwrap(), vec![2, 10]);
+    assert_eq!(parse_algs("p256,10").unwrap(), vec![2, 10]);
+    // A name of another role, or no name, is a usage error.
+    for bad in ["ml-dsa-87", "nope", "", "p256,,p384"] {
+        assert!(parse_algs(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn approvals_use_the_domain_governance_algorithm() {
+    use hw_cli::governance::{member_keypair_for, quantum_day_record_for};
+    use hw_ledger::apply;
+    use hw_ledger::hashes::domain_id_v2;
+    use hw_ledger::state::genesis_state_of;
+    use hw_types::alg::AlgId;
+    use hw_types::genesis::DomainGenesis;
+    use hw_types::records::Envelope;
+    // Two members under the 87 governance row; the domain's genesis carries their keys.
+    let keys: Vec<_> = (0..2u8)
+        .map(|i| member_keypair_for(AlgId::GovernanceMlDsa87, &[i + 1; 32]).unwrap())
+        .collect();
+    let genesis = v2_genesis(vec![10], keys.iter().map(|k| k.pk.clone()).collect());
+    let id = domain_id_v2(&genesis);
+    let config = Config::default();
+    let mut state = genesis_state_of(&DomainGenesis::V2(genesis), &config).unwrap();
+    let t = 100;
+    let effective = t + config.quantum_day.min_notice_ms * 1000 + 1;
+    let Envelope::QuantumDay(q) = quantum_day_record_for(
+        id,
+        &keys,
+        effective,
+        &[0],
+        [1; 16],
+        vec![AlgId::P384.to_u8()],
+    )
+    .unwrap() else {
+        panic!("a quantum-day record");
+    };
+    // The approval is an ml-dsa-87 signature: the ledger accepts it under the genesis row.
+    assert_eq!(
+        q.approvals[0].sig.len(),
+        AlgId::GovernanceMlDsa87.sig_len().unwrap()
+    );
+    assert_eq!(
+        apply(&mut state, t, &Envelope::QuantumDay(q)),
+        hw_types::reject::Outcome::Accepted
+    );
+    assert_eq!(state.retirement.get(&AlgId::P384), Some(&effective));
+}

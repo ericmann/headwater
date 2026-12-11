@@ -5,18 +5,19 @@
 
 use crate::hashes::{
     command_hash, contract_digest, delegation_hash, delegation_id, domain_link_hash,
-    party_reg_hash, quantum_day_hash, revocation_hash, tx_hash,
+    domain_link2_hash, party_reg_hash, quantum_day_hash, revocation_hash, tx_hash,
 };
 use hw_crypto::lane_key::{commit, derive_lane_key};
-use hw_crypto::registry::{lane_scheme, root_scheme};
+use hw_crypto::registry::{governance_scheme, lane_scheme, seal, seal2};
 use hw_crypto::traits::{KeyPair, RootScheme};
-use hw_types::alg::AlgId;
+use hw_types::alg::{AlgId, Role};
 use hw_types::batch::Evidence;
+use hw_types::canon::to_bytes;
 use hw_types::contract::Contract;
-use hw_types::genesis::Genesis;
+use hw_types::genesis::{DomainParams, Genesis, Genesis2, SealedForm};
 use hw_types::ids::{DelegationId, DomainId, PartyId, SubmissionId};
 use hw_types::records::{
-    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, Inbound,
+    Approval, Authorization, Command, Delegation, DelegationKind, DomainLink, DomainLink2, Inbound,
     PartyRegistration, QuantumDay, Revocation, Scope, Submission,
 };
 
@@ -256,6 +257,17 @@ pub fn new_quantum_day(
     }
 }
 
+/// The governance scheme a member's key pair belongs to: the governance row whose public
+/// key size the pair has, so one function signs for a domain of either parameter set.
+fn governance_signer(keys: &KeyPair) -> Option<&'static dyn RootScheme> {
+    AlgId::ALL
+        .iter()
+        .copied()
+        .filter(|a| a.role() == Role::Governance)
+        .find(|a| a.pk_len() == Some(keys.pk.len()))
+        .and_then(governance_scheme)
+}
+
 /// One governance member's approval of the record described by the arguments.
 pub fn approve_quantum_day(
     member: u32,
@@ -266,10 +278,54 @@ pub fn approve_quantum_day(
     nonce: [u8; 16],
 ) -> Approval {
     let q = new_quantum_day(domain, effective_record_time, affected, nonce, Vec::new());
-    let sig = root_scheme(AlgId::MlDsa65)
+    let sig = governance_signer(keys)
         .and_then(|s| s.sign(&keys.sk, &quantum_day_hash(&q)))
         .unwrap_or_default();
     Approval { member, sig }
+}
+
+/// Seal canonical envelope bytes for a domain (PROTO 11): a `Sealed` through the version-1
+/// seal for a version-1 domain, a `Sealed2` through the seal row of `params` for a
+/// version-2 domain. The randomness is the caller's `entropy`. `None` when the domain's
+/// sealing keys cannot seal (a malformed key in its genesis).
+pub fn seal_for(
+    params: &DomainParams,
+    envelope_bytes: &[u8],
+    entropy: &mut dyn FnMut(&mut [u8]),
+) -> Option<(SealedForm, Vec<u8>)> {
+    let mut kem_rnd = [0u8; 32];
+    let mut nonce = [0u8; 12];
+    if params.version == 1 {
+        let mut eph_sk = [0u8; 32];
+        entropy(&mut eph_sk);
+        entropy(&mut kem_rnd);
+        entropy(&mut nonce);
+        let classical: [u8; 32] = params.seal_classical_pk.as_slice().try_into().ok()?;
+        let sealed = seal().seal(
+            &classical,
+            &params.seal_kem_pk,
+            envelope_bytes,
+            &eph_sk,
+            &kem_rnd,
+            &nonce,
+        )?;
+        return Some((SealedForm::Sealed, to_bytes(&sealed)));
+    }
+    let scheme = seal2(params.seal_alg)?;
+    // The ephemeral seed is the scheme's seed without the 64 bytes of KEM randomness.
+    let mut eph = vec![0u8; scheme.seed_len().saturating_sub(64)];
+    entropy(&mut eph);
+    entropy(&mut kem_rnd);
+    entropy(&mut nonce);
+    let sealed = scheme.seal(
+        &params.seal_classical_pk,
+        &params.seal_kem_pk,
+        envelope_bytes,
+        &eph,
+        &kem_rnd,
+        &nonce,
+    )?;
+    Some((SealedForm::Sealed2, to_bytes(&sealed)))
 }
 
 /// A link record with no approvals yet (PROTO 14.2).
@@ -290,9 +346,35 @@ pub fn new_domain_link(
     }
 }
 
+/// A `DomainLink2` with no approvals yet (PROTO 14.2).
+pub fn new_domain_link2(
+    domain: DomainId,
+    peer_genesis: Genesis2,
+    inbound: Inbound,
+    active: bool,
+    nonce: [u8; 16],
+) -> DomainLink2 {
+    DomainLink2 {
+        domain,
+        peer_genesis,
+        inbound,
+        active,
+        nonce,
+        approvals: Vec::new(),
+    }
+}
+
+/// Add one governance member's approval to a `DomainLink2`.
+pub fn approve_domain_link2(link: &mut DomainLink2, member: u32, keys: &KeyPair) {
+    let sig = governance_signer(keys)
+        .and_then(|s| s.sign(&keys.sk, &domain_link2_hash(link)))
+        .unwrap_or_default();
+    link.approvals.push(Approval { member, sig });
+}
+
 /// Add one governance member's approval to a link record.
 pub fn approve_domain_link(link: &mut DomainLink, member: u32, keys: &KeyPair) {
-    let sig = root_scheme(AlgId::MlDsa65)
+    let sig = governance_signer(keys)
         .and_then(|s| s.sign(&keys.sk, &domain_link_hash(link)))
         .unwrap_or_default();
     link.approvals.push(Approval { member, sig });

@@ -1,4 +1,5 @@
 # Provenance of the ML-DSA vectors: NIST ACVP-Server, commit 975de31eb83d87039ec88934fdc47d8c312b892d.
+# The mldsa87_* files are ML-DSA-87: keygen group 3, sigGen group 5, sigVer group 5.
 # Regenerate with: python3 -I extract.py --regenerate SOURCE.toml --upstream-dir <dir> --out-dir <dir>
 
 [[file]]
@@ -36,3 +37,30 @@ format = "acvp-mldsa-sigver"
 group = "3"
 ids = [33, 43, 38, 39]
 sha256 = "ae2e5e14eabffece1a68c0812179fd6464aadca416add34b611b9ac2efa883e0"
+
+[[file]]
+name = "mldsa87_keygen.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-DSA-keyGen-FIPS204/internalProjection.json"
+upstream_sha256 = "e67ee6540d40e11506c3c4e3b1f79fc1cefcd49820db99fc61f87cc8ba463baf"
+format = "acvp-mldsa-keygen"
+group = "3"
+ids = [51, 52]
+sha256 = "927093df497864dcc1b37efa0ac456fab5719cfadafe8851c08b47566c2e1a03"
+
+[[file]]
+name = "mldsa87_siggen.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-DSA-sigGen-FIPS204/internalProjection.json"
+upstream_sha256 = "72dcaf5f69853ca267ccd16af9cb40949786aca0fcfbf05d1ebeba132b93af22"
+format = "acvp-mldsa-siggen"
+group = "5"
+ids = [63, 70]
+sha256 = "f6f805dac677436afe159d6309ab0365539abb896cfa4f236895d9e0f543da8a"
+
+[[file]]
+name = "mldsa87_sigver.txt"
+url = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/975de31eb83d87039ec88934fdc47d8c312b892d/gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json"
+upstream_sha256 = "47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a029fdfc26fba55437"
+format = "acvp-mldsa-sigver"
+group = "5"
+ids = [63, 61, 64, 65]
+sha256 = "9a08568f12ce99a438f688531f0fafcfb9757d2428f60c11bbbb854ded3f4106"

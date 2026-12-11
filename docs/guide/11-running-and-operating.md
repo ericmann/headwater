@@ -52,9 +52,9 @@ flowchart LR
 
 The sequencer first runs `hw governance init --if-missing --out /governance` to make the governance keys, then starts. Each participant waits for the sequencer's health check. The participant of party A hosts the treasury party T, so the demonstration has three participants and no fourth. A scenario that needs the adversary starts it with `COMPOSE_PROFILES=adversary` in its env file under `deploy/scenarios/`; `S11` routes the participants through the tap with `HW_PARTICIPANT_SEQUENCER_URL`, and `HW_B_SUBMIT_SEALED` turns sealing off for participant b alone.
 
-That is the single-domain topology. `deploy/compose.network.yaml` is the other one: three ordering services (`coop`, `bank`, `main`), three participants that each follow some of them, and a demo runner holding every domain's governance keys. It is described, with the commands that use it, in `21-running-the-network.md`.
+That is the single-domain topology. `deploy/compose.network.yaml` is the other one: three ordering services (`coop`, `bank`, `main`), three participants that each follow some of them, and a demo runner holding every domain's governance keys. It is described, with the commands that use it, in `21-running-the-network.md`. `deploy/compose.cnsa.yaml` is the third: one ordering service whose genesis is version 2 under the `cnsa` profile (`HW_ALGS_PROFILE` defaults to `cnsa` there), three participants and the demo runner; `scripts/demo.sh` uses it for a scenario that `hw demo --list` marks `cnsa`, and adds `deploy/scenarios/<id>.compose.yaml` after the topology file when that file exists.
 
-`deploy/compose.bench.yaml` adds the one-shot `bench` service and sets `HW_BENCH_ALLOW_CLASSICAL_STATIC` so that the baseline mode with a long-lived classical lane can exist. `deploy/Dockerfile` builds the one image all services share. `deploy/scenarios/` holds `default.env` and one env file per scenario that needs non-default settings (`S2.env`, `S7.env`, `S11.env`, `S12.env`, `S13.env`, `S17.env`). A value in the host environment overrides the env files.
+`deploy/compose.bench.yaml` adds the one-shot `bench` service and sets `HW_BENCH_ALLOW_CLASSICAL_STATIC` so that the baseline mode with a long-lived classical lane can exist. `deploy/Dockerfile` builds the one image all services share. `deploy/scenarios/` holds `default.env` and one env file per scenario that needs non-default settings (`S2.env`, `S7.env`, `S11.env`, `S12.env`, `S13.env`, `S17.env`, `S22.env`, `S25.env`). A value in the host environment overrides the env files.
 
 ## Configuration
 
@@ -62,9 +62,9 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 
 | key | default | meaning |
 |---|---|---|
-| `algs.root` | `slh-dsa-sha2-128s` | The root key algorithm of a new party; the alternative is `ml-dsa-65` |
-| `algs.lane` | `p256` | The classical algorithm of a `Chain` lane; the alternative is `ed25519` |
-| `algs.static_lane` | `ml-dsa-44` | The algorithm of a `Static` lane |
+| `algs.root` | `slh-dsa-sha2-128s` | The root key algorithm of a new party; the others are `ml-dsa-65` and `ml-dsa-87` |
+| `algs.lane` | `p256` | The classical algorithm of a `Chain` lane; the others are `ed25519` and `p384` |
+| `algs.static_lane` | `ml-dsa-44` | The algorithm of a `Static` lane: `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87` |
 | `batch.interval_ms` | `50` | How often the ordering service closes a batch, in milliseconds |
 | `batch.max_entries` | `2000` | The most entries in one batch |
 | `lane.pipeline_depth` | `8` | How many submissions a participant keeps in flight on one lane |
@@ -99,6 +99,24 @@ Every tunable is a key of `hw_types::config::Config`, compiled in with its defau
 | `bench.domain_sweep` | `1,2,3` | The domain counts of the scaling measurement |
 | `bench.reassign_count` | `400` | The round trips of one reassignment measurement |
 | `sim.domains` | `3` | The domains of a simulated network |
+| `algs.profile` | `default` | `default` or `cnsa`: the profile whose PROTO section 3 row is the default of every `algs.*` key and of `genesis.version` and the three `genesis.*` lists. A key set explicitly wins over it. Read before every other key |
+| `algs.ordering` | `ml-dsa-65` | The ordering service's attestation algorithm: `ml-dsa-65` or `ml-dsa-87` |
+| `algs.governance` | `ml-dsa-65` | The algorithm of the governance keys: `ml-dsa-65` or `ml-dsa-87` (which needs a version-2 genesis) |
+| `algs.seal` | `x25519+ml-kem-768` | The sealing algorithm: `x25519+ml-kem-768` or `p384+ml-kem-1024` (which needs a version-2 genesis) |
+| `genesis.version` | `1` | The genesis version an ordering service writes: `1` or `2` |
+| `genesis.root_algs` | `slh-dsa-sha2-128s,ml-dsa-65` | The party-root algorithms a version-2 genesis accepts, as comma-separated names; never empty |
+| `genesis.chain_algs` | `p256,ed25519` | The `Chain` lane algorithms a version-2 genesis accepts; may be empty |
+| `genesis.static_algs` | `ml-dsa-44` | The `Static` lane algorithms a version-2 genesis accepts; never empty |
+
+## Profiles
+
+`algs.profile` is `default` or `cnsa`. The profile is read first and supplies the default of every `algs.*` key and, for `cnsa`, of `genesis.version` and the three `genesis.*` lists; the TOML file and then the `HW_*` variables are applied over it, so a key set explicitly wins. `cnsa` follows the CNSA suites' signature and key-establishment choices; `H` stays SHA3-256 under both profiles (`22-profiles-and-algorithm-sunset.md`). What a running domain accepts is decided by its genesis, which is written once, and not by the configuration of a participant: a participant reads the genesis and signs and seals by it.
+
+The ordering service refuses to start, naming the key, when the configuration cannot make a genesis: for example when `genesis.version` is `1` and an algorithm that needs version 2 is asked for, or when `genesis.root_algs` is empty. It also refuses a data directory that holds both `genesis.bin` and `genesis2.bin`, or whose key files do not match its genesis. The tests are in `crates/hw-sequencer/tests/start_refusal.rs` and `boot.rs`.
+
+`hw status --participant <url>` prints the height and state digest, then `genesis_version`, `root_algs`, `chain_algs`, `static_algs`, `ordering_alg`, `governance_alg` and `seal_alg`, one `retirement=<alg> at=<time> retired=<bool>` line for each algorithm with a retirement time, and `quantum_day_effective`.
+
+An override for one scenario is a compose file `deploy/scenarios/<id>.compose.yaml`, which `scripts/demo.sh` adds after the topology file when it exists: `deploy/scenarios/S26.compose.yaml` gives each ordering service of the network its own algorithms. S22 and S25 set their keys in `deploy/scenarios/S22.env` and `S25.env`, S25 on the `default` profile with `HW_GENESIS_VERSION=2` and `HW_GENESIS_CHAIN_ALGS=p256,p384`. `scripts/smoke.sh` also brings up `deploy/compose.cnsa.yaml` and checks that each participant reports version 2 and the `cnsa` algorithms, and `scripts/recovery.sh` restarts a participant on it and compares the state digests.
 
 Three debug switches share the `HW_` prefix and are not keys: `HW_DEBUG_QUEUE` makes the sequencer's pre-ordering queue readable and writable (`1` in `deploy/scenarios/S12.env` and nowhere else), `HW_DEBUG_DROP` makes a participant drop a submission it signed, which scenario S7 uses, and `HW_DEBUG_REASSIGN_PAUSE` makes a participant exit with status 75 after an unassign it started (`1` in `deploy/scenarios/S17.env` and nowhere else).
 
@@ -112,8 +130,9 @@ The three services and the tap, each linked to its entry in `docs/api.md`, which
 
 The ordering service:
 
-- [`GET /v1/genesis`](../api.md#get-v1genesis)
-- [`POST /v1/submit`](../api.md#post-v1submit)
+- [`GET /v1/genesis`](../api.md#get-v1genesis) serves a version-1 genesis and answers `404` on a version-2 domain
+- [`GET /v1/genesis2`](../api.md#get-v1genesis2) serves a version-2 genesis and answers `404` on a version-1 domain
+- [`POST /v1/submit`](../api.md#post-v1submit) takes a plain envelope, a `Sealed` with content type `application/x-hw-sealed` on a version-1 domain, or a `Sealed2` with `application/x-hw-sealed2` on a version-2 domain; the content type is matched exactly and the other form is refused with `E_ALGORITHM`
 - [`GET /v1/batches`](../api.md#get-v1batches)
 - [`GET /v1/health`](../api.md#get-v1health)
 - [`GET /debug/queue`](../api.md#get-debugqueue), only with `HW_DEBUG_QUEUE`
@@ -121,7 +140,7 @@ The ordering service:
 
 A participant:
 
-- [`POST /v1/parties`](../api.md#post-v1parties)
+- [`POST /v1/parties`](../api.md#post-v1parties) takes the optional `root_alg`; `hw party create --root-alg <name>` sends it
 - [`POST /v1/parties/{id}/lanes`](../api.md#post-v1partiesidlanes)
 - [`GET /v1/parties/{id}/lanes`](../api.md#get-v1partiesidlanes)
 - [`POST /v1/parties/{id}/revoke`](../api.md#post-v1partiesidrevoke)
@@ -169,24 +188,24 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 | `hw iou transfer` | Transfers an `Iou` to a new owner |
 | `hw iou redeem` | Redeems an `Iou` |
 | `hw evidence fetch` | Writes the evidence bundle of a sequenced submission to a file |
-| `hw evidence verify` | Verifies an evidence bundle offline against `--ordering-pk` and nothing else |
+| `hw evidence verify` | Verifies an evidence bundle offline against `--ordering-pk` and nothing else; the attestation algorithm is the ordering row whose public key has the length of that key, and `--ordering-alg <name>` overrides it (a key of no row's length is a usage error, exit 2) |
 | `hw treasury create` | One submission authorized by the treasury party and every member creates a `Treasury` |
 | `hw treasury propose` | A member proposes an action |
 | `hw treasury approve` | A member approves a proposal |
 | `hw treasury execute` | A member executes a proposal that has enough approvals |
 | `hw treasury expire` | A member expires a proposal after its deadline |
 | `hw governance init` | Writes the governance member key pairs and the threshold, into `--out` or `HW_GOVERNANCE_DIR`; `--if-missing` does nothing when they exist |
-| `hw quantum-day schedule` | Signs a `QuantumDay` record with `--sign` member indexes, at `--at` (a record time in microseconds, or `+<ms>` from now), submits it and prints the outcome |
+| `hw quantum-day schedule` | Signs a `QuantumDay` record with `--sign` member indexes, at `--at` (a record time in microseconds, or `+<ms>` from now), submits it and prints the outcome; `--algs <list>` names the classical algorithms to retire, as names or identifiers, and the default is every classical algorithm the domain accepts |
 | `hw contracts` | Lists a participant's active contracts, one line each, filtered by `--template` or `--party` |
 | `hw batches` | Lists the ordering service's batches from `--from`, one line each |
 | `hw submission` | Prints what a participant knows about a submission id |
-| `hw status` | Prints a participant's height and state digest, or with `--sequencer` the ordering service's height |
-| `hw link` | Records a peer domain on `--domain`, approved by that domain's members: `--peer` is a genesis file, a sequencer URL or a label of `--network` (or `HW_NETWORK`); `--inbound` defaults to `link.inbound`; `--unlink` records the link as not active |
-| `hw governance quantum-day` | Submits one `QuantumDay` per domain of `--domains`, all effective at `--effective`, each approved only by its domain's members, whose keys are under `<governance dir>/<label>/` |
+| `hw status` | Prints a participant's height and state digest, then the genesis version, the accepted algorithms, each retirement with whether it is in force, and whether a quantum day is effective; with `--sequencer` it prints the ordering service's height |
+| `hw link` | Records a peer domain on `--domain`, approved by that domain's members: `--peer` is a genesis file, a sequencer URL or a label of `--network` (or `HW_NETWORK`); `--inbound` defaults to `link.inbound`; `--unlink` records the link as not active; a version-2 peer genesis (a file named `genesis2.bin`, or what a sequencer serves at `GET /v1/genesis2`) is recorded with a `DomainLink2` |
+| `hw governance quantum-day` | Submits one `QuantumDay` per domain of `--domains`, all effective at `--effective`, naming `--algs` or by default every classical algorithm that domain accepts, each approved only by its domain's members, whose keys are under `<governance dir>/<label>/` |
 | `hw reassign` | Moves `--contract` from `--from` to `--to` as `--party`, watching for at most `reassign.wait_ms`; exits 0 when the assign is accepted, 3 when the contract has left and not arrived (the reassignment id and the code, or `pending`, are printed), 1 otherwise |
 | `hw reclaim` | Brings back the contract of a refused `--reassignment` to its source and prints the outcome |
 | `hw domains` | Lists the domains a participant follows: label, domain id, height and state digest |
-| `hw links` | Lists the links a domain records |
+| `hw links` | Lists the links a domain records, each with the algorithm the peer's attestations are made under |
 | `hw reassignments` | Lists what has left a domain, what it decided about what arrived, and the participant's reassignment journal |
 | `hw party registration` | Writes a party's registration envelope to `--out` |
 | `hw register` | Relays a registration envelope, `--relay <file>`, to a domain |
@@ -210,7 +229,7 @@ The `hw` binary is the operator's command line. A command that talks to a partic
 |---|---|---|
 | Ordering service | `ordering.key` | The ordering attestation key |
 | Ordering service | `seal.key` | The sealing secret keys |
-| Ordering service | `genesis.bin` | The genesis record, written at first start |
+| Ordering service | `genesis.bin` | The version-1 genesis record, written at first start; a version-2 genesis is written to `genesis2.bin` instead, and a directory holding both is refused |
 | Ordering service | `batches.log` | Every batch it produced, in order; it replays from this on restart |
 | Participant | `keystore/root-<party>.key` | A party's root key |
 | Participant | `keystore/lane-<delegation>.key` | A lane's seed |

@@ -22,9 +22,11 @@ pub use model::{
 };
 pub use oracle::{
     AssignClaim, Expect, LinkClaim, ReclaimClaim, UnassignClaim, expect, expect_assign,
-    expect_link, expect_reclaim, expect_unassign,
+    expect_delegation, expect_link, expect_reclaim, expect_retirement, expect_unassign,
 };
 pub use rng::SimRng;
-pub use runner::{DomainLog, FaultRecord, Intent, Params, RunResult, Violation, run};
+pub use runner::{
+    DomainLog, FaultRecord, Intent, Params, RunResult, Violation, check_batch, check_replay, run,
+};
 pub use workload::{Directory, Forgery, Generator, Move, Network, Step, StepKind};
-pub use world::{SimLink, World};
+pub use world::{SimAlgs, SimLink, World, v2_algorithms};

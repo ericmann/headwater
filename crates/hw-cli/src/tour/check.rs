@@ -103,6 +103,22 @@ pub fn bench_key_in_grammar(key: &str) -> bool {
     if section == "machine" {
         return rest.len() == 1;
     }
+    // A key about a domain of the `cnsa` profile has the profile as one more segment.
+    const PROFILE_TOTALS: [&str; 4] = [
+        "attestation_bytes",
+        "sealed2_overhead_bytes",
+        "evidence_bytes",
+        "genesis2_bytes",
+    ];
+    let profiled = rest.first() == Some(&"cnsa")
+        && ["sizes", "reassign_sizes", "inprocess", "e2e"].contains(&section);
+    // `primitives.kem.<set>.<operation>_us` names a sealing set, not a scheme and a sign.
+    if section == "primitives" && rest.first() == Some(&"kem") {
+        return rest.len() == 3 && ["encapsulate_us", "decapsulate_us"].contains(&rest[2]);
+    }
+    if profiled && section == "sizes" && rest.len() == 2 && PROFILE_TOTALS.contains(&rest[1]) {
+        return true;
+    }
     let (ids, values): (usize, &[&str]) = match section {
         "sizes" => (1, &["authorization_bytes", "core_bytes", "envelope_bytes"]),
         "reassign_sizes" => (
@@ -135,6 +151,7 @@ pub fn bench_key_in_grammar(key: &str) -> bool {
         "merkle" => (1, &["extra_bytes"]),
         _ => return false,
     };
+    let ids = ids + usize::from(profiled);
     if rest.len() != ids + 1 || !values.contains(&rest[ids]) {
         return false;
     }

@@ -6,8 +6,8 @@
 
 use crate::domain_scaling::SHARED_CORES;
 use crate::median::Median;
-use crate::model::Driver;
 use crate::model::Results;
+use crate::model::{Driver, E2eRow, PROFILE_CNSA, ReassignSizeRow, ThroughputRow};
 use hw_cli::benchkeys::lookup;
 use serde_json::Value;
 
@@ -67,6 +67,104 @@ fn section<T>(
     match rows {
         Some(rows) if !rows.is_empty() => table(out, rows),
         _ => line(out, NOT_MEASURED),
+    }
+}
+
+/// The reassignment size table, as the report prints it for a profile.
+fn reassign_size_table(out: &mut String, rows: &[ReassignSizeRow]) {
+    header(
+        out,
+        &[
+            "lane",
+            "domain link",
+            "unassign",
+            "evidence, 1",
+            "evidence, 16",
+            "evidence, 256",
+            "assign",
+            "reclaim",
+            "attestation share (ppm)",
+        ],
+    );
+    for r in rows {
+        row(
+            out,
+            &[
+                r.lane.clone(),
+                r.domain_link_bytes.to_string(),
+                r.unassign_bytes.to_string(),
+                r.evidence_1_bytes.to_string(),
+                r.evidence_16_bytes.to_string(),
+                r.evidence_256_bytes.to_string(),
+                r.assign_bytes.to_string(),
+                r.reclaim_bytes.to_string(),
+                r.assign_attestation_share_ppm.to_string(),
+            ],
+        );
+    }
+}
+
+/// The in-process throughput table.
+fn inprocess_table(out: &mut String, rows: &[ThroughputRow]) {
+    header(
+        out,
+        &[
+            "mode",
+            "transactions",
+            "accepted",
+            "apply calls per second",
+            "note",
+        ],
+    );
+    for r in rows {
+        row(
+            out,
+            &[
+                r.mode.clone(),
+                r.transactions.to_string(),
+                r.accepted.to_string(),
+                r.apply_per_second.to_string(),
+                if r.not_wired_into_ledger {
+                    "signature check only, not wired into the ledger".to_string()
+                } else {
+                    String::new()
+                },
+            ],
+        );
+    }
+}
+
+/// The end-to-end table, for the default profile and for a `cnsa` domain alike.
+fn e2e_table(out: &mut String, rows: &[E2eRow]) {
+    header(
+        out,
+        &[
+            "mode",
+            "parties",
+            "duration secs",
+            "accepted",
+            "transactions per second",
+            "p50 ms",
+            "p99 ms",
+            "driver",
+        ],
+    );
+    for r in rows {
+        row(
+            out,
+            &[
+                r.mode.clone(),
+                r.parties.to_string(),
+                r.duration_secs.to_string(),
+                r.accepted.to_string(),
+                r.tps.to_string(),
+                r.p50_ms.to_string(),
+                r.p99_ms.to_string(),
+                r.driver
+                    .as_ref()
+                    .map_or_else(|| "not recorded".to_string(), Driver::summary),
+            ],
+        );
     }
 }
 
@@ -154,38 +252,95 @@ pub fn render(results: &Results) -> String {
             "Canonical bytes of the records that link domains and move a contract between them, per lane algorithm. Evidence is of an unassign in a batch of 1, 16 and 256 entries; the assign and the reclaim carry bundles from one-entry batches. The last column is the share of the assign that is the source's ML-DSA-65 attestation.",
         ),
         results.reassign_sizes.as_deref(),
+        reassign_size_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "Sizes in a `cnsa` domain",
+        Some(
+            "Bytes of one `Iou` transfer on the lanes of a `cnsa` domain, and of the `Static` lanes that stand in after the quantum day in the other profiles. The key and signature column is what the authorization reveals: a `Static` lane reveals no key.",
+        ),
+        results.cnsa_sizes.as_deref(),
         |out, rows| {
             header(
                 out,
                 &[
-                    "lane",
-                    "domain link",
-                    "unassign",
-                    "evidence, 1",
-                    "evidence, 16",
-                    "evidence, 256",
-                    "assign",
-                    "reclaim",
-                    "attestation share (ppm)",
+                    "mode",
+                    "authorization bytes",
+                    "key, signature and next commitment bytes",
+                    "envelope bytes",
                 ],
             );
             for r in rows {
                 row(
                     out,
                     &[
-                        r.lane.clone(),
-                        r.domain_link_bytes.to_string(),
-                        r.unassign_bytes.to_string(),
-                        r.evidence_1_bytes.to_string(),
-                        r.evidence_16_bytes.to_string(),
-                        r.evidence_256_bytes.to_string(),
-                        r.assign_bytes.to_string(),
-                        r.reclaim_bytes.to_string(),
-                        r.assign_attestation_share_ppm.to_string(),
+                        format!("{} ({})", r.mode, r.profile),
+                        r.authorization_bytes.to_string(),
+                        r.core_bytes.to_string(),
+                        r.envelope_bytes.to_string(),
+                    ],
+                );
+            }
+            for r in results.static_lane_sizes.as_deref().unwrap_or_default() {
+                row(
+                    out,
+                    &[
+                        r.mode.clone(),
+                        r.authorization_bytes.to_string(),
+                        r.core_bytes.to_string(),
+                        r.envelope_bytes.to_string(),
                     ],
                 );
             }
         },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Records of a `cnsa` domain",
+        Some(
+            "The ordering key's attestation, what sealing adds to an envelope, one evidence bundle and the genesis, in bytes.",
+        ),
+        results.cnsa_totals.as_deref(),
+        |out, rows| {
+            header(
+                out,
+                &[
+                    "profile",
+                    "attestation",
+                    "sealing overhead",
+                    "evidence, 1",
+                    "genesis",
+                ],
+            );
+            for r in rows {
+                row(
+                    out,
+                    &[
+                        r.profile.clone(),
+                        r.attestation_bytes.to_string(),
+                        r.sealed2_overhead_bytes.to_string(),
+                        r.evidence_bytes.to_string(),
+                        r.genesis2_bytes.to_string(),
+                    ],
+                );
+            }
+        },
+    );
+
+    section(
+        &mut out,
+        results,
+        "Reassignment record sizes in a `cnsa` domain",
+        Some(
+            "The records of a reassignment between two `cnsa` domains, per lane algorithm; the columns are those of the table above, and the last is the share of the assign that is the source's attestation.",
+        ),
+        results.cnsa_reassign_sizes.as_deref(),
+        reassign_size_table,
     );
 
     let cores = results.machine.cores;
@@ -347,22 +502,44 @@ pub fn render(results: &Results) -> String {
         results,
         "Measurement 3: in-process throughput",
         Some(
-            "`apply` calls per second through `build_batch`, single thread, submissions pre-signed.",
+            "`apply` calls per second through `build_batch`, single thread, submissions pre-signed. The Falcon-512 row is a signature check without the ledger, which has no such lane.",
         ),
         results.inprocess.as_deref(),
+        inprocess_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "In-process throughput in a `cnsa` domain",
+        Some(
+            "The same measurement in a domain of the `cnsa` profile: P-384 `Chain` lanes and ML-DSA-87 `Static` lanes, batches attested with ML-DSA-87.",
+        ),
+        results.cnsa_inprocess.as_deref(),
+        inprocess_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "Sealing sets",
+        Some(
+            "Microseconds for one seal and one open of a small plaintext under each sealing set: the classical exchange, the KEM and the AEAD together. Single thread, median.",
+        ),
+        results.kem.as_deref(),
         |out, rows| {
             header(
                 out,
-                &["mode", "transactions", "accepted", "apply calls per second"],
+                &["set", "operations", "seal median us", "open median us"],
             );
             for r in rows {
                 row(
                     out,
                     &[
-                        r.mode.clone(),
-                        r.transactions.to_string(),
-                        r.accepted.to_string(),
-                        r.apply_per_second.to_string(),
+                        r.scheme.clone(),
+                        r.count.to_string(),
+                        r.encapsulate_us.to_string(),
+                        r.decapsulate_us.to_string(),
                     ],
                 );
             }
@@ -377,38 +554,18 @@ pub fn render(results: &Results) -> String {
             "Accepted transactions per second through compose, and submit-to-batch latency percentiles.",
         ),
         results.e2e.as_deref(),
-        |out, rows| {
-            header(
-                out,
-                &[
-                    "mode",
-                    "parties",
-                    "duration secs",
-                    "accepted",
-                    "transactions per second",
-                    "p50 ms",
-                    "p99 ms",
-                    "driver",
-                ],
-            );
-            for r in rows {
-                row(
-                    out,
-                    &[
-                        r.mode.clone(),
-                        r.parties.to_string(),
-                        r.duration_secs.to_string(),
-                        r.accepted.to_string(),
-                        r.tps.to_string(),
-                        r.p50_ms.to_string(),
-                        r.p99_ms.to_string(),
-                        r.driver
-                            .as_ref()
-                            .map_or_else(|| "not recorded".to_string(), Driver::summary),
-                    ],
-                );
-            }
-        },
+        e2e_table,
+    );
+
+    section(
+        &mut out,
+        results,
+        "End-to-end throughput and latency in a `cnsa` domain",
+        Some(
+            "The same driver against a domain of the `cnsa` profile, started empty for each mode: P-384 `Chain` lanes and ML-DSA-87 `Static` lanes. The duration column says how long each mode was measured; when it is shorter than the default profile's, the run halved it for these steps and the throughput is still per second.",
+        ),
+        results.cnsa_e2e.as_deref(),
+        e2e_table,
     );
 
     section(
@@ -636,14 +793,230 @@ const SIDE_SECTIONS: [(&str, &str, &[&str]); 13] = [
     ),
 ];
 
-/// What drove the mode an `e2e.<mode>.<value>` key belongs to, from the first run.
+/// What drove the mode an `e2e.<mode>.<value>` or `e2e.cnsa.<mode>.<value>` key belongs to,
+/// from the first run.
 fn driver_of(runs: &[Results], key: &str) -> String {
-    let mode = key.split('.').nth(1);
-    runs.first()
-        .and_then(|r| r.e2e.as_ref())
-        .and_then(|rows| rows.iter().find(|r| Some(r.mode.as_str()) == mode))
+    let mut parts = key.split('.').skip(1);
+    let first = parts.next();
+    let (rows, mode) = if first == Some(PROFILE_CNSA) {
+        (runs.first().and_then(|r| r.cnsa_e2e.as_ref()), parts.next())
+    } else {
+        (runs.first().and_then(|r| r.e2e.as_ref()), first)
+    };
+    rows.and_then(|rows| rows.iter().find(|r| Some(r.mode.as_str()) == mode))
         .and_then(|r| r.driver.as_ref())
         .map_or_else(|| "not recorded".to_string(), Driver::summary)
+}
+
+/// One row of the profile comparison table: where each of its cells is read from.
+struct ComparisonRow {
+    label: &'static str,
+    envelope: &'static str,
+    in_process: &'static str,
+    sign: &'static str,
+    verify: &'static str,
+}
+
+/// The six rows of the comparison table, `default` first: every other row is relative to it.
+const COMPARISON_ROWS: [ComparisonRow; 6] = [
+    ComparisonRow {
+        label: "default (P-256)",
+        envelope: "sizes.headwater-p256.envelope_bytes",
+        in_process: "inprocess.headwater-p256.apply_per_second",
+        sign: "primitives.p256.sign.median_ns",
+        verify: "primitives.p256.verify.median_ns",
+    },
+    ComparisonRow {
+        label: "default with Ed25519 lanes",
+        envelope: "sizes.headwater-ed25519.envelope_bytes",
+        in_process: "inprocess.headwater-ed25519.apply_per_second",
+        sign: "primitives.ed25519.sign.median_ns",
+        verify: "primitives.ed25519.verify.median_ns",
+    },
+    ComparisonRow {
+        label: "cnsa (P-384)",
+        envelope: "sizes.cnsa.headwater-p384.envelope_bytes",
+        in_process: "inprocess.cnsa.headwater-p384.apply_per_second",
+        sign: "primitives.p384.sign.median_ns",
+        verify: "primitives.p384.verify.median_ns",
+    },
+    ComparisonRow {
+        label: "direct ML-DSA-44",
+        envelope: "sizes.direct-mldsa44.envelope_bytes",
+        in_process: "inprocess.direct-mldsa44.apply_per_second",
+        sign: "primitives.ml-dsa-44.sign.median_ns",
+        verify: "primitives.ml-dsa-44.verify.median_ns",
+    },
+    ComparisonRow {
+        label: "direct ML-DSA-87",
+        envelope: "sizes.cnsa.headwater-static-ml-dsa-87.envelope_bytes",
+        in_process: "inprocess.direct-mldsa87.apply_per_second",
+        sign: "primitives.ml-dsa-87.sign.median_ns",
+        verify: "primitives.ml-dsa-87.verify.median_ns",
+    },
+    ComparisonRow {
+        label: "direct Falcon-512",
+        envelope: "sizes.direct-falcon512.envelope_bytes",
+        in_process: "inprocess.direct-falcon512.apply_per_second",
+        sign: "primitives.falcon-512.sign.median_ns",
+        verify: "primitives.falcon-512.verify.median_ns",
+    },
+];
+
+/// The rows of the after-quantum-day table: the label and the mode of each `Static` lane.
+const AFTER_QUANTUM_DAY_ROWS: [(&str, &str); 3] = [
+    ("ml-dsa-44", "sizes.headwater-static-ml-dsa-44"),
+    ("ml-dsa-65", "sizes.headwater-static-ml-dsa-65"),
+    ("ml-dsa-87", "sizes.cnsa.headwater-static-ml-dsa-87"),
+];
+
+/// The two tables of SPEC 6.5, as Markdown and as CSV, from a median only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileTables {
+    pub comparison_md: String,
+    pub comparison_csv: String,
+    pub after_quantum_day_md: String,
+    pub after_quantum_day_csv: String,
+}
+
+/// What a table says under it: the machine, the commit, what a cell is, and the halving of
+/// the `cnsa` end-to-end steps when it applied.
+fn table_notes(median: &Median, runs: &[Results]) -> Vec<String> {
+    let m = &median.machine;
+    let mut notes = vec![
+        format!(
+            "Machine: {}; {} cores; commit {}.",
+            m.cpu_model, m.cores, median.commit
+        ),
+        format!(
+            "Each cell is a median of {} runs.",
+            if median.runs == 3 {
+                "three".to_string()
+            } else {
+                median.runs.to_string()
+            }
+        ),
+    ];
+    let measured =
+        |rows: Option<&Vec<E2eRow>>| rows.and_then(|r| r.first()).map(|r| r.duration_secs);
+    if let (Some(plain), Some(cnsa)) = (
+        measured(runs.first().and_then(|r| r.e2e.as_ref())),
+        measured(runs.first().and_then(|r| r.cnsa_e2e.as_ref())),
+    ) && cnsa < plain
+    {
+        notes.push(format!(
+            "The cnsa end-to-end steps ran for {cnsa} seconds each against {plain} for the default profile."
+        ));
+    }
+    notes
+}
+
+fn number_text(median: &Median, key: &str) -> Option<String> {
+    median.values.get(key).map(|s| s.median.to_string())
+}
+
+fn number_f64(median: &Median, key: &str) -> Option<f64> {
+    median.values.get(key).and_then(|s| s.median.as_f64())
+}
+
+/// Both tables, from the median of the runs and the runs themselves (for the notes).
+pub fn profile_tables(median: &Median, runs: &[Results]) -> ProfileTables {
+    use crate::sweeps::{COMPARISON_SECONDS_PER_DAY, COMPARISON_TPS};
+    const NONE: &str = "not measured";
+    let notes = table_notes(median, runs);
+    let default_envelope = number_f64(median, COMPARISON_ROWS[0].envelope);
+
+    let columns = [
+        "profile and lane",
+        "envelope bytes",
+        "envelope relative to default",
+        "storage per day (bytes) at the comparison rate",
+        "in-process validations per second",
+        "lane sign (median ns)",
+        "lane verify (median ns)",
+    ];
+    let mut md = String::new();
+    let mut csv = String::new();
+    header(&mut md, &columns);
+    csv.push_str(&columns.join(","));
+    csv.push('\n');
+    for r in &COMPARISON_ROWS {
+        let envelope = number_f64(median, r.envelope);
+        let cells = [
+            number_text(median, r.envelope),
+            envelope
+                .zip(default_envelope)
+                .map(|(e, d)| format!("{:.3}", e / d)),
+            envelope.map(|e| {
+                // Arithmetic: the median envelope at the rate, for a day.
+                format!(
+                    "{}",
+                    (e as u128)
+                        * u128::from(COMPARISON_TPS)
+                        * u128::from(COMPARISON_SECONDS_PER_DAY)
+                )
+            }),
+            number_text(median, r.in_process),
+            number_text(median, r.sign),
+            number_text(median, r.verify),
+        ];
+        let mut shown = vec![r.label.to_string()];
+        shown.extend(
+            cells
+                .iter()
+                .map(|c| c.clone().unwrap_or_else(|| NONE.to_string())),
+        );
+        row(&mut md, &shown);
+        let mut raw = vec![r.label.to_string()];
+        raw.extend(cells.iter().map(|c| c.clone().unwrap_or_default()));
+        csv.push_str(&raw.join(","));
+        csv.push('\n');
+    }
+    md.push('\n');
+    line(
+        &mut md,
+        &format!(
+            "Storage per day is arithmetic: the envelope bytes times {COMPARISON_TPS} transactions per second times {COMPARISON_SECONDS_PER_DAY} seconds. The Falcon-512 in-process figure is a signature check outside the ledger, which has no such lane. The direct ML-DSA-87 envelope is that of the `ml-dsa-87` `Static` lane of a `cnsa` domain."
+        ),
+    );
+    for n in &notes {
+        md.push('\n');
+        line(&mut md, n);
+    }
+
+    let columns = ["lane", "authorization bytes", "envelope bytes"];
+    let mut after_md = String::new();
+    let mut after_csv = String::new();
+    header(&mut after_md, &columns);
+    after_csv.push_str(&columns.join(","));
+    after_csv.push('\n');
+    for (label, base) in AFTER_QUANTUM_DAY_ROWS {
+        let cells = [
+            number_text(median, &format!("{base}.authorization_bytes")),
+            number_text(median, &format!("{base}.envelope_bytes")),
+        ];
+        let mut shown = vec![label.to_string()];
+        shown.extend(
+            cells
+                .iter()
+                .map(|c| c.clone().unwrap_or_else(|| NONE.to_string())),
+        );
+        row(&mut after_md, &shown);
+        let mut raw = vec![label.to_string()];
+        raw.extend(cells.iter().map(|c| c.clone().unwrap_or_default()));
+        after_csv.push_str(&raw.join(","));
+        after_csv.push('\n');
+    }
+    for n in &notes {
+        after_md.push('\n');
+        line(&mut after_md, n);
+    }
+    ProfileTables {
+        comparison_md: md,
+        comparison_csv: csv,
+        after_quantum_day_md: after_md,
+        after_quantum_day_csv: after_csv,
+    }
 }
 
 /// Render the runs side by side: one column per run, then the median, the lowest, the
@@ -742,6 +1115,15 @@ pub fn render_side_by_side(median: &Median, runs: &[Results]) -> String {
         }
     }
 
+    let tables = profile_tables(median, runs);
+    out.push('\n');
+    line(&mut out, "## Profile comparison");
+    out.push('\n');
+    out.push_str(&tables.comparison_md);
+    out.push('\n');
+    line(&mut out, "## After the quantum day");
+    out.push('\n');
+    out.push_str(&tables.after_quantum_day_md);
     out.push('\n');
     line(&mut out, "## What this report is");
     out.push('\n');

@@ -13,6 +13,8 @@ pub const MODE_HEADWATER_ED25519: &str = "headwater-ed25519";
 pub const MODE_DIRECT_ECDSA: &str = "direct-ecdsa";
 pub const MODE_DIRECT_MLDSA44: &str = "direct-mldsa44";
 pub const MODE_DIRECT_FALCON512: &str = "direct-falcon512";
+/// A direct ML-DSA-87 lane: every transaction signed with the post-quantum key.
+pub const MODE_DIRECT_MLDSA87: &str = "direct-mldsa87";
 
 /// All five modes, in report order.
 pub const MODES: [&str; 5] = [
@@ -22,6 +24,15 @@ pub const MODES: [&str; 5] = [
     MODE_DIRECT_MLDSA44,
     MODE_DIRECT_FALCON512,
 ];
+
+/// The profile whose rows carry one more object level in the results (PLAN, benchmark keys).
+pub const PROFILE_CNSA: &str = "cnsa";
+/// The `Chain` lane and the `Static` lane of the `cnsa` profile, as sized modes.
+pub const MODE_CNSA_P384: &str = "headwater-p384";
+pub const MODE_CNSA_STATIC_MLDSA87: &str = "headwater-static-ml-dsa-87";
+/// The post-quantum `Static` lanes of the other profiles, sized for the after-quantum-day table.
+pub const MODE_STATIC_MLDSA44: &str = "headwater-static-ml-dsa-44";
+pub const MODE_STATIC_MLDSA65: &str = "headwater-static-ml-dsa-65";
 
 /// How a row's numbers were obtained: `measured` unless a section says otherwise.
 pub const KIND_ARITHMETIC: &str = "arithmetic";
@@ -61,10 +72,39 @@ pub struct SizeRow {
     pub not_wired_into_ledger: bool,
 }
 
+/// Measurement 1 for a domain of a named profile: one lane mode, as `SizeRow` but keyed by
+/// the profile too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileSizeRow {
+    pub profile: String,
+    pub mode: String,
+    pub authorization_bytes: u64,
+    pub core_bytes: u64,
+    pub envelope_bytes: u64,
+}
+
+/// Sizes of the records of one profile that belong to no lane mode (SPEC 6.5), measured
+/// from real records in a domain of that profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileTotalsRow {
+    pub profile: String,
+    /// The ordering key's attestation over one batch header.
+    pub attestation_bytes: u64,
+    /// What sealing adds to the canonical envelope: the `Sealed2` bytes less the envelope.
+    pub sealed2_overhead_bytes: u64,
+    /// The evidence bundle of one entry in a one-entry batch.
+    pub evidence_bytes: u64,
+    /// The canonical `Genesis2` with the default number of governance members.
+    pub genesis2_bytes: u64,
+}
+
 /// The sizes of the records 0.3 adds, on one kind of lane (SPEC 6.7). Bytes of the
 /// canonical encoding.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReassignSizeRow {
+    /// Set for a domain of a named profile; absent for the default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     pub lane: String,
     /// The `DomainLink` envelope with the threshold of approvals; the same for every lane.
     pub domain_link_bytes: u64,
@@ -150,15 +190,40 @@ pub struct PrimitiveRow {
 /// Measurement 3: in-process throughput through `build_batch`, per mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThroughputRow {
+    /// Set for a domain of a named profile; absent for the default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     pub mode: String,
     pub transactions: u64,
     pub accepted: u64,
     pub apply_per_second: f64,
+    /// Validated outside the ledger, which has no such lane: the digest and the signature
+    /// check only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_wired_into_ledger: bool,
+}
+
+/// Encapsulation and decapsulation time of one sealing set (SPEC 6.5), single thread.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KemRow {
+    /// Always `kem`: the key of a row reads `primitives.kem.<scheme>.<operation>_us`.
+    pub kind: String,
+    /// The set's identifier with `-` where PROTO section 3 writes `+`.
+    pub scheme: String,
+    pub count: u64,
+    /// The median of one seal, microseconds: the classical exchange, the KEM encapsulation
+    /// and the AEAD of a small plaintext.
+    pub encapsulate_us: f64,
+    /// The median of one open, microseconds.
+    pub decapsulate_us: f64,
 }
 
 /// Measurement 4: end-to-end through compose, per mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct E2eRow {
+    /// Set for a domain of a named profile; absent for the default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// What drove the load. Files written before this field existed have none.
     #[serde(default)]
     pub driver: Option<Driver>,
@@ -267,8 +332,17 @@ pub struct Results {
     pub primitives: Option<Vec<PrimitiveRow>>,
     #[serde(default)]
     pub inprocess: Option<Vec<ThroughputRow>>,
+    /// In-process throughput in a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_inprocess: Option<Vec<ThroughputRow>>,
+    /// Sealing sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kem: Option<Vec<KemRow>>,
     #[serde(default)]
     pub e2e: Option<Vec<E2eRow>>,
+    /// End-to-end rows measured against a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_e2e: Option<Vec<E2eRow>>,
     #[serde(default)]
     pub lane_sweep: Option<Vec<LaneSweepRow>>,
     #[serde(default)]
@@ -281,6 +355,18 @@ pub struct Results {
     pub merkle: Option<Vec<MerkleRow>>,
     #[serde(default)]
     pub reassign_sizes: Option<Vec<ReassignSizeRow>>,
+    /// The after-quantum-day `Static` lanes of the other profiles, plain mode keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_lane_sizes: Option<Vec<SizeRow>>,
+    /// Lane sizes in a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_sizes: Option<Vec<ProfileSizeRow>>,
+    /// Attestation, sealing, evidence and genesis sizes of a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_totals: Option<Vec<ProfileTotalsRow>>,
+    /// The reassignment record sizes in a `cnsa` domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnsa_reassign_sizes: Option<Vec<ReassignSizeRow>>,
     #[serde(default)]
     pub reassign: Option<Vec<ReassignRow>>,
     /// One row per domain count.

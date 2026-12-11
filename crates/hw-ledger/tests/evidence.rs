@@ -55,7 +55,10 @@ fn evidence_for_every_index_verifies() {
         let b = batch_of(n, 1, &a);
         for i in 0..u32::from(n) {
             let e = try_evidence(&b, i).unwrap();
-            assert_eq!(verify_evidence(&e, &a.public_key()), Ok(()));
+            assert_eq!(
+                verify_evidence(&e, hw_types::alg::V1_ORDERING, &a.public_key()),
+                Ok(())
+            );
         }
     }
 }
@@ -69,7 +72,7 @@ fn flipped_bit_in_entry_envelope_is_entry_not_in_batch() {
         r.root_sig[0] ^= 1;
     }
     assert_eq!(
-        verify_evidence(&e, &a.public_key()),
+        verify_evidence(&e, hw_types::alg::V1_ORDERING, &a.public_key()),
         Err(EvidenceError::EntryNotInBatch)
     );
 }
@@ -81,7 +84,7 @@ fn flipped_bit_in_attestation_is_bad_attestation() {
     let mut e = try_evidence(&b, 2).unwrap();
     e.attestation[0] ^= 1;
     assert_eq!(
-        verify_evidence(&e, &a.public_key()),
+        verify_evidence(&e, hw_types::alg::V1_ORDERING, &a.public_key()),
         Err(EvidenceError::BadAttestation)
     );
 }
@@ -98,7 +101,7 @@ fn other_batch_header_with_its_attestation_is_record_time_outside_batch() {
     e.header = other.header;
     e.attestation = other.attestation;
     assert_eq!(
-        verify_evidence(&e, &a.public_key()),
+        verify_evidence(&e, hw_types::alg::V1_ORDERING, &a.public_key()),
         Err(EvidenceError::RecordTimeOutsideBatch)
     );
 }
@@ -110,7 +113,7 @@ fn wrong_ordering_key_is_bad_attestation() {
     let e = try_evidence(&b, 0).unwrap();
     let other = MlDsa65Attestor::from_seed(&[10; 32]);
     assert_eq!(
-        verify_evidence(&e, &other.public_key()),
+        verify_evidence(&e, hw_types::alg::V1_ORDERING, &other.public_key()),
         Err(EvidenceError::BadAttestation)
     );
 }
@@ -123,7 +126,7 @@ fn index_past_count_is_out_of_range() {
     let mut e = try_evidence(&b, 2).unwrap();
     e.index = 3;
     assert_eq!(
-        verify_evidence(&e, &a.public_key()),
+        verify_evidence(&e, hw_types::alg::V1_ORDERING, &a.public_key()),
         Err(EvidenceError::IndexOutOfRange)
     );
 }
@@ -159,7 +162,33 @@ fn the_three_s5_tamperings_give_three_distinct_errors() {
 
     let errs: BTreeSet<String> = [t1, t2, t3]
         .iter()
-        .map(|e| verify_evidence(e, &pk).unwrap_err().to_string())
+        .map(|e| {
+            verify_evidence(e, hw_types::alg::V1_ORDERING, &pk)
+                .unwrap_err()
+                .to_string()
+        })
         .collect();
     assert_eq!(errs.len(), 3);
+}
+
+#[test]
+fn verify_evidence_names_the_ordering_algorithm() {
+    use hw_crypto::mldsa::MlDsa87Attestor;
+    use hw_types::alg::AlgId;
+    let wide = MlDsa87Attestor::from_seed(&[9; 32]);
+    let mut b = batch_of(3, 1, &attestor());
+    b.attestation = wide.attest(&batch_hash(&b.header));
+    let e = try_evidence(&b, 1).unwrap();
+    assert_eq!(
+        verify_evidence(&e, AlgId::OrderingMlDsa87, &wide.public_key()),
+        Ok(())
+    );
+    // The same bytes under the other row, or under a row that is no ordering row, fail.
+    for alg in [AlgId::OrderingMlDsa65, AlgId::MlDsa87, AlgId::P256] {
+        assert_eq!(
+            verify_evidence(&e, alg, &wide.public_key()),
+            Err(EvidenceError::BadAttestation),
+            "{alg}"
+        );
+    }
 }
