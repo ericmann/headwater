@@ -5,9 +5,39 @@ Base: `c287a90282ab039045e073b078383d706e708e74` (`main`)
 Head: `ceadadc081fff3cf0e1eb4846cfeb209a4cd9439` (before the commit that adds this file)
 Tasks: 50 in total: 44 done, 3 blocked, 3 skipped, 0 open
 
+## Round 2
+
+Read this section first, then Round 1.
+
+Branch `build/2026-12-09`, base `c287a90282ab`, head `476a27e` (before the commit that adds this section). Tasks: 56, all done; 0 blocked, 0 skipped, 0 open.
+
+### Built since round 1
+
+- R2-01: `hw-sim` has public `check_batch` (I13, I5, I14) and `check_replay` (I14 on replay, then I4) in `runner.rs`; the runner calls them and the targeted sabotage tests go through them. A new sabotage test covers I14 on replay. Order of checks and RNG draws are unchanged.
+- R2-02: `sim_a_lane_of_a_sunset_algorithm_is_not_reanchored` in `crates/hw-participant/tests/params.rs`. Test only.
+
+Each new or changed test was seen to fail with the call or filter it covers removed (`check_i13`, `check_i14`, `check_i14_replay` in `runner.rs`; both `!self.retired` filters in `lanes.rs`), and the source was then restored.
+
+### Interpretation choices
+
+- R2-01: the factored form was used, not whole runs, because the oracle reports I7 before a run reaches I13 or I14. The replay sabotage is stateful, so its live run is clean and only the replay differs.
+- R2-02: a lane wrongly stopped is not visible through the public API while its algorithm is retired, so the test then lifts the retirement through `state_mut_for_test` and asserts that only the lane stopped by the holder rule is re-anchored.
+
+### Verification and manual checks
+
+- `kukulu_verify` with no files at `476a27e`: constraints, check, fmt, clippy, headers, deps and workspace tests green.
+- `soak.sh`: 10 seeds, 0 failed (R2-01). `demo.sh all` (26 of 26), `smoke.sh` and `recovery.sh` passed in R2-02's verify.
+- `preflight.sh` and the CI workflow were not run again for the R2 tasks.
+- Human checks: none.
+
+### Codebase notes
+
+- `entropy` in `crates/hw-participant/tests/params.rs` repeats within a few draws, so two submissions can get one id and one pending entry overwrites the other. Use `counted_entropy` where ids matter.
+- Editing a source file in `hw-participant`, even to restore it, relinks many test binaries. The next `cargo test --workspace` then ran past the 40 minute cap once; a launch of one new binary took 36 s for 4 s of tests. The re-run passed.
+
 ## Round 1
 
-Read this section first. It supersedes the task counts and head above, and the sections "What is not built", "Blocked and skipped tasks" and the P0-08 interpretation below, which describe the end of round 0.
+Read this section after Round 2. It supersedes the task counts and head above, and the sections "What is not built", "Blocked and skipped tasks" and the P0-08 interpretation below, which describe the end of round 0.
 
 Branch `build/2026-12-09`, base `c287a90282ab`, head `9a4dd25` (before the commit that adds this section). Tasks: 54, all done; 0 blocked, 0 skipped, 0 open.
 
