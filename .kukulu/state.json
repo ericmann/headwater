@@ -107,6 +107,18 @@
       "stage": "review",
       "round": 1,
       "at": "2026-12-11T03:00:56.580Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 1,
+      "at": "2026-12-11T05:36:14.323Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 2,
+      "at": "2026-12-11T05:36:14.323Z"
     }
   ],
   "harness": [
@@ -116,9 +128,9 @@
     }
   ],
   "offer": {
-    "stage": "review",
-    "round": 1,
-    "progress": "b6d9ed30c443b843b2d89976616c2a5a5ff558cacfd47dbf9d2ace14a0f3d7b5",
+    "stage": "implement",
+    "round": 2,
+    "progress": "b1d31c83e2980c20f1e6f293aa8d49fb08ed7d39686741d68e1bc46ab3d75248",
     "count": 1
   },
   "cleanroom": {
