@@ -60,7 +60,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] R1-03 CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
 - [x] R1-04 Claims, guide and changelog catch up with S26, the version-2 simulation and the sunset figure
 - [x] R2-01 hw-sim: the I13 and I14 sabotage tests go through the checks the runner runs
-- [ ] R2-02 Participant: regression test that a lane of a sunset algorithm is neither stopped nor re-anchored
+- [x] R2-02 Participant: regression test that a lane of a sunset algorithm is neither stopped nor re-anchored
 
 ## Log
 
@@ -358,4 +358,12 @@ Manual check: none; covered by ./scripts/preflight.sh
 runner.rs now has pub check_batch (I13, I5, I14) and check_replay (I14 replay, I4), which the runner calls and the targeted sabotage tests use; RNG order unchanged, version_1_runs_are_unchanged passes.
 New sabotage test for I14 on replay. Each of check_i13, check_i14, check_i14_replay deleted locally: its test failed (None, None, I4), then restored.
 D16 spellings fixed; simulation.md table and guide 13 updated (ten sabotaged ledgers). soak.sh: 10 seeds, 0 failed.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### R2-02 — 11576c1
+
+sim_a_lane_of_a_sunset_algorithm_is_not_reanchored added (params.rs); fails with either `!self.retired` filter removed from lanes.rs (source restored).
+A wrong stop is only observable after lifting the retirement via state_mut_for_test.
+Codebase note: params.rs `entropy` repeats within a few draws, so submission ids collide and pending entries overwrite; the new test uses counted_entropy().
+First verify timed out in cargo test (40 min) after a lanes.rs mutate-and-restore relinked the test binaries; the rerun passed everything.
 Manual check: none; covered by ./scripts/preflight.sh
