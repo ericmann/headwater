@@ -292,11 +292,12 @@ domain and half on `sim.domains`.
 
 ### Sabotage
 
-| Test | Behaviour | Caught by |
+| Test | Behavior | Caught by |
 |---|---|---|
-| `a_ledger_that_skips_e_algorithm_trips_i13` | reports a delegation of an unlisted algorithm as `Accepted` | I13, in a targeted workload |
+| `a_ledger_that_skips_e_algorithm_trips_i13` | reports a delegation of an unlisted algorithm as `Accepted` | I13, in a targeted workload, through the per-batch checks the runner runs |
 | `a_ledger_that_retires_all_on_a_sunset_trips_i7` | retires every classical algorithm on a sunset of one | I7, in whole runs of the version-2 seed list |
-| `a_ledger_that_ignores_retirement_trips_i14` | applies everything but quantum-day records as if nothing were retired | I14, in a targeted workload with one sunset |
+| `a_ledger_that_ignores_retirement_trips_i14` | applies everything but quantum-day records as if nothing were retired | I14, in a targeted workload with one sunset, through the per-batch checks the runner runs |
+| `a_ledger_that_changes_an_outcome_accepted_before_a_retirement_trips_i14_on_replay` | once a retirement is recorded, a replay that has not reached it refuses what was accepted under the algorithm | I14, in a targeted workload with one sunset, through the final replay the runner runs |
 
 ### What is not simulated
 

@@ -10,7 +10,7 @@ flowchart TB
   props["property tests: apply never panics"]
   vec["vectors: published, with provenance"]
   scen["scenarios S1 to S26: assertions, goldens, negative controls"]
-  sim["simulation: fourteen invariants, nine sabotaged ledgers"]
+  sim["simulation: fourteen invariants, ten sabotaged ledgers"]
   mut["mutation testing of the pure crates"]
   comp["smoke and recovery over compose"]
   bench["benchmark gates"]
@@ -97,7 +97,7 @@ The simulation also builds version-2 domains (`hw-sim run --genesis 2`), each wi
 | I13 | Nothing a domain accepts is authorized, rooted or attested under an algorithm its genesis does not list |
 | I14 | After an algorithm's retirement no accepted entry is authorized on a lane of it, and every entry accepted before stays accepted on replay |
 
-I5 is stated by retirement there: a domain's quantum day is effective when every classical algorithm it accepts is retired, and a sunset that leaves one in service is not a quantum day. Three sabotage tests cover these: `a_ledger_that_skips_e_algorithm_trips_i13`, `a_ledger_that_retires_all_on_a_sunset_trips_i7` and `a_ledger_that_ignores_retirement_trips_i14`. `fixed_seeds.rs` runs a third list of seeds at version 2 (`v2_seed_list_holds_every_invariant`, claim C-157), and `scripts/soak.sh` runs both genesis versions. What the simulation does not cover is listed in `docs/testing/simulation.md`: an honest ordering service only, no SLH-DSA roots, no HTTP layer, and a test clock; across domains it also bypasses the participant's reassignment orchestrator, which has its own tests, S17 and `scripts/recovery.sh`.
+I5 is stated by retirement there: a domain's quantum day is effective when every classical algorithm it accepts is retired, and a sunset that leaves one in service is not a quantum day. Four sabotage tests cover these: `a_ledger_that_skips_e_algorithm_trips_i13`, `a_ledger_that_retires_all_on_a_sunset_trips_i7`, `a_ledger_that_ignores_retirement_trips_i14` and `a_ledger_that_changes_an_outcome_accepted_before_a_retirement_trips_i14_on_replay`. The targeted ones reach their invariant through the same checks a run makes, `check_batch` and `check_replay`. `fixed_seeds.rs` runs a third list of seeds at version 2 (`v2_seed_list_holds_every_invariant`, claim C-157), and `scripts/soak.sh` runs both genesis versions. What the simulation does not cover is listed in `docs/testing/simulation.md`: an honest ordering service only, no SLH-DSA roots, no HTTP layer, and a test clock; across domains it also bypasses the participant's reassignment orchestrator, which has its own tests, S17 and `scripts/recovery.sh`.
 
 ## Mutation testing
 

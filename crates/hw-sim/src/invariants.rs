@@ -206,7 +206,7 @@ impl IndexBook {
 }
 
 /// I5: after a domain's quantum day is effective, which is when every classical algorithm
-/// it accepts is retired (PROTO 9), no accepted entry is authorised by a classical lane.
+/// it accepts is retired (PROTO 9), no accepted entry is authorized by a classical lane.
 pub fn check_i5(model: &Model, height: u64, entries: &[Entry]) -> Option<Violation> {
     for e in entries {
         let Envelope::Submission(s) = &e.envelope else {
@@ -225,7 +225,7 @@ pub fn check_i5(model: &Model, height: u64, entries: &[Entry]) -> Option<Violati
                 return Some(violation(
                     "I5",
                     Some(height),
-                    "a classical lane authorised an accepted entry after the quantum day"
+                    "a classical lane authorized an accepted entry after the quantum day"
                         .to_string(),
                 ));
             }

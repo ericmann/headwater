@@ -17,9 +17,9 @@ use hw_ledger::hashes::{genesis_id, reassignment_id};
 use hw_ledger::state::State;
 use hw_ledger::{Applier, Canonical};
 use hw_participant::{LaneKind, LaneRequest};
-use hw_sim::invariants::{check_i9, check_i12, check_i13, check_i14};
+use hw_sim::invariants::{check_i9, check_i12};
 use hw_sim::runner::Violation;
-use hw_sim::{Model, Params, World, run, v2_algorithms};
+use hw_sim::{Model, Params, World, check_batch, check_replay, run, v2_algorithms};
 use hw_types::alg::AlgId;
 use hw_types::batch::{Batch, Evidence};
 use hw_types::canon::to_bytes;
@@ -28,7 +28,8 @@ use hw_types::contract::Contract;
 use hw_types::ids::{DelegationId, DomainId, PartyId, ReassignmentId};
 use hw_types::records::{Command, DelegationKind, Envelope, Inbound, Scope};
 use hw_types::reject::{Outcome, Reject};
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 
 /// (1) Accepts a spent key: a submission the canonical ledger refuses with
 /// `E_COMMITMENT_MISMATCH` is reported `Accepted` when it reveals a key whose index the lane
@@ -559,6 +560,45 @@ impl Applier for IgnoresRetirement {
     }
 }
 
+/// Changes the past: once any replica has taken a retirement, a replay that has not yet
+/// reached it refuses what was accepted under the algorithm. A replica that already holds
+/// the retirement is left to the canonical ledger, so a live run looks as it should.
+#[derive(Default)]
+struct RetiresTheLogBehindIt {
+    seen: Mutex<BTreeSet<u8>>,
+}
+
+impl Applier for RetiresTheLogBehindIt {
+    fn apply(&self, state: &mut State, t: u64, e: &Envelope) -> Outcome {
+        let mut seen = self.seen.lock().unwrap();
+        if let Envelope::Submission(s) = e {
+            let past = s.authorizations.iter().any(|a| {
+                state.lanes.get(&a.delegation_id).is_some_and(|lane| {
+                    let alg = match lane.delegation.kind {
+                        DelegationKind::Chain { alg, .. } => alg,
+                        DelegationKind::Static { alg, .. } => alg,
+                    };
+                    seen.contains(&alg) && !state.retirement.keys().any(|k| k.to_u8() == alg)
+                })
+            });
+            if past {
+                return Outcome::Rejected(Reject::Algorithm);
+            }
+        }
+        let outcome = Canonical.apply(state, t, e);
+        if let Envelope::QuantumDay(q) = e
+            && outcome == Outcome::Accepted
+        {
+            seen.extend(q.affected.iter().copied());
+        }
+        outcome
+    }
+
+    fn state_digest(&self, state: &State) -> [u8; 32] {
+        Canonical.state_digest(state)
+    }
+}
+
 /// A targeted workload on one version-2 domain that accepts at least two `Chain`
 /// algorithms: one registered party. Returns the world, the party and those rows.
 fn v2_script(applier: Arc<dyn Applier>) -> (World, PartyId, Vec<AlgId>, tempfile::TempDir) {
@@ -597,6 +637,45 @@ fn first_found(
         }
         check(&model, batch).map(|v| v.invariant)
     })
+}
+
+/// A sunset of `alg` alone, so that no quantum day comes of it, effective after the
+/// notice period. Returns the notice in milliseconds.
+fn sunset(world: &mut World, alg: AlgId) -> u64 {
+    let notice = Config::default().quantum_day.min_notice_ms;
+    let domain = world.node(0).state().domain;
+    let effective = world.node(0).now_micros() + notice * 1000 + 100_000;
+    let affected = vec![alg.to_u8()];
+    let approvals = (0..2)
+        .zip(world.governance())
+        .map(|(i, keys)| approve_quantum_day(i, keys, domain, effective, affected.clone(), [9; 16]))
+        .collect();
+    let day = new_quantum_day(domain, effective, affected, [9; 16], approvals);
+    world
+        .sequencer()
+        .lock()
+        .unwrap()
+        .submit_bytes(&to_bytes(&Envelope::QuantumDay(day)), false)
+        .unwrap();
+    settle_one(world);
+    notice
+}
+
+/// Submit an `Iou` the party issues to itself on `lane`; the next tick orders it.
+fn create_iou(world: &mut World, party: PartyId, lane: DelegationId) {
+    let create = Command::Create {
+        template: "Iou".into(),
+        args: IouArgs {
+            issuer: party,
+            owner: party,
+            amount: 5,
+        }
+        .to_bytes(),
+    };
+    world
+        .node(0)
+        .submit_command(party, create, Vec::new(), None, Some(lane))
+        .unwrap();
 }
 
 #[test]
@@ -638,7 +717,7 @@ fn a_ledger_that_skips_e_algorithm_trips_i13() {
             .unwrap();
         settle_one(&mut world);
         let params = world.genesis().params().unwrap();
-        let found = first_found(&world, |model, batch| check_i13(&params, model, batch));
+        let found = first_found(&world, |model, batch| check_batch(&params, model, batch));
         assert_eq!(found, caught.then(|| "I13".to_string()));
     }
 }
@@ -698,43 +777,47 @@ fn a_ledger_that_ignores_retirement_trips_i14() {
         };
         let lane = world.node(0).create_lanes(party, request).unwrap()[0];
         settle_one(&mut world);
-        // A sunset of the lane's algorithm alone, so that no quantum day comes of it.
-        let notice = Config::default().quantum_day.min_notice_ms;
-        let domain = world.node(0).state().domain;
-        let effective = world.node(0).now_micros() + notice * 1000 + 100_000;
-        let affected = vec![chains[0].to_u8()];
-        let approvals = (0..2)
-            .zip(world.governance())
-            .map(|(i, keys)| {
-                approve_quantum_day(i, keys, domain, effective, affected.clone(), [9; 16])
-            })
-            .collect();
-        let day = new_quantum_day(domain, effective, affected, [9; 16], approvals);
-        world
-            .sequencer()
-            .lock()
-            .unwrap()
-            .submit_bytes(&to_bytes(&Envelope::QuantumDay(day)), false)
-            .unwrap();
-        settle_one(&mut world);
+        let notice = sunset(&mut world, chains[0]);
         world.advance_ms(notice + 200);
-        let create = Command::Create {
-            template: "Iou".into(),
-            args: IouArgs {
-                issuer: party,
-                owner: party,
-                amount: 5,
-            }
-            .to_bytes(),
-        };
-        world
-            .node(0)
-            .submit_command(party, create, Vec::new(), None, Some(lane))
-            .unwrap();
+        create_iou(&mut world, party, lane);
         settle_one(&mut world);
-        let found = first_found(&world, |model, batch| {
-            check_i14(model, batch.header.height, &batch.entries)
-        });
+        let params = world.genesis().params().unwrap();
+        let found = first_found(&world, |model, batch| check_batch(&params, model, batch));
         assert_eq!(found, caught.then(|| "I14".to_string()));
+    }
+}
+
+#[test]
+fn a_ledger_that_changes_an_outcome_accepted_before_a_retirement_trips_i14_on_replay() {
+    for (applier, caught) in [
+        (Arc::new(Canonical) as Arc<dyn Applier>, false),
+        (Arc::new(RetiresTheLogBehindIt::default()), true),
+    ] {
+        let (mut world, party, chains, _dir) = v2_script(applier.clone());
+        let request = LaneRequest {
+            count: 1,
+            kind: Some(LaneKind::Chain),
+            alg: Some(chains[0]),
+            ..LaneRequest::default()
+        };
+        let lane = world.node(0).create_lanes(party, request).unwrap()[0];
+        settle_one(&mut world);
+        // Accepted before the retirement is even recorded.
+        create_iou(&mut world, party, lane);
+        settle_one(&mut world);
+        sunset(&mut world, chains[0]);
+        let batches = world.batches();
+        assert!(
+            batches
+                .iter()
+                .flat_map(|b| &b.entries)
+                .all(|e| e.outcome() == Some(Outcome::Accepted)),
+            "the live run is clean"
+        );
+        let found = check_replay(world.genesis(), world.config(), &*applier, &batches);
+        assert_eq!(
+            found.map(|v| v.invariant),
+            caught.then(|| "I14".to_string())
+        );
     }
 }

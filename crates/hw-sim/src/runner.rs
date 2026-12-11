@@ -264,6 +264,27 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
+/// The checks of one batch that read only the genesis, the model and the batch: I13, I5
+/// and I14, in that order. `model` has observed `batch`. The sabotage tests call this, so
+/// they exercise what a run exercises.
+pub fn check_batch(params: &DomainParams, model: &Model, batch: &Batch) -> Option<Violation> {
+    let height = batch.header.height;
+    check_i13(params, model, batch)
+        .or_else(|| check_i5(model, height, &batch.entries))
+        .or_else(|| check_i14(model, height, &batch.entries))
+}
+
+/// The replay of one domain's whole log from genesis after the drain: I14, then I4.
+pub fn check_replay(
+    genesis: &DomainGenesis,
+    config: &Config,
+    applier: &dyn Applier,
+    batches: &[Batch],
+) -> Option<Violation> {
+    check_i14_replay(genesis, config, applier, batches)
+        .or_else(|| check_i4(genesis, config, applier, batches))
+}
+
 /// Run `params.steps` steps of the workload for `seed` against a new world in `dir`, then
 /// drain. A failure to even build the world is reported as a violation.
 pub fn run(
@@ -2098,10 +2119,7 @@ impl Runner {
                 return Err(self.violation_at(v));
             }
             let model = &self.nets[self.at].model;
-            if let Some(v) = check_i13(&self.params[self.at], model, &batch)
-                .or_else(|| check_i5(model, height, &batch.entries))
-                .or_else(|| check_i14(model, height, &batch.entries))
-            {
+            if let Some(v) = check_batch(&self.params[self.at], model, &batch) {
                 return Err(self.violation_at(v));
             }
             if !batch.entries.is_empty() {
@@ -2155,9 +2173,7 @@ impl Runner {
     fn final_checks(&mut self, logs: &[DomainLog]) {
         for (d, log) in logs.iter().enumerate() {
             self.at = d;
-            let replayed =
-                check_i14_replay(&log.genesis, &self.config, &*self.applier, &log.batches)
-                    .or_else(|| check_i4(&log.genesis, &self.config, &*self.applier, &log.batches));
+            let replayed = check_replay(&log.genesis, &self.config, &*self.applier, &log.batches);
             if let Some(mut v) = replayed {
                 if logs.len() > 1 {
                     v.detail = format!("domain d{d}: {}", v.detail);
