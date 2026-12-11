@@ -57,7 +57,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
 - [x] R1-01 ML-DSA-87 signing known-answer test
 - [x] R1-02 Participant API test that root_alg is honored, not defaulted
-- [ ] R1-03 CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
+- [x] R1-03 CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
 - [ ] R1-04 Claims, guide and changelog catch up with S26, the version-2 simulation and the sunset figure
 
 ## Log
@@ -335,4 +335,11 @@ Manual check: none; covered by ./scripts/preflight.sh
 
 Tests: api.rs::create_party_takes_an_optional_root_alg now requests slh-dsa-sha2-128s (row 0), checks the default registers row 1, keeps the 400 cases. Mutation check (api.rs passing None) fails it; reverted.
 Codebase note: debug `cargo test --workspace` takes about 30 min on this host (hw-sim and hw-cli binaries dominate); one kukulu_verify hit the 40 min cargo test timeout when a rebuild preceded it, and passed unchanged on re-run.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### R1-03 — dee861a
+
+Tests: repo_docs.rs::changelog_0_4_states_the_version_1_outcome_change. CHANGELOG ## [0.4.0] now says Breaking: yes with a ### Breaking changes subsection (E_MALFORMED to E_ALGORITHM, 0.3 logs with such entries no longer replay).
+Interpretation: the "unchanged" clause was reworded, not deleted.
+Noticed, outside this task and not changed: the same entry still says S26 is not built and the algorithm-sunset figure is not built, which the merged wave work may have made untrue.
 Manual check: none; covered by ./scripts/preflight.sh
