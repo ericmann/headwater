@@ -73,6 +73,22 @@ fn breaking_changes_heading_only_under_a_breaking_yes_entry() {
     }
 }
 
+#[test]
+fn changelog_0_4_states_the_version_1_outcome_change() {
+    let (_, body) = entries(&changelog())
+        .into_iter()
+        .find(|(n, _)| n == "0.4.0")
+        .expect("a 0.4.0 entry");
+    assert!(body.iter().any(|l| l == "Breaking: yes"));
+    let at = body
+        .iter()
+        .position(|l| l == "### Breaking changes")
+        .expect("a Breaking changes subsection");
+    let section = body[at..].join("\n");
+    assert!(section.contains("E_MALFORMED") && section.contains("E_ALGORITHM"));
+    assert!(!body.join("\n").contains("rejection code unchanged"));
+}
+
 fn lock_pairs() -> Vec<(String, String)> {
     let v: toml::Value = read("Cargo.lock").parse().unwrap();
     v["package"]

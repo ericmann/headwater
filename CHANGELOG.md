@@ -2,9 +2,9 @@
 
 ## [0.4.0]
 
-Breaking: no
+Breaking: yes
 
-- Protocol flight: each domain's genesis names its algorithms (PROTO §3, §4, §9, §11, §12, §14.2, §16); every 0.1 to 0.3 record, rule and rejection code unchanged
+- Protocol flight: each domain's genesis names its algorithms (PROTO §3, §4, §9, §11, §12, §14.2, §16); every 0.1 to 0.3 record keeps its encoding; on a version-1 genesis an unlisted algorithm now has a different outcome (see Breaking changes)
 - `scripts/bless-transcripts.sh` refuses S1 to S21 without `--allow-legacy`; the goldens of S13 to S21 are now part of the regression test.
 - Crate decision for the new schemes: `docs/spikes/P0-crypto-crates-0.4.md`.
 - New schemes with known-answer vectors (each with a `SOURCE.toml` entry): P-384 chain lanes, ML-DSA-87 roots, static lanes and attestation, ML-KEM-1024 with AES-256-GCM sealing, and the P-384 lane key derivation of PROTO §4.5.
@@ -35,6 +35,11 @@ Breaking: no
 - `DomainLink2` links a peer with a version-2 genesis, and evidence from that peer is verified under its ordering algorithm.
 - The simulation runs version-2 worlds with seed-chosen algorithm sets, four new step kinds, invariants I13 and I14 with three sabotaged ledgers, and a third list of 32 seeds (`docs/testing/simulation.md`).
 - A participant no longer picks or re-anchors a lane whose algorithm a sunset has retired.
+
+### Breaking changes
+
+- A registration with a `root_alg` the genesis does not accept, a delegation with an `alg` the genesis does not accept for its kind, and a classical `Static` lane without `bench.allow_classical_static` were `E_MALFORMED` in 0.3 and are `E_ALGORITHM` in 0.4, on a version-1 genesis too.
+- `verify_and_replay` compares recorded outcomes, so a 0.3 batch log that holds such a rejected entry diverges on replay, and the ordering service refuses to restart on it.
 
 ## [0.3.0]
 
