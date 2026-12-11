@@ -977,14 +977,14 @@ async fn create_party_takes_an_optional_root_alg() {
         .json(
             "POST",
             "/v1/parties",
-            Some(json!({"label": "A", "root_alg": "ml-dsa-65"})),
+            Some(json!({"label": "A", "root_alg": "slh-dsa-sha2-128s"})),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     r.settle();
     let party = hw_types::ids::PartyId::from_hex(v["party_id"].as_str().unwrap()).unwrap();
     let alg = r.on_node(|n| n.state().parties[&party].root_alg);
-    assert_eq!(alg, hw_types::alg::AlgId::MlDsa65.to_u8());
+    assert_eq!(alg, hw_types::alg::AlgId::SlhDsaSha2_128s.to_u8());
     for bad in ["p256", "ml-dsa-44", "nope"] {
         let (s, _) = r
             .json(
@@ -995,10 +995,14 @@ async fn create_party_takes_an_optional_root_alg() {
             .await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}");
     }
-    let (s, _) = r
+    let (s, v) = r
         .json("POST", "/v1/parties", Some(json!({"label": "C"})))
         .await;
-    assert_eq!(s, StatusCode::OK);
+    assert_eq!(s, StatusCode::OK, "{v}");
+    r.settle();
+    let party = hw_types::ids::PartyId::from_hex(v["party_id"].as_str().unwrap()).unwrap();
+    let alg = r.on_node(|n| n.state().parties[&party].root_alg);
+    assert_eq!(alg, hw_types::alg::AlgId::MlDsa65.to_u8());
 }
 
 #[tokio::test]
