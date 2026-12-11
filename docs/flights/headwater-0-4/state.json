@@ -1,0 +1,201 @@
+{
+  "round": 2,
+  "implemented": true,
+  "reviewed": true,
+  "verdict": "APPROVED",
+  "summarized": true,
+  "halted": null,
+  "preexistingUntracked": [],
+  "policies": {
+    "signing": "auto",
+    "push": true,
+    "pr": "draft",
+    "feedback": true,
+    "archive": true,
+    "finalize": "ready",
+    "mergeMethod": "merge",
+    "syncBase": true,
+    "metrics": true,
+    "holdUnclassified": false
+  },
+  "signing": "none",
+  "rounds": [
+    {
+      "round": 1,
+      "fixTasks": 4,
+      "unblocked": 3,
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false,
+      "sources": {
+        "review": 4,
+        "mutation": 0,
+        "blocked": 0
+      },
+      "at": "2026-12-10T15:04:05.575Z"
+    },
+    {
+      "round": 2,
+      "fixTasks": 2,
+      "unblocked": 0,
+      "verdict": "CHANGES REQUESTED",
+      "nonConverging": false,
+      "sources": {
+        "review": 1,
+        "mutation": 1,
+        "blocked": 0
+      },
+      "at": "2026-12-11T05:35:58.357Z"
+    },
+    {
+      "round": 3,
+      "fixTasks": 0,
+      "unblocked": 0,
+      "verdict": "APPROVED",
+      "sources": {
+        "review": 0,
+        "mutation": 0,
+        "blocked": 0
+      },
+      "at": "2026-12-11T11:18:02.366Z"
+    }
+  ],
+  "archived": {
+    "slug": "headwater-0-3",
+    "dir": "docs/flights/headwater-0-3",
+    "at": "2026-12-09T05:30:52.943Z"
+  },
+  "breaking": true,
+  "timeline": [
+    {
+      "event": "start",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-12-09T05:52:03.885Z"
+    },
+    {
+      "event": "end",
+      "stage": "plan",
+      "round": 0,
+      "at": "2026-12-09T06:17:32.538Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-12-09T06:17:32.538Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 0,
+      "at": "2026-12-10T10:41:10.238Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 0,
+      "at": "2026-12-10T10:41:10.238Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 0,
+      "at": "2026-12-10T15:04:25.344Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 1,
+      "at": "2026-12-10T15:04:25.344Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 1,
+      "at": "2026-12-11T03:00:56.580Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 1,
+      "at": "2026-12-11T03:00:56.580Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 1,
+      "at": "2026-12-11T05:36:14.323Z"
+    },
+    {
+      "event": "start",
+      "stage": "implement",
+      "round": 2,
+      "at": "2026-12-11T05:36:14.323Z"
+    },
+    {
+      "event": "end",
+      "stage": "implement",
+      "round": 2,
+      "at": "2026-12-11T08:23:30.301Z"
+    },
+    {
+      "event": "start",
+      "stage": "review",
+      "round": 2,
+      "at": "2026-12-11T08:23:30.301Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 2,
+      "at": "2026-12-11T11:18:17.239Z"
+    },
+    {
+      "event": "start",
+      "stage": "summarize",
+      "round": 2,
+      "at": "2026-12-11T11:18:17.239Z"
+    }
+  ],
+  "harness": [
+    {
+      "name": "claude-code",
+      "version": "2.1.332"
+    }
+  ],
+  "offer": {
+    "stage": "summarize",
+    "round": 2,
+    "progress": "b81758dc10859a6806a94479516e20a7727d0a790563da786afa633407a5e564",
+    "count": 1
+  },
+  "cleanroom": {
+    "mode": "general"
+  },
+  "streams": {
+    "p384": {
+      "branch": "build/2026-12-09--p384",
+      "preexistingUntracked": []
+    },
+    "seal2": {
+      "branch": "build/2026-12-09--seal2",
+      "preexistingUntracked": []
+    },
+    "mldsa87": {
+      "branch": "build/2026-12-09--mldsa87",
+      "preexistingUntracked": []
+    },
+    "walkthrough": {
+      "branch": "build/2026-12-09--walkthrough",
+      "preexistingUntracked": []
+    },
+    "guide": {
+      "branch": "build/2026-12-09--guide",
+      "preexistingUntracked": []
+    },
+    "figures": {
+      "branch": "build/2026-12-09--figures",
+      "preexistingUntracked": []
+    }
+  }
+}
