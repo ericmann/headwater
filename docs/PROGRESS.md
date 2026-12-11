@@ -56,7 +56,7 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] P3-13 The explainer site catches up with 0.3 and covers 0.4 {stream: walkthrough}
 - [x] P3-14 Phase 3 end: preflight with the benchmark, fresh clone, CI dispatch
 - [x] R1-01 ML-DSA-87 signing known-answer test
-- [ ] R1-02 Participant API test that root_alg is honored, not defaulted
+- [x] R1-02 Participant API test that root_alg is honored, not defaulted
 - [ ] R1-03 CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
 - [ ] R1-04 Claims, guide and changelog catch up with S26, the version-2 simulation and the sunset figure
 
@@ -329,4 +329,10 @@ Manual check: none; covered by ./scripts/preflight.sh
 ### R1-01 — 41d0ea3
 
 Tests: mldsa87_kat.rs::mldsa87_siggen_vectors now signs with the vector's expanded sk (ml_dsa::ExpandedSigningKey::from_expanded, local allow(deprecated)) and compares bytes; verification and tampered-bit checks kept. Checked once that a flipped expected sig fails it, then reverted. No source or vector change.
+Manual check: none; covered by ./scripts/preflight.sh
+
+### R1-02 — 8042193
+
+Tests: api.rs::create_party_takes_an_optional_root_alg now requests slh-dsa-sha2-128s (row 0), checks the default registers row 1, keeps the 400 cases. Mutation check (api.rs passing None) fails it; reverted.
+Codebase note: debug `cargo test --workspace` takes about 30 min on this host (hw-sim and hw-cli binaries dominate); one kukulu_verify hit the 40 min cargo test timeout when a rebuild preceded it, and passed unchanged on re-run.
 Manual check: none; covered by ./scripts/preflight.sh
