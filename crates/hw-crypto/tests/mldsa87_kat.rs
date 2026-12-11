@@ -42,14 +42,20 @@ fn mldsa87_keygen_vectors() {
     }
 }
 
-/// The vector's secret key is the expanded form, which the crate no longer accepts
-/// without a deprecated call; the known-answer signature is checked through verification.
+/// The ACVP group is external, pure and deterministic with an empty context, and its
+/// secret key is the expanded form, which only the deprecated constructor reads.
 #[test]
+#[allow(deprecated)]
 fn mldsa87_siggen_vectors() {
     let v = load("mldsa87_siggen.txt");
     assert!(v.len() >= 2);
     for c in v {
         assert!(c["ctx"].is_empty());
+        let sk = ml_dsa::ExpandedSigningKeyBytes::<ml_dsa::MlDsa87>::try_from(c["sk"].as_slice())
+            .unwrap();
+        let sk = ml_dsa::ExpandedSigningKey::<ml_dsa::MlDsa87>::from_expanded(&sk);
+        let sig = sk.sign_deterministic(&c["msg"], &c["ctx"]).unwrap();
+        assert_eq!(sig.encode().as_slice(), c["sig"].as_slice());
         assert!(MlDsa87Root.verify(&c["pk"], &c["msg"], &c["sig"]));
         assert!(MlDsa87Lane.verify(&c["pk"], &c["msg"], &c["sig"]));
         assert!(verify_attestation_87(&c["pk"], &c["msg"], &c["sig"]));
