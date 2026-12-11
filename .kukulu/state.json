@@ -143,6 +143,18 @@
       "stage": "review",
       "round": 2,
       "at": "2026-12-11T08:23:30.301Z"
+    },
+    {
+      "event": "end",
+      "stage": "review",
+      "round": 2,
+      "at": "2026-12-11T11:18:17.239Z"
+    },
+    {
+      "event": "start",
+      "stage": "summarize",
+      "round": 2,
+      "at": "2026-12-11T11:18:17.239Z"
     }
   ],
   "harness": [
@@ -152,7 +164,7 @@
     }
   ],
   "offer": {
-    "stage": "review",
+    "stage": "summarize",
     "round": 2,
     "progress": "b81758dc10859a6806a94479516e20a7727d0a790563da786afa633407a5e564",
     "count": 1
