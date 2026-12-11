@@ -18,7 +18,7 @@ For a single domain, and for the configuration keys, routes and commands in full
 | `participant-c` | Follows `main` only |
 | `demo` | A one-shot runner. It mounts every domain's governance keys, and runs only when asked |
 
-Each sequencer gets its domain label from `HW_DOMAIN_LABEL` (`domain.label`), writes its genesis on first start and creates its own governance member keys in its own volume. The three domains have three ids, three sets of members and three record times. All three write a version-1 genesis, so they accept the same algorithms. A network of mixed profiles is possible (`22-profiles-and-algorithm-sunset.md`), and no compose file or scenario in this build runs one.
+Each sequencer gets its domain label from `HW_DOMAIN_LABEL` (`domain.label`), writes its genesis on first start and creates its own governance member keys in its own volume. The three domains have three ids, three sets of members and three record times. By default all three write a version-1 genesis, so they accept the same algorithms. Scenario S26 runs a network of mixed profiles (`22-profiles-and-algorithm-sunset.md`): `deploy/scenarios/S26.compose.yaml` puts `coop` on a version-2 genesis and `main` on the `cnsa` profile and leaves `bank` as it is. The scenario shows one party id on two domains (`S26-E1`), links in both directions with each peer's ordering algorithm (`S26-E2`), a contract moved from a `p256` lane to a `p384` lane (`S26-E3`) and a root that the confluence does not accept (`S26-E4`).
 
 Links are not part of any genesis. A fresh network has none, and moves nothing until governance records them.
 
@@ -151,6 +151,7 @@ cargo run -p hw-cli --bin hw -- demo S18 --in-process
 | S19 | Domains reach their quantum days at different times | network |
 | S20 | [Accumulating authorization](20-accumulating-authorization.md) | single domain |
 | S21 | A contract left in transit; the verdict records the limitation | network |
+| S26 | A tributary on one profile, a confluence on another; the verdict records the limitation | network |
 
 An in-process run builds the three domains inside one process and skips S17, which needs a process to kill, with a note.
 

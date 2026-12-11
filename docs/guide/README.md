@@ -54,7 +54,7 @@ What the design does not give is listed plainly: one ordering operator per domai
 |---|---|
 | The normative protocol | `docs/protocol.md` |
 | What was asked for and how it was built | `docs/SPEC.md`, `docs/PLAN.md` |
-| The scenarios of `docs/scenarios.md` (S1 to S25 are automated) | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
+| The scenarios of `docs/scenarios.md` (S1 to S26 are automated) | `docs/scenarios.md`, `crates/hw-cli/src/demo/` |
 | The HTTP APIs | `docs/api.md` |
 | The claims ledger and the measurements behind it | `docs/CLAIMS.md`, `docs/bench/` |
 | Types, the canonical encoding and every config key | `crates/hw-types/` |

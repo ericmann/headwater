@@ -630,6 +630,17 @@ const KEYS_0_4: &[&str] = &[
 ];
 
 #[test]
+fn i13_and_i14_have_a_claim() {
+    let evidence = "test: crates/hw-sim/tests/fixed_seeds.rs::v2_seed_list_holds_every_invariant";
+    assert!(
+        claims()
+            .iter()
+            .any(|c| c.evidence == evidence && c.text.contains("I13") && c.text.contains("I14")),
+        "no claim for I13 and I14 cites the version-2 fixed seeds"
+    );
+}
+
+#[test]
 fn every_0_4_scenario_has_a_claim() {
     let all = claims();
     // Every built scenario from S22 on has a claim that cites one of its assertions.
@@ -638,7 +649,7 @@ fn every_0_4_scenario_has_a_claim() {
         .map(|s| s.id)
         .filter(|id| id[1..].parse::<u32>().is_ok_and(|n| n >= 22))
         .collect();
-    assert!(built.len() >= 4, "{built:?}");
+    assert!(built.contains(&"S26"), "{built:?}");
     for id in &built {
         let prefix = format!("assertion: {id}-");
         assert!(

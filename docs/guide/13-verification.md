@@ -9,8 +9,8 @@ flowchart TB
   rules["rule tests: one test per numbered rule"]
   props["property tests: apply never panics"]
   vec["vectors: published, with provenance"]
-  scen["scenarios S1 to S25: assertions, goldens, negative controls"]
-  sim["simulation: twelve invariants, six sabotaged ledgers"]
+  scen["scenarios S1 to S26: assertions, goldens, negative controls"]
+  sim["simulation: fourteen invariants, nine sabotaged ledgers"]
   mut["mutation testing of the pure crates"]
   comp["smoke and recovery over compose"]
   bench["benchmark gates"]
@@ -53,12 +53,12 @@ The known-answer tests for ML-DSA and SLH-DSA are in `crates/hw-crypto/tests/mld
 
 ## Scenarios
 
-Of the twenty-six scenarios of `docs/scenarios.md`, S1 to S25 run in process (`hw demo all --in-process`) and over compose (`scripts/demo.sh`), except S17, which runs over compose only. S1 to S12 and S20 use one domain, S13 to S19 and S21 the network of three, and S22 to S25 one domain with a version-2 genesis (`deploy/compose.cnsa.yaml`). The twenty-sixth, a mixed-profile network, is not automated in this build. Each `Expect:` line of a scenario is one assertion with an id `S<n>-E<k>`, and these ids are what the guide cites.
+Of the twenty-six scenarios of `docs/scenarios.md`, all run in process (`hw demo all --in-process`) and over compose (`scripts/demo.sh`), except S17, which runs over compose only. S1 to S12 and S20 use one domain, S13 to S19 and S21 the network of three, S22 to S25 one domain with a version-2 genesis, and S26 the network of three on mixed profiles (`deploy/compose.network.yaml` with `deploy/scenarios/S26.compose.yaml`). Each `Expect:` line of a scenario is one assertion with an id `S<n>-E<k>`, and these ids are what the guide cites.
 
 - Coverage. `crates/hw-cli/tests/coverage.rs` checks that every `Expect:` line has an assertion, in order, that every assertion holds in a passing structured transcript, and that every assertion has a negative control.
 - Negative controls. `crates/hw-cli/tests/negative_controls.rs` has a test `negative_s<n>_e<k>` for each assertion. It wraps the in-process environment in a `Tamper` decorator that alters the one value the assertion reads, and passes only if exactly that assertion fails. An assertion that cannot fail does not count.
 - The network. S13 to S21 have 53 assertions between them. The controls of the network scenarios are in `crates/hw-cli/tests/negative_controls_net.rs`, behind a `NetTamper` decorator. S17 needs a process to die, so its assertions are a pure function over what a compose run observed, and its controls (`negative_s17_e1`, `negative_s17_e2`) alter a recording of those observations, `crates/hw-cli/tests/fixtures/S17.observations.json`.
-- The 0.4 scenarios. S22 to S25 have 18 assertions between them, each with a negative control: S22 runs the first scenario on a `cnsa` domain, S23 shows that a domain accepts only what its genesis names, S24 runs a quantum day on `p384`, and S25 retires `p256` while `p384` continues.
+- The 0.4 scenarios. S22 to S26 have 22 assertions between them, each with a negative control: S22 runs the first scenario on a `cnsa` domain, S23 shows that a domain accepts only what its genesis names, S24 runs a quantum day on `p384`, S25 retires `p256` while `p384` continues, and S26 links domains on different profiles and shows that a party cannot follow its contract to a domain that does not accept its root (`S26-E1` to `S26-E4`).
 - Goldens. `docs/transcripts/<id>.txt` is the normalised transcript of each scenario, with record times, ids and measured durations replaced by tokens. `crates/hw-cli/tests/golden.rs` runs every scenario and compares. Only `scripts/bless-transcripts.sh` writes there, and the review reads its diff. The goldens of S1 to S21 are the regression test for 0.4: the script refuses to rewrite them, and S17's golden is compared with its compose run only.
 - Honest output. Transcripts print what the ledger produced, and the `PASS` or `FAIL` verdict is computed from the assertions and nothing else. S12 passes by showing the attack succeed (`09-adversary.md`).
 
@@ -88,7 +88,16 @@ With more than one domain, I1 to I8 hold on each and four more hold across them.
 
 The faults are a dropped submission, a duplicate, a late delivery, a delayed batch feed, a participant restart and a sequencer restart. With several domains an assign can also be dropped, duplicated, delayed past an unlink, sent to the wrong domain, interrupted by a restart or overtaken by a quantum day. The model and the expected-outcome oracle are written from the protocol and never call the ledger; a constraint keeps them from naming it. Reproducibility is a rule: a run reads no clock and no system randomness, and a failing run prints its seed and the command that replays it.
 
-Three sabotage tests in `crates/hw-sim/tests/sabotage.rs` prove the invariants can fail: `a_ledger_that_accepts_a_spent_key_is_caught`, `a_ledger_that_skips_a_revocation_is_caught` and `a_ledger_that_misreports_the_digest_is_caught`, with `the_canonical_ledger_passes_the_same_seeds` as the control. Three more break reassignment: `a_ledger_that_skips_assign_step_3_trips_i9`, `a_ledger_that_skips_assign_step_6_trips_i12` and `a_ledger_that_reclaims_on_any_rejection_trips_i10`. `crates/hw-sim/tests/fixed_seeds.rs` runs a fixed list of one-domain seeds and a second of multi-domain seeds (claim C-53), and `scripts/soak.sh` runs many more in a release build. The simulation builds version-1 domains only. The 0.4 invariants (that nothing is accepted under an algorithm the genesis does not list, and that nothing is authorized on a retired lane after its retirement) and their sabotaged ledgers are not built, so those two rules rest on the rule tests and the scenarios. What the simulation does not cover is listed in `docs/testing/simulation.md`: an honest ordering service only, `ml-dsa-65` roots, no HTTP layer, and a test clock; across domains it also bypasses the participant's reassignment orchestrator, which has its own tests, S17 and `scripts/recovery.sh`.
+Three sabotage tests in `crates/hw-sim/tests/sabotage.rs` prove the invariants can fail: `a_ledger_that_accepts_a_spent_key_is_caught`, `a_ledger_that_skips_a_revocation_is_caught` and `a_ledger_that_misreports_the_digest_is_caught`, with `the_canonical_ledger_passes_the_same_seeds` as the control. Three more break reassignment: `a_ledger_that_skips_assign_step_3_trips_i9`, `a_ledger_that_skips_assign_step_6_trips_i12` and `a_ledger_that_reclaims_on_any_rejection_trips_i10`. `crates/hw-sim/tests/fixed_seeds.rs` runs a fixed list of one-domain seeds and a second of multi-domain seeds (claim C-53), and `scripts/soak.sh` runs many more in a release build. 
+
+The simulation also builds version-2 domains (`hw-sim run --genesis 2`), each with algorithm sets chosen by the seed, and adds sunset, reschedule, delegation and unaccepted-delegation steps. Two invariants hold there as well:
+
+| Invariant | What it says |
+|---|---|
+| I13 | Nothing a domain accepts is authorized, rooted or attested under an algorithm its genesis does not list |
+| I14 | After an algorithm's retirement no accepted entry is authorized on a lane of it, and every entry accepted before stays accepted on replay |
+
+I5 is stated by retirement there: a domain's quantum day is effective when every classical algorithm it accepts is retired, and a sunset that leaves one in service is not a quantum day. Three sabotage tests cover these: `a_ledger_that_skips_e_algorithm_trips_i13`, `a_ledger_that_retires_all_on_a_sunset_trips_i7` and `a_ledger_that_ignores_retirement_trips_i14`. `fixed_seeds.rs` runs a third list of seeds at version 2 (`v2_seed_list_holds_every_invariant`, claim C-157), and `scripts/soak.sh` runs both genesis versions. What the simulation does not cover is listed in `docs/testing/simulation.md`: an honest ordering service only, no SLH-DSA roots, no HTTP layer, and a test clock; across domains it also bypasses the participant's reassignment orchestrator, which has its own tests, S17 and `scripts/recovery.sh`.
 
 ## Mutation testing
 

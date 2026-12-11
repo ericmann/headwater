@@ -414,7 +414,7 @@ fn check_ids(text: &str, claims: &[String], assertions: &[&str]) -> Result<(), S
         }
         let rest = &t[1 + digits.len()..];
         let n: u32 = digits.parse().unwrap();
-        if !(1..=25).contains(&n) {
+        if !(1..=26).contains(&n) {
             return Err(format!("{t}: there is no scenario S{n}"));
         }
         if let Some(k) = rest.strip_prefix("-E") {
@@ -592,7 +592,8 @@ fn scenario_claim_and_assertion_ids_in_the_guide_exist() {
     each_page(|_, t| check_ids(t, &claims, &assertions));
     assert!(check_ids("S1, S12, S8-E4 and C-01", &claims, &assertions).is_ok());
     assert!(check_ids("S13 and S21", &claims, &assertions).is_ok());
-    assert!(check_ids("S26", &claims, &assertions).is_err());
+    assert!(check_ids("S26 and S26-E4", &claims, &assertions).is_ok());
+    assert!(check_ids("S27", &claims, &assertions).is_err());
     assert!(check_ids("S0", &claims, &assertions).is_err());
     assert!(check_ids("S8-E99", &claims, &assertions).is_err());
     assert!(check_ids("C-999", &claims, &assertions).is_err());

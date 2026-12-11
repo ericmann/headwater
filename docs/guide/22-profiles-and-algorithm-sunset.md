@@ -95,7 +95,7 @@ A sunset that leaves some classical algorithm in service is not a quantum day. A
 
 Domains on different profiles link and reassign like any others. A link to a version-2 peer is a `DomainLink2`, which carries the peer's `Genesis2`; either kind of domain may link either kind of peer (`PROTO §14.2`). The link keeps the peer's ordering algorithm beside its ordering key, and the peer's evidence is verified under that algorithm.
 
-A party registers on a domain only if that domain accepts its root algorithm, and `party_id` is the hash of the root key, so it cannot be carried to another algorithm (`PROTO §16`). A party that means to act on a `cnsa` domain needs an `ml-dsa-87` root from the start. A party with a root of another algorithm cannot register there, so a contract whose signatories or observers include it cannot be assigned there (`E_UNKNOWN_PARTY`). `docs/scenarios.md` describes this limitation in its twenty-sixth scenario, which this build does not automate.
+A party registers on a domain only if that domain accepts its root algorithm, and `party_id` is the hash of the root key, so it cannot be carried to another algorithm (`PROTO §16`). A party that means to act on a `cnsa` domain needs an `ml-dsa-87` root from the start. A party with a root of another algorithm cannot register there, so a contract whose signatories or observers include it cannot be assigned there (`E_UNKNOWN_PARTY`). Scenario S26 shows this: `S26-E4` is the refused assign and the refused registration.
 
 ## The scenarios
 
@@ -103,4 +103,4 @@ A party registers on a domain only if that domain accepts its root algorithm, an
 - S23 shows a `cnsa` domain refusing what its genesis does not name.
 - S24 runs a quantum day on that domain, after which an `ml-dsa-87` `Static` lane carries on.
 - S25 retires `p256` on a version-2 domain and keeps `p384` until a second record.
-- The twenty-sixth scenario of `docs/scenarios.md` puts a tributary domain and a confluence on different profiles; it is not automated in this build.
+- S26 puts a tributary domain and a confluence on different profiles: a party has the same id on both (`S26-E1`), each links the other and lists its ordering algorithm (`S26-E2`), a contract moves from a `p256` lane to a `p384` lane (`S26-E3`), and a party whose root the confluence does not accept cannot follow its contract there (`S26-E4`).

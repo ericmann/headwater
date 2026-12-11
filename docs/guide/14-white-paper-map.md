@@ -27,8 +27,8 @@ Sources:
 
 - Guide: `03-cryptography.md`, `04-identity-and-lanes.md`, `05-submissions.md`, `06-ordering-and-evidence.md`, `07-contracts.md`, `08-quantum-day.md`, `17-domains-and-links.md`, `18-reassignment.md`, `19-quantum-day-across-domains.md`, `20-accumulating-authorization.md`, `22-profiles-and-algorithm-sunset.md`, `glossary.md`.
 - Protocol: all of `docs/protocol.md`, which is the normative text; the paper would restate it and could not replace it. Sections `PROTO §2` (encoding), `PROTO §5` and `PROTO §6` (commands and validation), `PROTO §7` and `PROTO §8` (record time, batches, evidence), `PROTO §9` (quantum day), `PROTO §10` (contracts), `PROTO §11` (sealed submissions), `PROTO §12` (genesis), `PROTO §14` (domains and links), `PROTO §15` (reassignment), `PROTO §16` (quantum day across domains).
-- Scenarios: S3, S4, S6, S7, S9, S10, S14, S15, S17, S19, S20, and for profiles S22, S23, S24, S25.
-- Claims: `C-06`, `C-08`, `C-09`, `C-42`, `C-43`, `C-47`, `C-50`, `C-51`, and for profiles `C-86` to `C-108`.
+- Scenarios: S3, S4, S6, S7, S9, S10, S14, S15, S17, S19, S20, and for profiles S22, S23, S24, S25, S26.
+- Claims: `C-06`, `C-08`, `C-09`, `C-42`, `C-43`, `C-47`, `C-50`, `C-51`, and for profiles `C-86` to `C-108` and `C-156`.
 
 ## Part 3: a security argument
 
@@ -37,7 +37,7 @@ Sources:
 - Guide: `02-actors.md` (the trust table), `09-adversary.md`, `16-design-rationale.md`, `10-limitations.md`, `17-domains-and-links.md` (what a link means), `18-reassignment.md` (why no contract is active twice), `19-quantum-day-across-domains.md`.
 - Protocol: `PROTO §6`, `PROTO §9`, `PROTO §11`, `PROTO §13`, `PROTO §14.3`, `PROTO §15.4`, `PROTO §16`.
 - Scenarios: S2, S5, S8, S11, S12, S13, S16, S19, S21.
-- Claims: `C-07`, `C-10`, `C-11`, `C-12`, `C-38`, `C-41`, `C-44`, `C-45`, `C-46`, `C-49`, `C-52`, `C-53`.
+- Claims: `C-07`, `C-10`, `C-11`, `C-12`, `C-38`, `C-41`, `C-44`, `C-45`, `C-46`, `C-49`, `C-52`, `C-53`, `C-157`.
 
 The repository supplies the rules, the scenarios that show a rule reject what it should, and a simulated adversary that holds a spent key. The argument that these suffice is the paper's to make.
 

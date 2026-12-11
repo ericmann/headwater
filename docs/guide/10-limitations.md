@@ -64,7 +64,7 @@ A target that has retired one classical algorithm and kept another still accepts
 
 ### 10. A root cannot follow its party
 
-A party's id is the hash of its root key, so a party cannot change its root algorithm and stay the same party. A domain that does not accept the algorithm answers the party's registration with `E_ALGORITHM`, and a contract the party is on cannot be reassigned to that domain (`C-109`). This is the limitation of the mixed-profile network in the twenty-sixth scenario of `docs/scenarios.md`, which this build does not automate; the ledger test `rule_4_1_registration_with_an_unlisted_root_alg_is_e_algorithm` shows the refusal. A production system needs a root migration that keeps the party's identity.
+A party's id is the hash of its root key, so a party cannot change its root algorithm and stay the same party. A domain that does not accept the algorithm answers the party's registration with `E_ALGORITHM`, and a contract the party is on cannot be reassigned to that domain (`C-109`). Scenario S26 demonstrates it on a mixed-profile network: after a party has the same id on two domains (`S26-E1`), the domains have linked (`S26-E2`) and a contract has moved between them (`S26-E3`), a party whose root the confluence does not accept is answered `E_UNKNOWN_PARTY` on the assign and `E_ALGORITHM` on its registration (`S26-E4`, `C-156`). The ledger test `rule_4_1_registration_with_an_unlisted_root_alg_is_e_algorithm` shows the same refusal. A production system needs a root migration that keeps the party's identity.
 
 ### 11. Key derivation in hardware
 

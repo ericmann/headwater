@@ -89,6 +89,17 @@ fn changelog_0_4_states_the_version_1_outcome_change() {
     assert!(!body.join("\n").contains("rejection code unchanged"));
 }
 
+#[test]
+fn changelog_0_4_names_nothing_unbuilt() {
+    let (_, body) = entries(&changelog())
+        .into_iter()
+        .find(|(n, _)| n == "0.4.0")
+        .expect("a 0.4.0 entry");
+    let text = body.join("\n");
+    assert!(!text.contains("not built"), "{text}");
+    assert!(!text.contains("Not in this release"), "{text}");
+}
+
 fn lock_pairs() -> Vec<(String, String)> {
     let v: toml::Value = read("Cargo.lock").parse().unwrap();
     v["package"]
