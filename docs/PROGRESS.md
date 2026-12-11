@@ -59,6 +59,8 @@ Started: 2026-12-09T06:17:40.623Z
 - [x] R1-02 Participant API test that root_alg is honored, not defaulted
 - [x] R1-03 CHANGELOG 0.4.0: state the version-1 outcome change and mark it breaking
 - [x] R1-04 Claims, guide and changelog catch up with S26, the version-2 simulation and the sunset figure
+- [ ] R2-01 hw-sim: the I13 and I14 sabotage tests go through the checks the runner runs
+- [ ] R2-02 Participant: regression test that a lane of a sunset algorithm is neither stopped nor re-anchored
 
 ## Log
 

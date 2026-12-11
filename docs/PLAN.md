@@ -622,3 +622,25 @@ Derived from docs/SPEC.md v0.4 on 2026-12-08. SPEC.md wins over this file.
 **Out of scope:** Code; goldens; docs/protocol.md; docs/scenarios.md; walkthrough/.
 **Verification:** kukulu_verify with the files above; ./scripts/check-docs.sh on each touched guide page.
 **Depends on:** P1-09, P2-12, P3-12, R1-03
+
+## Review fixes (round 2)
+
+### R2-01: hw-sim: the I13 and I14 sabotage tests go through the checks the runner runs
+
+**Goal:** Make the simulation's own wiring of I13 and I14 tested: today check_i13 (runner.rs:2101), check_i14 (runner.rs:2103) and check_i14_replay (runner.rs:2159, final_checks) can each be deleted from the runner without any test failing, because a_ledger_that_skips_e_algorithm_trips_i13 and a_ledger_that_ignores_retirement_trips_i14 call the check functions on hand-built batches themselves (first_found) instead of through the simulation, as SPEC 6.4 requires.
+**Files touched:** crates/hw-sim/src/runner.rs, crates/hw-sim/src/invariants.rs, crates/hw-sim/src/lib.rs, crates/hw-sim/tests/sabotage.rs, crates/hw-sim/tests/runner.rs, docs/testing/simulation.md, docs/guide/13-verification.md
+**Design constraints:** SPEC 6.4 (I13, I14, the three sabotage sentences), SPEC 3 principles 18 and 26; constraints sim-reproducible, sim-model-independent-of-ledger, applier-hook-only-in-sim. Preferred: drive each sabotaged Applier through hw_sim::run over common::V2_SEEDS as a_ledger_that_retires_all_on_a_sunset_trips_i7 does, assert the first violation is I13 (resp. I14), and assert the canonical ledger passes the same run. Where a whole run cannot reach that invariant first (the workload moves parties off retiring lanes, and the oracle may report I7 first), factor the runner's per-batch checks (the chain at runner.rs:2097-2120) and its per-domain final replay (check_i14_replay then check_i4) into pub functions that the runner itself calls, and make the targeted tests feed the sabotaged world's batches through those functions instead of calling check_i13/check_i14 directly. Keep the RNG draw order (self.checks for I6) and the order of checks exactly as now, so version-1 runs and existing seeds reproduce byte for byte. D16: change 'authorised' at invariants.rs:209 to 'authorized' and the 'Behaviour' header of the 0.4 sabotage table in docs/testing/simulation.md to 'Behavior'; update that table's 'Caught by' column and the sabotage sentence of 13-verification.md only if the way the tests reach the invariant changes.
+**Acceptance tests:** crates/hw-sim/tests/sabotage.rs: a_ledger_that_skips_e_algorithm_trips_i13 fails when runner.rs no longer calls check_i13; a_ledger_that_ignores_retirement_trips_i14 fails when runner.rs no longer calls check_i14; a new test a_ledger_that_changes_an_outcome_accepted_before_a_retirement_trips_i14_on_replay fails (reports I4 or nothing instead of I14) when final_checks no longer calls check_i14_replay. Check each once by deleting the call locally and reverting. crates/hw-sim/tests/runner.rs::version_1_runs_are_unchanged still passes.
+**Out of scope:** The ledger, the participant and the oracle's predictions; scripts/soak.sh; the fixed seed lists; any other invariant.
+**Verification:** kukulu_verify with the files above (runs ./scripts/soak.sh).
+**Depends on:** none
+
+### R2-02: Participant: regression test that a lane of a sunset algorithm is neither stopped nor re-anchored
+
+**Goal:** Cover the two re-anchor filters of the P1-08 defect fix (crates/hw-participant/src/lanes.rs:710 worn-lane stop and :732 re-anchor, `!self.retired(l.alg)`), which no test holds: sim_a_lane_of_a_sunset_algorithm_is_not_picked checks only authorize, and no_chain_reanchor_after_cutover covers a full quantum day only.
+**Files touched:** crates/hw-participant/tests/params.rs
+**Design constraints:** Defect protocol (a regression test named for what found it, sim_ prefix as the existing one). Test-only change: no source file. Follow the rig of sim_a_lane_of_a_sunset_algorithm_is_not_picked (version-2 genesis, chain_algs p256,p384, ml-dsa-65 roots) and the max_uses pattern of holder_rule.rs::lane_is_reanchored_at_max_uses: with P256 retired and P384 in service (quantum day not effective), a p256 Chain lane at max_uses gets no superseding delegation, while a p384 lane at max_uses is re-anchored. Use ml-dsa-65 roots only (no SLH-DSA).
+**Acceptance tests:** crates/hw-participant/tests/params.rs::sim_a_lane_of_a_sunset_algorithm_is_not_reanchored, which fails when either `.filter(|(_, l)| !self.retired(l.alg))` at lanes.rs:710 or :732 is removed (check once locally and revert).
+**Out of scope:** crates/hw-participant/src/ and every other source file; the simulation.
+**Verification:** kukulu_verify with crates/hw-participant/tests/params.rs.
+**Depends on:** none
