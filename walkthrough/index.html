@@ -24,9 +24,11 @@
     <li><a href="#lab">Try it</a></li>
     <li><a href="#attacker">Hand the attacker the key</a></li>
     <li><a href="#gap">Where it breaks</a></li>
-    <li><a href="#quantum-day">The small keys retire</a></li>
     <li><a href="#domains">Many ledgers</a></li>
-    <li><a href="#choose">Each one chooses</a></li>
+    <li><a href="#together">Signing together</a></li>
+    <li><a href="#quantum-day">The small keys retire</a></li>
+    <li><a href="#choose">Two profiles</a></li>
+    <li><a href="#measured">What was measured</a></li>
     <li><a href="#open">What this doesn't do</a></li>
   </ol>
 </nav>
@@ -35,6 +37,7 @@
   <p class="wordmark">Headwater</p>
   <h1>A signature you make today can be forged by a machine that does not exist yet.</h1>
   <p class="deck">That sounds like a problem for later. It isn't, because the forger can start collecting today. This page shows you the problem, then a ledger built to survive it, then an attacker holding a stolen key and trying to get in. You can run the attacks yourself.</p>
+  <p class="paper">The design is set out in the white paper “Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed”, version 1.0, December 2026.</p>
 
   <figure class="chain-hero" aria-label="A row of small keys. Each is used once and then crossed out.">
     <div class="pebbles" aria-hidden="true">
@@ -133,10 +136,10 @@
     </figure>
   </div>
 
-  <p>Does that matter? Take a network that handles a billion payments a day. The difference is 2,323 bytes on each one, which comes to about 2.3 terabytes a day, in every copy of the record, kept forever.</p>
+  <p>Does that matter? Take a network that handles 10,000 payments a second. The difference is 2,323 bytes on each one, which comes to about 2.0 terabytes a day, in every copy of the record, kept forever.</p>
   <p>So here is the idea. Keep one big quantum-safe key and almost never use it. Do the daily signing with small keys, but use each small key exactly once, and keep it hidden until that moment. Then let a timestamp, itself signed the quantum-safe way, settle what counts.</p>
   <p>You may have met this idea already. Some banks will give you a card number that works for a single purchase. Steal it afterwards and you have stolen nothing. This is that, with keys.</p>
-  <p class="aside">What gets saved is space. Nobody is claiming it saves computing time.</p>
+  <p class="aside">What gets saved is space. It does not save processor time, and the numbers further down say so.</p>
 </section>
 
 <section class="prose wide" id="cast" data-chapter>
@@ -161,7 +164,7 @@
   <div class="scene-steps">
     <div class="step" data-step="1">
       <h2>Follow one payment</h2>
-      <p>Ana joins the ledger. Her big key signs one sentence: this key is Ana. Her name on the ledger is worked out from the key itself, so the only way to be Ana is to have it.</p>
+      <p>Ana joins the ledger. Her big key, called her <dfn>root key</dfn>, signs one sentence: this key is Ana. Her name on the ledger is worked out from the key itself, so the only way to be Ana is to have it.</p>
     </div>
     <div class="step" data-step="2">
       <p>Now she needs small keys for everyday use. Her software makes the first one and tells nobody. What it publishes is a fingerprint of the key, called a <dfn>commitment</dfn>. You can get the fingerprint from the key. You can't get the key from the fingerprint.</p>
@@ -171,7 +174,7 @@
       <p>Ana pays Ben. Her software sends three things: the small key itself, out in the open now; a signature made with it; and the fingerprint of the <em>next</em> small key. All three together come to 129 bytes.</p>
     </div>
     <div class="step" data-step="4">
-      <p>The ordering service stamps the payment with the time, the way a post office postmarks a letter. Then the ledger asks two questions. Does this key match the fingerprint on file? Does the signature check out? Yes and yes, so the payment counts, and the new fingerprint goes on file in place of the old one.</p>
+      <p>The ordering service stamps the payment with the time, the way a post office postmarks a letter. That postmark is the <dfn>record time</dfn>, and it is the only clock the ledger believes. Then the ledger asks two questions. Does this key match the fingerprint on file? Does the signature check out? Yes and yes, so the payment counts, and the new fingerprint goes on file in place of the old one.</p>
       <p>Notice what just happened to the key Ana used. The whole world can see it, and it is good for nothing. The ledger is waiting for a different key now.</p>
     </div>
     <div class="step" data-step="5">
@@ -283,7 +286,7 @@
   <p class="note">One simplification. This demo uses a different hash function from the real protocol and skips the exact message layout. The logic is the same.</p>
 
   <h3 class="sub">Proving it years later</h3>
-  <p>Here's a puzzle. Ten years from now somebody asks whether Ana really paid Ben. You can't point at her small signature, because by then perhaps anyone can forge those. What you point at is the ordering service's big signature on the batch. A short chain of fingerprints connects Ana's payment to it, and if one letter of the payment changes, the chain no longer connects. Go ahead and change it.</p>
+  <p>Here's a puzzle. Ten years from now somebody asks whether Ana really paid Ben. You can't point at her small signature, because by then perhaps anyone can forge those. What you point at is the ordering service's big signature on the batch. A short chain of fingerprints connects Ana's payment to it. The payment, the chain and the signed batch together are called <dfn>evidence</dfn>, and anyone holding the ordering service's public key can check it with nothing else. If one letter of the payment changes, the chain no longer connects. Go ahead and change it.</p>
 
   <div class="evidence">
     <label for="evEntry">The payment you're trying to prove</label>
@@ -399,6 +402,74 @@
 </section>
 </div>
 
+<section class="scene" id="domains" data-chapter>
+  <div class="scene-steps">
+    <div class="step" data-step="1">
+      <h2>More than one ledger</h2>
+      <p>One ledger for everyone means one operator for everyone. So there can be many. A <dfn>domain</dfn> is one ledger with its own ordering service, its own clock and its own governance members.</p>
+      <p>A cooperative can run one for its members, and a bank group can run another. Each of those is a <dfn>tributary domain</dfn>. A third domain, where the two groups meet, is a <dfn>confluence</dfn>. A confluence together with its tributaries is a <dfn>watershed</dfn>. The names say who runs a domain and who joins it. The rules are the same in all of them.</p>
+    </div>
+    <div class="step" data-step="2">
+      <p>Domains that choose to can <dfn>link</dfn>. Each side's governance signs the other's founding record, so each knows which key the other stamps its batches with. A set of independently governed domains that synchronize only through the links their operators choose is a <dfn>federated</dfn> ledger. No vote is taken across domains.</p>
+      <p class="aside">A link is trust in the other side's ordering operator, and nothing more than that.</p>
+    </div>
+    <div class="step" data-step="3">
+      <p>Now Ana wants a contract on the cooperative's ledger to move to the confluence. The move is called a <dfn>reassignment</dfn>, and it takes two records. First her own domain lets go of the contract, in a record of <strong data-claim="C-59">367</strong> bytes. From that moment the contract is active nowhere. It is in transit.</p>
+    </div>
+    <div class="step" data-step="4">
+      <p>Then she hands the other domain the proof: the record that let go, tied to the signed batch it was in. The confluence checks that proof itself and takes the contract in, under the same identity. This second record is <strong data-claim="C-63">4319</strong> bytes, and most of that is the cooperative's quantum-safe signature on its batch. Neither side ever compares its clock with the other's.</p>
+    </div>
+    <div class="step" data-step="5">
+      <p>The confluence can refuse, for instance if it has stopped accepting small keys and the move was signed with one. It writes the refusal down, and Ana's domain takes the contract back on proof of it. So a contract is never active in two places.</p>
+    </div>
+  </div>
+  <div class="scene-stage">
+    <svg viewBox="0 0 640 580" role="img" aria-label="A watershed of three independently governed domains. Two tributary domains link to a confluence, and a contract leaves one tributary and arrives on the confluence.">
+      <g class="dom">
+        <rect x="20" y="50" width="260" height="180" rx="14"/>
+        <text class="lbl mid" x="150" y="86">Cooperative</text>
+        <text class="lbl-xs mid" x="150" y="112">a tributary domain</text>
+      </g>
+      <g class="dom">
+        <rect x="360" y="50" width="260" height="180" rx="14"/>
+        <text class="lbl mid" x="490" y="86">Bank group</text>
+        <text class="lbl-xs mid" x="490" y="112">a tributary domain</text>
+      </g>
+      <g class="dom">
+        <rect x="140" y="350" width="360" height="180" rx="14"/>
+        <text class="lbl mid" x="320" y="386">Confluence</text>
+        <text class="lbl-xs mid" x="320" y="412">own order, own clock</text>
+      </g>
+
+      <text class="lbl-xs mid" x="320" y="30">one watershed</text>
+
+      <g class="r2">
+        <path class="link" d="M150 230 L215 350 M490 230 L425 350"/>
+        <text class="lbl-xs mid" x="136" y="300">linked</text>
+        <text class="lbl-xs mid" x="504" y="300">linked</text>
+      </g>
+
+      <text class="lbl-xs mid r3" x="150" y="210">let go of it</text>
+
+      <g class="contract">
+        <rect class="row" x="55" y="130" width="190" height="52" rx="8"/>
+        <text class="lbl-s mid" x="150" y="162">Ana's contract</text>
+      </g>
+      <text class="lbl-xs mid r4" x="320" y="516">proof checked here</text>
+      <text class="lbl-xs mid r5" x="320" y="562">refused? it goes back, with proof</text>
+    </svg>
+  </div>
+</section>
+
+<section class="prose" id="together" data-chapter>
+  <h2>Two signatures out of three, with no special maths</h2>
+  <p>Some accounts need two of three people to agree. One way to do that is to blend their keys into a single joint signature, which is clever, delicate, and one more thing to replace when the small keys retire. Here the rule is simply written in the contract.</p>
+  <p>The pattern is called <dfn>accumulating authorization</dfn>. Ana proposes a payment from the shared account. Then Ana approves it and Ben approves it, each in a transaction of their own, each signed by one person from that person's ordinary lane. The contract keeps count. When the count reaches two, the payment can be carried out.</p>
+  <p>Nobody has to be online at the same time as anybody else, and no two people ever sign the same message. Every approval is an ordinary line on the ledger with its own postmark, so each one can be proved years later in the same way as a payment.</p>
+  <p>A proposal that waits too long lapses. It can be renewed, and then it starts again with no approvals.</p>
+  <p>One complete round of two out of three, from the proposal to the payment, comes to <strong data-claim="C-74">1449</strong> bytes.</p>
+</section>
+
 <section class="prose wide" id="quantum-day" data-chapter>
   <h2>The day the small keys retire</h2>
   <p>Single-use keys buy time. They don't buy forever. Once machines can break a key in the instant between showing it and recording it, the trick stops working. So the ledger has a switch built in, called the quantum day. From that moment small signatures stop counting, and every lane uses a quantum-safe key.</p>
@@ -431,64 +502,21 @@
   <p>Look at the last row. Nothing happened to anybody's money. That is because a contract says “Ana owes Ben” and never “this key owes that key”. Change every key on the ledger and the contracts read exactly the same. The project checks this: a fingerprint of the entire state is identical before and after.</p>
   <p>What does change is the bill. After the switch, each payment carries a 2,420-byte signature. You pay that price when you have to, and until then you don't.</p>
 
-  <h3 class="sub">Two signatures out of three, with no special maths</h3>
-  <p>Some accounts need two of three people to agree. One way to do that is to blend their keys into a single joint signature, which is clever, delicate, and one more thing to replace on quantum day. Here the rule is simply written in the contract. Ana proposes, Ben approves, the contract counts to two. Everybody signs with their own ordinary lane.</p>
-</section>
-
-<section class="scene" id="domains" data-chapter>
-  <div class="scene-steps">
-    <div class="step" data-step="1">
-      <h2>More than one ledger</h2>
-      <p>One ledger for everyone means one operator for everyone. So there can be many. A <dfn>domain</dfn> is one ledger with its own ordering service, its own clock and its own governance members. A cooperative can run one for its members, a bank group can run another, and a third, called a <dfn>confluence</dfn>, can be where the two groups meet.</p>
-    </div>
-    <div class="step" data-step="2">
-      <p>Domains that choose to can <dfn>link</dfn>. Each side's governance signs the other's founding record, so each knows which key the other stamps its batches with. A set of independently governed domains that synchronize only through the links their operators choose is a <dfn>federated</dfn> ledger. No vote is taken across domains.</p>
-      <p class="aside">A link is trust in the other side's ordering operator, and nothing more than that.</p>
-    </div>
-    <div class="step" data-step="3">
-      <p>Now Ana wants a contract on the cooperative's ledger to move to the meeting place. First her own domain lets go of it. From that moment the contract is active nowhere. It is in transit.</p>
-    </div>
-    <div class="step" data-step="4">
-      <p>Then she hands the other domain the proof: the record that let go, tied to the signed batch it was in. The other domain checks that proof itself and takes the contract in, under the same identity. Neither side ever compares its clock with the other's.</p>
-    </div>
-    <div class="step" data-step="5">
-      <p>The other side can refuse, for instance if its quantum day has arrived and the move was signed with a small key. It writes the refusal down, and Ana's domain takes the contract back on proof of it. So a contract is never active in two places.</p>
-    </div>
-  </div>
-  <div class="scene-stage">
-    <svg viewBox="0 0 640 580" role="img" aria-label="Three independently governed domains. Two of them link to the third, and a contract leaves one and arrives on the third.">
-      <g class="dom">
-        <rect x="20" y="50" width="260" height="180" rx="14"/>
-        <text class="lbl mid" x="150" y="86">Cooperative</text>
-        <text class="lbl-xs mid" x="150" y="112">own order, own clock</text>
-      </g>
-      <g class="dom">
-        <rect x="360" y="50" width="260" height="180" rx="14"/>
-        <text class="lbl mid" x="490" y="86">Bank group</text>
-        <text class="lbl-xs mid" x="490" y="112">own order, own clock</text>
-      </g>
-      <g class="dom">
-        <rect x="140" y="350" width="360" height="180" rx="14"/>
-        <text class="lbl mid" x="320" y="386">Meeting place</text>
-        <text class="lbl-xs mid" x="320" y="412">own order, own clock</text>
-      </g>
-
-      <g class="r2">
-        <path class="link" d="M150 230 L215 350 M490 230 L425 350"/>
-        <text class="lbl-xs mid" x="136" y="300">linked</text>
-        <text class="lbl-xs mid" x="504" y="300">linked</text>
-      </g>
-
-      <text class="lbl-xs mid r3" x="150" y="210">let go of it</text>
-
-      <g class="contract">
-        <rect class="row" x="55" y="130" width="190" height="52" rx="8"/>
-        <text class="lbl-s mid" x="150" y="162">Ana's contract</text>
-      </g>
-      <text class="lbl-xs mid r4" x="320" y="516">proof checked here</text>
-      <text class="lbl-xs mid r5" x="320" y="562">refused? it goes back, with proof</text>
+  <h3 class="sub">Retiring one kind of small key and keeping another</h3>
+  <p>The switch does not have to be thrown all at once. A domain can accept more than one kind of small key, and governance can sign a date that names just one of them. That is an <dfn>algorithm sunset</dfn>. From that date, lanes on the named kind stop with <span class="mono">E_QUANTUM_DAY</span>, lanes on the other kind carry on, and no contract changes.</p>
+  <figure class="sunset">
+    <svg viewBox="0 0 640 124" role="img" aria-label="A domain that accepts two curves, after the sunset of one. Lanes on the first are retired and lanes on the second still pay.">
+      <text class="lbl-s mid" x="320" y="20">A domain with both curves, after the date</text>
+      <rect class="gone" x="60" y="40" width="240" height="74" rx="10"/>
+      <text class="lbl-s mid" x="180" y="71">P-256 lanes</text>
+      <text class="lbl-xs mid" x="180" y="98">retired</text>
+      <rect class="row water-r" x="340" y="40" width="240" height="74" rx="10"/>
+      <text class="lbl-s mid" x="460" y="71">P-384 lanes</text>
+      <text class="lbl-xs mid" x="460" y="98">still paying</text>
     </svg>
-  </div>
+  </figure>
+  <p>When the last kind of small key a domain accepts has had its sunset, that is the quantum day.</p>
+
 </section>
 
 <section class="scene" id="choose" data-chapter>
@@ -498,18 +526,15 @@
       <p>A domain's founding record lists the algorithms it accepts: for identities, for small-key lanes, for quantum-safe lanes, for the ordering service and governance, and for sealing messages. Anything not on the list is turned away with <span class="mono">E_ALGORITHM</span>, and nothing changes.</p>
     </div>
     <div class="step" data-step="2">
-      <p>A <dfn>profile</dfn> is a name for a ready-made list. It is only a convenience of configuration and never appears on the ledger. The <span class="mono">default</span> profile is what this page has used. The <span class="mono">cnsa</span> profile follows the CNSA suites' signature and key-establishment choices.</p>
+      <p>A <dfn>profile</dfn> is a name for a ready-made list. It is only a convenience of configuration and never appears on the ledger. There are two. The <span class="mono">default</span> profile is what this page has used. The <span class="mono">cnsa</span> profile follows the CNSA suites' signature and key-establishment choices.</p>
       <p>The larger choices cost space. One whole payment on a P-384 lane is <strong data-claim="C-113">399</strong> bytes, against <strong data-claim="C-05">351</strong> on a P-256 lane.</p>
     </div>
     <div class="step" data-step="3">
-      <p>One thing a profile does not change is <span class="mono">H</span>, the function that makes the fingerprints. It is SHA3-256 under every profile. That also means identifiers and fingerprints do not reach the hash strength the CNSA suites name.</p>
-    </div>
-    <div class="step" data-step="4">
-      <p>A domain that accepts two kinds of small key can retire one and keep the other. Governance signs a date that names the curve. From then on, lanes on that curve stop with <span class="mono">E_QUANTUM_DAY</span>, lanes on the other carry on, and no contract changes. Retire every small-key algorithm and that is the quantum day.</p>
+      <p>One thing a profile does not change is <span class="mono">H</span>, the function that makes the fingerprints. It is SHA3-256, and it stays at 256 bits under both profiles. That also means identifiers and fingerprints do not reach the hash strength the CNSA suites name.</p>
     </div>
   </div>
   <div class="scene-stage">
-    <svg viewBox="0 0 640 580" role="img" aria-label="Two domains list different algorithms for the same roles. Both use the same hash function. A third domain retires one curve and keeps the other.">
+    <svg viewBox="0 0 640 426" role="img" aria-label="Two domains list different algorithms for the same roles, one on each profile. Both use the same hash function.">
       <g class="dom">
         <rect x="20" y="20" width="290" height="326" rx="14"/>
         <text class="lbl mid" x="165" y="56">One domain</text>
@@ -535,34 +560,56 @@
         <rect class="row silt-r" x="150" y="362" width="340" height="44" rx="10"/>
         <text class="lbl-s mid" x="320" y="391">same H everywhere: SHA3-256</text>
       </g>
-
-      <g class="r4">
-        <text class="lbl-s mid" x="320" y="446">A domain with both curves, after the date</text>
-        <rect class="gone" x="60" y="466" width="240" height="74" rx="10"/>
-        <text class="lbl-s mid" x="180" y="497">P-256 lanes</text>
-        <text class="lbl-xs mid" x="180" y="524">retired</text>
-        <rect class="row water-r" x="340" y="466" width="240" height="74" rx="10"/>
-        <text class="lbl-s mid" x="460" y="497">P-384 lanes</text>
-        <text class="lbl-xs mid" x="460" y="524">still paying</text>
-      </g>
     </svg>
   </div>
+</section>
+
+<section class="prose" id="measured" data-chapter>
+  <h2>What was measured</h2>
+  <p>Two kinds of number are on this page, and they deserve different amounts of trust.</p>
+  <p>The sizes are exact. They are counted from the bytes the software writes, and they come out the same on any machine. One payment is 351 bytes with single-use keys and 2,674 with ML-DSA-44 on every payment, and that difference is the whole case for the design.</p>
+  <p>The speeds are measurements. They were taken on one machine, an Apple M4 Max running the ledger inside Docker Desktop's Linux VM with eight cores, at commit <span class="mono">19c9c98</span>. Each is the middle result of three runs. They describe that one machine. Read them as comparisons, and not as what a real network would do.</p>
+
+  <table class="measured">
+    <caption>Payments recorded per second, end to end: one ordering service, three participants</caption>
+    <tbody>
+      <tr><th scope="row">P-256 single-use keys, <span class="mono">default</span> profile</th><td data-claim="C-19">1060</td></tr>
+      <tr><th scope="row">An ML-DSA-44 signature on every payment</th><td>1260</td></tr>
+      <tr><th scope="row">P-384 single-use keys, <span class="mono">cnsa</span> profile</th><td data-claim="C-153">514</td></tr>
+      <tr><th scope="row">An ML-DSA-87 signature on every payment</th><td data-claim="C-154">652</td></tr>
+    </tbody>
+  </table>
+
+  <p>Look at which rows are bigger, because it is not what most people expect. The design saves bytes. It does not save processor time. Signing every payment with ML-DSA was faster end to end than the curve at the same level, in both pairs.</p>
+  <p>Part of the reason is that checking a curve signature is slow work. On that machine, checking one P-256 signature took 145 microseconds and checking one ML-DSA-44 signature took 64.</p>
+  <p>So the trade is plain. You get a much smaller record, and you do not get a faster ledger.</p>
 </section>
 
 <section class="prose" id="open" data-chapter>
   <h2>What this doesn't do</h2>
   <p>Headwater is an experiment built to test one idea. Here is what it leaves out.</p>
   <ul class="open-list">
-    <li><strong>Each domain has one ordering service.</strong> If it goes down, that domain stops. If it's crooked, you get the race above.</li>
-    <li><strong>You can't replace a big key.</strong> Lose it and that identity is gone.</li>
-    <li><strong>Nothing is private.</strong> Every participant can read every contract. Sealing only covers the trip to the ordering service.</li>
-    <li><strong>A move can get stuck.</strong> If the other domain drops the link or disappears, the contract waits in transit, active nowhere, and there is no way to recover it.</li>
+    <li><strong>A dishonest ordering operator can win.</strong> Each domain has one ordering service. If it stops, nothing is recorded. If its operator is dishonest and has a fast enough machine, it wins the race above. This build does not defend against that, and the test suite demonstrates it: one of its scenarios passes by showing the attack succeed.</li>
+    <li><strong>There's no formal proof.</strong> The design has a security argument with stated assumptions, and not a proof. The tests show each rule turning away what it should. They do not show that the rules together are enough.</li>
+    <li><strong>A link is trust in the other operator.</strong> A domain takes what a linked domain's ordering key signs as fact. It does not check the other domain's history.</li>
+    <li><strong>There's no payload confidentiality.</strong> Every participant of a domain sees every contract on it. Sealing only covers the trip to the ordering service.</li>
+    <li><strong>A reassignment can get stuck.</strong> If the other domain drops the link or disappears, the contract waits in transit, active nowhere, and there is no way to recover it.</li>
+    <li><strong>There's no root rotation.</strong> A lost or exposed root key has no remedy. There is no rotation and no recovery, so the identity is gone.</li>
     <li><strong>An identity can't always follow its owner.</strong> A domain that does not accept your big key's algorithm cannot take you in, so a contract you own cannot move there.</li>
-    <li><strong>There's no mathematical proof.</strong> The tests show each rule turning away what it should. Whether the rules together are enough is an argument still to be written.</li>
     <li><strong>Sending several payments at once opens a small window.</strong> If an early one gets lost, a later key is exposed while it could still matter. The software notices, drops the lane and opens a new one, but the window is real.</li>
   </ul>
-  <p>The sizes on this page are exact. The speeds were measured on one desktop computer, so read them as comparisons and not as what a real network would do.</p>
   <p>None of the parts is new. Keys hidden behind a fingerprint go back decades. The claim is that these parts fit together, and the code is there so you can check.</p>
+
+  <h3 class="sub">How to cite</h3>
+  <p>If you build on this, please cite the white paper: “Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed”, by Eric Mann, version 1.0, December 2026.</p>
+  <pre class="mono cite">@techreport{mann2026headwater,
+  author      = {Eric Mann},
+  title       = {Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed},
+  institution = {Displace Technologies, LLC},
+  year        = {2026},
+  month       = dec,
+  note        = {Version 1.0}
+}</pre>
 
   <p class="links">
     <a href="https://github.com/ericmann/headwater/blob/main/docs/guide/README.md">Read the guide</a>
@@ -575,7 +622,7 @@
 </main>
 
 <footer>
-  <p>Headwater is a working name. It is the reference implementation for the white paper “Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed” by Eric Mann. Apache-2.0.</p>
+  <p>Headwater is a working name. It is the reference implementation for the white paper “Headwater: Post-Quantum Roots of Trust for Federated Ledgers at Classical Speed” by Eric Mann, version 1.0, December 2026. Apache-2.0.</p>
 </footer>
 
 <script src="app.js"></script>

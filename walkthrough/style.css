@@ -215,7 +215,7 @@ svg .water-r { fill: var(--water-pale); stroke: var(--water); }
 #domains.at-5 .r5 { opacity: 1; }
 #choose .silt-t { fill: var(--silt-deep); }
 #choose .water-t { fill: #0d4f5c; }
-#choose .gone { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 5 5; }
+#choose .gone, .sunset .gone { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 5 5; }
 
 /* ── bars and dots ── */
 .bars { display: grid; gap: 0.55rem; margin: 2rem 0 0; max-width: 60rem !important; }
@@ -345,6 +345,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .timeline table { border-collapse: collapse; width: 100%; margin-top: 1.25rem; }
 .timeline th, .timeline td { text-align: left; padding: 0.7rem 0; border-top: 1px solid var(--line); font-weight: 400; vertical-align: baseline; }
 .timeline td { text-align: right; padding-left: 1rem; }
+
+/* ── the sunset figure, the measurement table, the paper ── */
+.sunset { margin: 1.75rem 0; }
+.sunset svg { display: block; width: 100%; }
+.measured { border-collapse: collapse; width: 100%; margin: 2rem 0 2.5rem; }
+.measured caption { text-align: left; font-weight: 700; padding-bottom: 0.6rem; }
+.measured th, .measured td { text-align: left; padding: 0.7rem 0; border-top: 1px solid var(--line); font-weight: 400; vertical-align: baseline; }
+.measured td { text-align: right; padding-left: 1rem; font-variant-numeric: tabular-nums; }
+.paper { color: var(--ink-soft); font-size: 1rem; max-width: 54ch; margin: 0; }
+.cite { margin: 1rem 0 0; padding: 1rem 1.2rem; background: var(--foam); border: 1px solid var(--line); border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 
 /* ── closing ── */
 .open-list { padding-left: 1.2rem; margin: 1.5rem 0 2rem; display: grid; gap: 0.75rem; }
